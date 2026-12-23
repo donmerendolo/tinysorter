@@ -1,0 +1,31 @@
+# Material de terceros, solo en local (ver ATTRIBUTION.md).
+# Con barra inicial para no ocultar un futuro cad/step/ propio.
+/reference/
+/step/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Node y artefactos
+node_modules/
+dist/
+build/
+
+# Temporales y sistema
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db
+
+# Editores
+.vscode/
+.idea/
+
+# Credenciales
+*.env
+.env*
+access*.txt
+secret*.txt
