@@ -3,6 +3,9 @@
 /reference/
 /step/
 
+# Diseños privados de equipo (no publicar nunca).
+/private/
+
 # Python
 __pycache__/
 *.pyc

@@ -1,5 +1,7 @@
 # ADR 0001 · Alcance FLL y principios de diseño
 
+> **Sustituido en arquitectura, placa de control y público por el [ADR 0002 · Tambor invertido](0002-inverted-drum-architecture.md)** (2026-12-24, `Proposed`). El resto del documento se conserva tal como se escribió en la sesión 1. Lo que aquí se llama «trómel» es ahora el tubo giratorio con tornillo de Arquímedes inverso.
+
 - **Estado:** `Proposed`
 - **Fecha:** 2026-12-23
 - **Decide:** la persona responsable del proyecto
