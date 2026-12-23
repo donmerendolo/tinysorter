@@ -28,9 +28,9 @@ Coste estimado de los materiales, sin impresora, herramientas ni envío. V2 incl
 
 | | V2, 1 capa | A · Lite | B · Core | C · 2 capas |
 |---|---:|---:|---:|---:|
-| USD | 1.534 | **622** | **732** | **904** |
-| EUR | 1.689 | **671** | **782** | **953** |
-| Diferencia | — | −59 % | −52 % | −41 % |
+| USD | 1.534 | **601** | **732** | **904** |
+| EUR | 1.689 | **647** | **782** | **953** |
+| Diferencia | — | −61 % | −52 % | −41 % |
 
 Son estimaciones con un margen de ±20 % `[E]`. El detalle está en la [sección 7](#7-listas-de-materiales-comparadas).
 
@@ -450,15 +450,15 @@ Precios del catálogo de V2 en paquetes enteros `[C]`, precios encontrados en ti
 | Estructura y protecciones | 155 | 106 | 106 | 192 |
 | Trómel, sin motor | 0 | 57 | 57 | 57 |
 | Cajas | 0 ³ | 10 | 15 | 25 |
-| Filamento | 187 | 75 | 72 | 90 |
-| **Total USD** | **1.534** | **622** | **732** | **904** |
-| **Total EUR** | **1.689** | **671** | **782** | **953** |
-| Diferencia frente a V2 | — | −59 % | −52 % | −41 % |
+| Filamento | 187 | 54 | 72 | 90 |
+| **Total USD** | **1.534** | **601** | **732** | **904** |
+| **Total EUR** | **1.689** | **647** | **782** | **953** |
+| Diferencia frente a V2 | — | −61 % | −52 % | −41 % |
 | Parte estimada `[E]` | 26 % | 18 % | 16 % | 17 % |
-| **Presupuesto prudente**, USD ⁴ | 1.804 | **755** | **881** | **1.079** |
-| **Presupuesto prudente**, EUR ⁴ | 1.982 | **812** | **940** | **1.136** |
+| **Presupuesto prudente**, USD ⁴ | 1.804 | **731** | **881** | **1.079** |
+| **Presupuesto prudente**, EUR ⁴ | 1.982 | **784** | **940** | **1.136** |
 
-³ Sin las 18 cajas impresas, que suman 2,1 kg. ⁴ Total más un 15 % de imprevistos y 40 de envíos `[E]`. Los totales pueden variar en una unidad por el redondeo.
+³ Sin las 18 cajas impresas, que suman 2,1 kg. ⁴ Total más un 15 % de imprevistos y 40 de envíos `[E]`. Los totales pueden variar en una unidad por el redondeo. Filamento en bobinas enteras de 1 kg a 18 USD: 3 bobinas en A (≈ 2,9 kg), 4 en B (≈ 3,8 kg) y 5 en C (≈ 4,7 kg).
 
 Para comparar: V2 declara entre 1.400 y 1.700 USD para 1 capa `[F]`.
 

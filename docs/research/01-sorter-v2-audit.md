@@ -264,7 +264,7 @@ Fuentes: [servos y placas][servos], [motores][motors], [cómo está hecho el sor
 | P3 | `count-bins-and-funnels-in-the-tree` | El árbol del catálogo no cuenta cajas ni embudos | Solo afecta a los recuentos |
 | P4 | `retain-interface-spacer` | Un separador se cae del perfil | Desaparece |
 
-También sigue abierta la incidencia [#1137](https://github.com/basicallysource/sorter-v2/issues/1137): la caja de cartón de tercio trasera derecha no tiene pared frontal `[F]`.
+La guía `install-bins.md` (septiembre de 2026) sigue advirtiendo sobre la incidencia [#1137](https://github.com/basicallysource/sorter-v2/issues/1137) —la caja de cartón de tercio trasera derecha sin pared frontal—, aunque `foldable-bin-generator` ya reexportó `bin_third_right.step` el 28 de octubre de 2026 (`6b52c71`) para corregirla; conviene verificarla antes de cortar `[F]`.
 
 Un fallo ya resuelto que conviene recordar: **en C4 no se monta la guía de salida**, porque choca con las aletas del rotor `[F]`.
 

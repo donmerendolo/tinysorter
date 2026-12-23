@@ -11,7 +11,7 @@ La norma básica: una afirmación no vale por sonar convincente. Tiene que super
 | Rol | Quién, en la sesión 1 | Qué hace | Qué no hace |
 |---|---|---|---|
 | Responsable | Una persona | Propone ideas, decide el alcance, descarga el CAD, compra, imprime, monta y ensaya | Delegar decisiones de seguridad o de gasto |
-| Orquestador | Agente supervisor (modelo sin registrar) | Convierte cada idea en un encargo con límites, audita el resultado y publica | Publicar sin auditar |
+| Orquestador | Orchestrator (Neon) | Convierte cada idea en un encargo con límites, audita el resultado y publica | Publicar sin auditar |
 | Ejecutor | Claude Opus 5.6 | Lee los archivos, calcula, redacta y guarda los cambios en local | Publicar, tocar el material de referencia o lanzar otros agentes |
 
 El orquestador y el ejecutor son agentes distintos a propósito: quien revisa no es quien ha hecho el trabajo.
@@ -44,7 +44,7 @@ Cuando existan ensayos añadiremos `[M]`, medido en un prototipo, que prevalece 
 | G3 · Desacuerdos | El encargo también se pone en duda | Anotar dónde lo contradicen los archivos | Superada: 9 correcciones |
 | G4 · Higiene | Sin rutas locales, nombres de usuario ni credenciales. Enlaces válidos | Búsqueda automática antes del commit | Superada |
 | G5 · Referencia intacta | El material de terceros no cambia ni se publica | Huellas de los archivos y estado de cada repositorio | Superada |
-| G6 · Auditoría | Otro agente revisa el resultado | El orquestador, antes de publicar | Pendiente al hacer el commit |
+| G6 · Auditoría | Otro agente revisa el resultado | El orquestador, antes de publicar | Superada (2 hallazgos corregidos antes de publicar) |
 | G7 · Ensayo físico | Lo escrito ocurre de verdad | [Ensayos P1 a P14](../research/02-design-principles-and-cost-impact.md#9-pruebas-antes-del-cad) | Pendiente |
 
 ## Sesión 1: qué observamos
@@ -86,6 +86,15 @@ Todos se detectaron antes del commit.
 | Omitir que V2 sí documenta un arranque manual en Windows | Al releer la fuente | Buscar pruebas en contra antes de afirmar que algo no existe |
 | La consola quedó dos veces dentro de una carpeta de referencia, sin llegar a escribir en ella | Al comprobar el directorio de trabajo | Volver a la raíz al empezar cada orden |
 
+### Errores detectados por el orquestador en la auditoría G6
+
+| Hallazgo | Evidencia al auditar | Corrección aplicada |
+|---|---|---|
+| Inversión de coste de filamento: el nivel A (≈ 2,9 kg) costaba 75 USD frente a 72 USD del nivel B (≈ 3,8 kg) | Comparación entre columnas de la tabla de la sección 7 del documento 02 (4 bobinas × 18 USD en B y 5 × 18 en C) | Ajustado A a 3 bobinas = 54 USD (`601 USD` / `647 EUR`, −61 %; prudente `731 USD` / `784 EUR`) en README, documento 02, ADR 0001 y devlog 001 |
+| La incidencia `#1137` se describía como abierta sin mencionar la corrección en `foldable-bin-generator` | Historial git de `foldable-bin-generator`: commit `6b52c71` (2026-10-28) reexportó `bin_third_right.step` con pared frontal | Matizado en el documento 01: la guía sigue advirtiendo, pero el generador ya se reexportó; verificar antes de cortar |
+
+*Observación adicional verificada en G6:* el firmware de V2 (`sorter_interface_firmware.cpp`) ya implementa el comando `SET_DIAG_PIN`, lo que facilita habilitar StallGuard en la SKR Pico más adelante sin reescribir el protocolo.
+
 ### Límites: qué necesitó o necesitará una persona
 
 | Tarea | Por qué no basta un agente |
@@ -103,7 +112,7 @@ Todos se detectaron antes del commit.
 |---|---:|
 | Correcciones al encargo | 9 |
 | Errores del ejecutor detectados antes del commit | 7 |
-| Errores detectados por el orquestador después de la entrega | Pendiente |
+| Errores detectados por el orquestador después de la entrega | 2 |
 | Tareas que solo pudo hacer una persona | 2 (descargar el CAD y elegir el enfoque) |
 | Afirmaciones comprobadas en un prototipo | 0 |
 

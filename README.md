@@ -23,7 +23,7 @@ El proyecto tiene dos objetivos:
 | Tamaño | Hasta diez capas de 12 o 18 cajas | Una capa de 12 cajas, sobre una mesa |
 | Compuertas y servos | Uno por capa, y giran con la tolva | Ninguno |
 | Ordenador | Propio y dedicado | El portátil del equipo |
-| Materiales, 1 capa | 1.400–1.700 USD, según V2 | Unos 620–730 USD, estimados |
+| Materiales, 1 capa | 1.400–1.700 USD, según V2 | Unos 600–730 USD, estimados |
 
 De un set SPIKE Prime, unas 490 piezas (el 88 %) pueden pasar por la máquina. La goma, la electrónica y las piezas de más de 80 mm se apartan a mano.
 
@@ -41,9 +41,9 @@ De un set SPIKE Prime, unas 490 piezas (el 88 %) pueden pasar por la máquina. L
 
 | | V2, 1 capa | A · Lite | B · Core | C · 2 capas |
 |---|---:|---:|---:|---:|
-| Materiales, USD | 1.534 | **622** | **732** | **904** |
-| Materiales, EUR | 1.689 | **671** | **782** | **953** |
-| Diferencia | — | −59 % | −52 % | −41 % |
+| Materiales, USD | 1.534 | **601** | **732** | **904** |
+| Materiales, EUR | 1.689 | **647** | **782** | **953** |
+| Diferencia | — | −61 % | −52 % | −41 % |
 | Horas de impresión | 351 | 100 | 130 | 160 |
 | Motores paso a paso | 5 | 3 | 4 | 4 |
 | Servos | 1 | 0 | 0 | 1, fijo |

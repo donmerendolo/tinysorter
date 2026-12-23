@@ -62,8 +62,8 @@ Costes de materiales con un margen de ±20 %, sin impresora ni herramientas. V2 
 
 | | V2, 1 capa | A · Lite | B · Core | C · 2 capas |
 |---|---|---|---|---|
-| Coste | 1.534 USD · 1.689 EUR | **622 USD · 671 EUR** | 732 USD · 782 EUR | 904 USD · 953 EUR |
-| Presupuesto prudente | 1.804 USD · 1.982 EUR | **755 USD · 812 EUR** | 881 USD · 940 EUR | 1.079 USD · 1.136 EUR |
+| Coste | 1.534 USD · 1.689 EUR | **601 USD · 647 EUR** | 732 USD · 782 EUR | 904 USD · 953 EUR |
+| Presupuesto prudente | 1.804 USD · 1.982 EUR | **731 USD · 784 EUR** | 881 USD · 940 EUR | 1.079 USD · 1.136 EUR |
 | Alimentador | C1 a C4 | Trómel, C2 y C4 | Trómel, C2, C3 y C4 | Como B |
 | Caídas que separan | 3 | 2 | 3 | 3 |
 | Cajas | 12 o 18 | 12 | 12 o 18 | 24 a 36 |
@@ -76,7 +76,7 @@ Costes de materiales con un margen de ±20 %, sin impresora ni herramientas. V2 
 ### Recomendación: nivel A, preparado para B
 
 1. **Es la opción más barata** y pone a prueba pronto las dos mayores dudas: las dos caídas y el trómel.
-2. **Pasar a B es añadir, no rehacer.** El tablero reserva el hueco de C3 y la placa, un motor libre. B cuesta unos 110 USD más, y 89 de ellos son la cámara 4K.
+2. **Pasar a B es añadir, no rehacer.** El tablero reserva el hueco de C3 y la placa, un motor libre. B cuesta unos 131 USD más, y 89 de ellos son la cámara 4K.
 3. **C puede esperar.** Una segunda pasada con la caja de los pasadores ofrece más de 20 categorías sin añadir piezas.
 
 ## Postura de licencias
@@ -116,7 +116,7 @@ Si no hay respuesta, trabajaremos con el valor por defecto. Las ocho primeras bl
 | 5 | ¿Qué impresora hay disponible? | Una de 220 × 220 mm; los estatores se encargan | Con 256 mm se imprime todo. Con 180 mm hay que encargar también rotores y engranajes |
 | 6 | ¿Hay forma de cortar y taladrar tableros? | Corte en tienda y taladro doméstico | Sin ella, conviene perfil 2020 |
 | 7 | ¿Qué portátil se usará, con qué sistema y qué red? | Uno que pueda arrancar Ubuntu 24.04, con internet | Si no lo hay, vuelve el Orange Pi: unos 245 USD más |
-| 8 | ¿Cuál es el presupuesto máximo? | 812 EUR, el prudente del nivel A | Decide si B es posible |
+| 8 | ¿Cuál es el presupuesto máximo? | 784 EUR, el prudente del nivel A | Decide si B es posible |
 | 9 | ¿Quién la usará y con qué supervisión? | De 9 a 16 años, con un adulto | Protecciones, altura de la mesa y botón de parada |
 | 10 | ¿El público es solo FLL? | No: también sus sucesores y robótica escolar | Duración y comunicación del proyecto |
 | 11 | ¿Qué licencia tendrá el contenido propio? | La propuesta en este ADR | Sin licencia, nadie más puede reutilizarlo |

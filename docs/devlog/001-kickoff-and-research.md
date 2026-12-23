@@ -26,7 +26,7 @@ La persona responsable propuso siete ideas de diseño. El [análisis](../researc
 - **El trómel**, un tubo inclinado con una hélice en su interior, baja la boca de carga unos 40 cm. Pero cuesta unos 45 USD más que el canal al que sustituye y no hay ningún ensayo que lo respalde. Hay que hacer un prototipo antes de dibujar la máquina.
 - **Dos ideas chocan.** No tocar los canales C y diseñar para camas de 220 mm no es posible a la vez: el estator mide 240 mm. Lo aceptamos como única excepción.
 
-El nivel más sencillo se estima en 622 USD, un 59 % menos que V2, si el equipo ya tiene un portátil.
+El nivel más sencillo se estima en 601 USD, un 61 % menos que V2, si el equipo ya tiene un portátil.
 
 ## Qué corregimos por el camino
 
