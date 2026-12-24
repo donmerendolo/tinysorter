@@ -1,14 +1,14 @@
-"""Everything that rotates: shaft, drive wheel, deck, compact hubs and bins."""
+"""Everything that rotates: shaft, drive wheel, deck, hubs and bins."""
 
 from copy import copy
-from math import pi
+from math import cos, pi, radians
 
 from build123d import (
-    Axis, Compound, Location, Pos, RegularPolygon, RigidJoint, Rot, extrude,
+    Axis, Compound, Location, Plane, Pos, RegularPolygon, RigidJoint, Rot, extrude,
 )
 
-from .bins import bin_centers, bin_solids, bottom_spec, upper_spec
-from .core import box, cyl, extrusion, group, part, shaft_bore, square_hole, tube
+from .bins import between_walls, bin_centers, bin_solids, bottom_spec, upper_spec
+from .core import box, cyl, extrusion, group, part, prism, shaft_bore, square_hole, tube
 from .params import GRID_ORIGIN_DEG, SLOT_DEG, SorterConfig
 
 
@@ -37,9 +37,9 @@ def top_collar(cfg: SorterConfig):
 def _rotor(cfg: SorterConfig) -> Compound:
     z0, z1 = shaft_z(cfg)
     zw, zd = cfg.wheel_z, cfg.deck_top
-    pitch_r = cfg.wheel_teeth / pi
+    pitch_r, zt = cfg.wheel_teeth / pi, cfg.wheel_top - 2
 
-    wheel = cyl(95, zw, zw + 3) + cyl(pitch_r, zw + 3, zw + 11) + cyl(pitch_r + 3, zw + 11, zw + 13)
+    wheel = cyl(95, zw, zw + 3) + cyl(pitch_r, zw + 3, zt) + cyl(pitch_r + 3, zt, zt + 2)
     coupler = cyl(45, zd, zd + 5) + cyl(22, zd + 5, zd + 45)
     # The spigot sits in the 4.2 mm core hole of the shaft, which centres the magnet
     holder = cyl(8, z1, z1 + 3) + cyl(2.05, z1 - 8, z1) - cyl(3.05, z1 + 0.5, z1 + 4)
@@ -47,7 +47,7 @@ def _rotor(cfg: SorterConfig) -> Compound:
     return group("shaft_rotor", [
         extrusion((0, 0, z0), "z", z1 - z0, "shaft_2020"),
         top_collar(cfg),
-        part(wheel - shaft_bore(20.3, z0, zw + 14), "drive_wheel_188t", "print"),
+        part(wheel - shaft_bore(20.3, z0, zt + 3), "drive_wheel_188t", "print"),
         part(tube(cfg.lazy_susan_diameter / 2, 60, cfg.turntable_z + 5.5, zw),
              "turntable_upper", "aluminium"),
         part(coupler - shaft_bore(20.3, zd - 1, zd + 46), "shaft_coupler", "print"),
@@ -62,6 +62,20 @@ def deck_sides(cfg: SorterConfig) -> int:
     return 8 if cfg.bottom_bin_angle in (45, 90) else 12
 
 
+def _cleats(cfg: SorterConfig) -> list:
+    """Two plywood strips per bottom bin, glued to the deck. They fit inside the 4 mm recess
+    under the raised bin floor, against all four walls: the bin cannot slide or turn until it
+    is lifted, and its floor needs no holes."""
+    spec, w = bottom_spec(cfg), cfg.cleat_width
+    recess = between_walls(cfg, spec, cfg.cleat_play) & box(0, 400, -400, 400, 0, cfg.ply)
+    x0 = spec.back_x + cfg.ply + cfg.cleat_play
+    x1 = recess.bounding_box().max.X
+    corner = x1 * cos(radians(spec.angle / 2)) - w
+    inner = recess & box(0, x0 + w, -400, 400, 0, cfg.ply)
+    outer = recess & box(corner, 400, -400, 400, 0, cfg.ply)
+    return [inner, outer]
+
+
 def _deck(cfg: SorterConfig) -> list[Compound]:
     """Ribbed plywood deck: every rib runs under a bin wall, from the shaft to the rim."""
     sides, z_rib, z_deck = deck_sides(cfg), cfg.wheel_top, cfg.wheel_top + cfg.deck_rib_height
@@ -69,11 +83,10 @@ def _deck(cfg: SorterConfig) -> list[Compound]:
         RegularPolygon(cfg.bottom_ring_outer_radius, sides, major_radius=True, rotation=0),
         amount=cfg.bottom_deck_thickness)
     parts = [part(deck - square_hole(20.4, z_deck - 1, z_deck + 9), "bottom_deck", "board")]
-    peg_x, zd = bottom_spec(cfg).peg_x, cfg.deck_top
-    for angle in bin_centers(cfg.bottom_bin_angle):
-        for y in (-35, 35):
-            peg = cyl(3, zd, zd + cfg.bin_floor_z + cfg.ply, peg_x, y)
-            parts.append(part(peg.rotate(Axis.Z, angle), "bin_peg", "ply"))
+    for cleat in _cleats(cfg):
+        for angle in bin_centers(cfg.bottom_bin_angle):
+            parts.append(part(cleat.moved(Location((0, 0, cfg.deck_top), (0, 0, angle))),
+                              "bin_cleat", "ply"))
     w = cfg.deck_rib_width / 2
     rib = box(26, cfg.bottom_ring_outer_radius - 4, -w, w, z_rib, z_deck)
     ribs = [part(rib.rotate(Axis.Z, GRID_ORIGIN_DEG + 360 / sides * k), "deck_rib", "board")
@@ -81,8 +94,26 @@ def _deck(cfg: SorterConfig) -> list[Compound]:
     return [group("deck", parts), group("ribs", ribs)]
 
 
+def _collar(cfg: SorterConfig, top: float) -> list:
+    """Printed ring round the 2020 shaft under a plywood ring, clamped by two T-slot screws.
+    The plywood is screwed down onto it."""
+    z0, r = top - cfg.collar_height, cfg.collar_radius
+    zc = (z0 + top) / 2
+    ring = cyl(r, z0, top) - shaft_bore(20.3, z0 - 1, top + 1)
+    out = []
+    for turn in (0, 180):
+        across = Plane(origin=(0, 0, zc), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
+        nut = prism([(-4.8, 8.0), (4.8, 8.0), (4.8, 6.9), (3.2, 5.3), (-3.2, 5.3), (-4.8, 6.9)],
+                    Plane(origin=(0, 0, zc - 4), x_dir=(0, -1, 0), z_dir=(0, 0, 1)), 8)
+        screw = across * (cyl(2.5, 7, r + 0.5) + cyl(4.2, r + 0.5, r + 3))
+        out.append(part((nut + screw).rotate(Axis.Z, turn), "t_slot_screw", "steel"))
+        ring -= (across * cyl(2.7, 9, r + 1)).rotate(Axis.Z, turn)
+    return [part(ring, "shaft_collar", "print"), *out]
+
+
 def hub(cfg: SorterConfig) -> Compound:
-    """Compact hub of one level, z = 0 at the underside of its bins."""
+    """Hub of one level, z = 0 at the underside of its bins: three plywood rings on two small
+    collars. The shaft itself is the structure between them."""
     t = cfg.ply
     ring_top = cfg.bin_side_height - cfg.hook_arm_height - cfg.hook_lift_play
     ring_low = ring_top - t
@@ -98,14 +129,12 @@ def hub(cfg: SorterConfig) -> Compound:
     ring = ring.cut(*[c.solids()[0] for c in cutters])
     ledge = cyl(cfg.hub_ledge_radius, -t, 0) - square_hole(20.4, -t - 1, 1)
     step = cyl(cfg.hub_step_radius, 0, t) - square_hole(20.4, -1, t + 1)
-    flange = cfg.spool_flange_radius
-    spool = cyl(flange, t, t + 5) + cyl(19, t + 5, ring_low - 5)
-    spool += cyl(flange, ring_low - 5, ring_low)
     return group("hub", [
         part(ledge, "hub_ledge", "ply"),
         part(step, "hub_step", "ply"),
-        part(spool - shaft_bore(20.3, 0, ring_low + 1), "hub_spool", "print"),
         part(ring, "hub_hook_ring", "ply"),
+        *_collar(cfg, -t),
+        *_collar(cfg, ring_low),
     ])
 
 

@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-24, closing Session 2.
+Living document. Last updated: 2026-12-24, closing Session 3 (CAD v0.1–v0.3).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -37,15 +37,15 @@ Once physical tests exist we will add `[M]` (measured on a prototype), which ove
 
 ## Verification gates
 
-| Gate | What is checked | How | Session 1 | Session 2 |
-|---|---|---|---|---|
-| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) |
-| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD 80.0 mm drops, Studio piece count, catalog URLs | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) |
-| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections |
-| G4 · Hygiene | Zero local paths, usernames, private files or broken links | Automated regex + link/anchor script before commit | Passed | Passed |
-| G5 · Reference intact | Third-party material untouched and gitignored | Repo `git status --short` and file counts | Passed | Passed |
-| G6 · Audit | Independent review before publishing | Orchestrator audit + automated checks | Passed (2 fixes before push) | Passed (vendor/commit/privacy/link audit + 3 fixes before push) |
-| G7 · Physical test | Paper matches reality | [P1–P14](../research/02-design-principles-and-cost-impact.md#9-tests-before-cad), [D1–D8](../research/03-inverted-drum-architecture-and-cost.md#15-mechanical-tests), [T1–T6](../research/03-inverted-drum-architecture-and-cost.md#verdict-and-tests) | Pending | Pending |
+| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.3) |
+|---|---|---|---|---|---|
+| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) | Passed (caveat: scaled GT2 rating) |
+| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`, 91 `pytest` checks) |
+| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections | Passed (GT2 margin pushed back; stall pull flagged) |
+| G4 · Hygiene | Zero local paths, usernames, private files or broken links | Automated regex + link/anchor script before commit | Passed | Passed | Passed |
+| G5 · Reference intact | Third-party material untouched and gitignored | Repo `git status --short` and file counts | Passed | Passed | Passed (6 repos clean; `private/` & `step/` untouched) |
+| G6 · Audit | Independent review before publishing | Orchestrator audit + automated checks | Passed (2 fixes before push) | Passed (vendor/commit/privacy/link audit + 3 fixes before push) | Passed (`pytest` re-run independently, leak scan, 4 PNGs reviewed) |
+| G7 · Physical test | Paper matches reality | [P1–P14](../research/02-design-principles-and-cost-impact.md#9-tests-before-cad), [D1–D8](../research/03-inverted-drum-architecture-and-cost.md#15-mechanical-tests), [T1–T6](../research/03-inverted-drum-architecture-and-cost.md#verdict-and-tests) | Pending | Pending | Pending |
 
 ## Session 1: what we observed
 
@@ -180,16 +180,63 @@ Midway through translating the repository to English, Claude Opus 5.6 hit its 5-
 | Reading ambiguous sketch details | Mast and fifth compartment had two readings |
 | Authorizing cross-role fallback after API rate limit | Orchestration governance |
 
+## Session 3: parametric CAD (v0.1 to v0.3)
+
+### The four-layer CAD feedback loop
+
+Rather than trusting a script exit code or a pretty render alone, every CAD change had to pass four independent layers ([Devlog 003](../devlog/003-parametric-cad-v01-to-v03.md)):
+
+1. **Exact B-rep geometry (`pytest`)** — solid-to-solid interference over drum angles and flap positions, clearances, export round trips, and `Ø48` / `Ø80 mm` solid-sphere sweeps with positive controls proving blocked paths fail.
+2. **Solid-measured physics (`tinysorter-cad report`)** — mass, inertia, motor, belt, friction-drive and tipping margins read straight from the modeled solids.
+3. **Visual review of rendered PNG sheets** — inspecting all four sheets after every final edit.
+4. **Interactive human review** — offline WebGL 2 `viewer.html` with CATIA V5 navigation, orthographic default, and an expandable specification tree.
+
+### What went right
+
+- **Visual inspection saved a real geometry bug.** In `v0.3`, all 91 automated tests passed while the curved flank of the helical discharge guide was missing. Only opening the rendered PNG revealed it; rebuilding it immediately paired with a regression test.
+- **Positive controls kept tests honest.** Deliberately blocked paths confirmed that interference and sphere-passability checks fail when expected.
+- **Human DFM review caught subtle real-world traps.** Reviewing `v0.3` renders flagged favorable-only bin CoG math, `30°` lip friction risk, 24 un-keyed glued deck cleats prone to tolerance drift, mixed-material tree nodes (`top_plate`), an awkward shaft-end magnet plug, thin-panel flap-gap wedging, and missing motor tensioning slots—all queued cleanly into `v0.4`.
+- **Standing auto-commit workflow.** At the owner's request, every executor CAD milestone that passes G6 is now committed and pushed automatically so the public git history faithfully preserves iterative engineering (including caught errors).
+- **No-threads CAD convention.** Owner established the explicit rule to never model helical threads on screws, nuts, or heat-set inserts—use nominal smooth cylinders and hex prisms only.
+
+### Executor catches (caught pre-commit)
+
+| Catch | How found | Rule / fix |
+|---|---|---|
+| Chute–bottom ring `0.88 mm` clash, hopper–tube overlap, stray posed flap (`v0.2`) | `pytest` + render review | Increased clearances and fixed joint re-posing |
+| AP214 STEP header (`v0.2`) | Export round-trip check | Called kernel AP242 writer directly |
+| DXF kerf corner failures (`v0.2`) | DXF generation test | Fallback from `Kind.INTERSECTION` to `Kind.ARC` |
+| Viewer mesh-cache collision (`v0.2`) | Visual check (flaps 2/3 & Lazy Susan drawn as 20T pulley) | Fixed cache key + regression test |
+| Wedge lip tip clipped `Ø48 mm` ball (`v0.3`) | Sphere passability test | Squared off tip |
+| Missing discharge-guide flank (`v0.3`) | Visual PNG sheet inspection | Rebuilt flank + added solid-intersection guard |
+| Right-handed helix lifted load toward `C2` exit (`v0.3`) | Discharge path check | Switched to left-handed helix |
+| OpenCASCADE thread contention with `pytest-xdist` (`v0.3`) | Test runtime profiling | Capped kernel threads |
+
+### Orchestrator G6 audit catches (Session 3)
+
+| Finding | Evidence | Fix applied |
+|---|---|---|
+| `10 mm` GT2 belt safety margin differed (`~2.3×` chat estimate vs `1.63×` conservative scaling) | `report()` using `111 N / 25.4 mm` → `43.7 N` vs `26.8 N` peak | Published `1.63×` conservatively and noted `94.2 N` stall pull requires TMC2209 current/accel limit |
+
+### Limits: what required a human
+
+| Task | Why an agent wasn't enough |
+|---|---|
+| Defining `CATIA V5` navigation, Ortho default & tree UX | Personal ergonomics |
+| Spotting assembly/DFM flaws past green tests (CoG heap bias, lip friction, 24 loose cleats, fragile magnet spigot, mixed-material tree nodes) | Shop-floor fabrication judgment |
+| Choosing birch plywood over MDF, bushings + RC pushrod, and zero modeled threads | Material & manufacturing trade-offs |
+| Setting the standing auto-commit rule | Repository governance |
+
 ## Metrics per session
 
-| Metric | Session 1 | Session 2 |
-|---|---:|---:|
-| Corrections to the brief | 9 | 8 |
-| Executor errors caught pre-commit | 7 | 7 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 |
-| Previously published errors found later | 4 | — |
-| Human-only interventions | 2 | 5 |
-| Claims verified on a physical prototype | 0 | 0 |
+| Metric | Session 1 | Session 2 | Session 3 |
+|---|---:|---:|---:|
+| Corrections to the brief | 9 | 8 | 1 |
+| Executor errors caught pre-commit | 7 | 7 | 8 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 1 |
+| Previously published errors found later | 4 | — | — |
+| Human-only interventions | 2 | 5 | 4 |
+| Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.
 

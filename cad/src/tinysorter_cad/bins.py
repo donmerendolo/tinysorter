@@ -14,7 +14,7 @@ from itertools import product
 from math import ceil, cos, radians, sin, sqrt, tan
 
 from build123d import (
-    Axis, Circle, ExportDXF, Face, Kind, Plane, Pos, Shape, Solid, Unit, Vector, extrude,
+    Axis, ExportDXF, Face, Kind, Plane, Pos, Shape, Solid, Unit, Vector, extrude,
     offset,
 )
 
@@ -37,7 +37,6 @@ class BinSpec:
     hooks: bool = False
     tilt: float = 0.0  # floor, falling towards the front
     pad_on_floor: bool = False  # where the optional EVA goes; otherwise on the back wall
-    peg_x: float | None = None  # floor holes for the deck pegs
 
 
 @dataclass(frozen=True)
@@ -64,11 +63,11 @@ def bottom_spec(cfg: SorterConfig) -> BinSpec:
     return BinSpec(
         cfg.bottom_bin_angle, cfg.bottom_ring_outer_radius, cfg.bottom_ring_back_apothem,
         cfg.bottom_wall_height, cfg.bottom_divider_height, cfg.bottom_wall_height,
-        facet_max=15, pad_on_floor=True, peg_x=cfg.bottom_ring_outer_radius - 36,
+        facet_max=15, pad_on_floor=True,
     )
 
 
-def _hull(points):
+def convex_hull(points):
     """Convex hull, counter-clockwise (monotone chain)."""
     pts = sorted(set((round(x, 6), round(y, 6)) for x, y in points))
 
@@ -129,7 +128,7 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
     front_tabs = [(15.0, 45.0)] if spec.hooks else [(20.0, 45.0), (70.0, 92.0)]
     for v1, v2 in front_tabs:
         corners = product((v1 - fit, v2 + fit), (-fit, t + fit), (w_out, w_in))
-        side_slots.append(_hull(
+        side_slots.append(convex_hull(
             (side_s(front_d(v, q), w, delta), front_z(v, q)) for v, q, w in corners))
 
     # Front facets
@@ -144,7 +143,7 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
                 height = z0 + (d_floor - radius) * tan(tau) + (t / cos(tau) if side > 0 else 0)
                 v = (height - q * sin(beta)) / cos(beta)
             corners.append((x, v + side * fit))
-        return _hull(corners)
+        return convex_hull(corners)
 
     for j, phi in enumerate(phis):
         e = Vector(cos(phi), sin(phi), 0)
@@ -180,7 +179,7 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
     edge_pts = [(half_body, 0.0)]
     for v1, v2 in back_tabs:
         edge_pts += [(half_body, v1), (half_tab, v1), (half_tab, v2), (half_body, v2)]
-        side_slots.append(_hull(
+        side_slots.append(convex_hull(
             (side_s(d, w, h), z) for d, w, z in product(
                 (spec.back_x - fit, spec.back_x + t + fit), (w_out, w_in), (v1 - fit, v2 + fit))))
     edge_pts.append((half_body, spec.back_h))
@@ -205,7 +204,7 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
         x1, x2 = x_back + a * span, x_back + b * span
         right += [(x1, y_side(x1, w_in + fit)), (x1, y_side(x1, w_out + fit)),
                   (x2, y_side(x2, w_out + fit)), (x2, y_side(x2, w_in + fit))]
-        side_slots.append(_hull(
+        side_slots.append(convex_hull(
             (side_s(floor_x(x, q), w, h), floor_z(x, q)) for x, w, q in product(
                 (x1 - fit, x2 + fit), (w_out, w_in), (-fit, t + fit))))
     right.append(corner)
@@ -224,9 +223,6 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
     for phi in phis:
         floor += flat([(d * cos(phi) - y * sin(phi), d * sin(phi) + y * cos(phi)) for d, y in (
             (d_floor - 1, -10), (d_tab, -10), (d_tab, 10), (d_floor - 1, 10))])
-    if spec.peg_x:
-        for y in (-35, 35):
-            floor -= Pos(spec.peg_x, y) * Circle(3.6)
     slope = Vector(cos(tau), 0, -sin(tau))
     panels.append(Panel("floor", floor.face(), Plane(
         origin=Vector(d_floor, 0, z0) - slope * d_floor, x_dir=slope,
@@ -275,8 +271,8 @@ def bin_solids(cfg: SorterConfig, spec: BinSpec) -> tuple[Shape, ...]:
     return tuple(solids)
 
 
-def _interior(cfg: SorterConfig, spec: BinSpec, margin: float) -> Shape:
-    """Space between the panels of a bin, open upwards, `margin` clear of the plywood."""
+def between_walls(cfg: SorterConfig, spec: BinSpec, margin: float) -> Shape:
+    """Space between the four walls of a bin from z = 0 up, `margin` clear of the plywood."""
     t, h = cfg.ply, radians(spec.angle / 2)
     count = ceil(spec.angle / spec.facet_max - 1e-9)
     beta, delta = radians(spec.slant), h / count
@@ -295,8 +291,14 @@ def _interior(cfg: SorterConfig, spec: BinSpec, margin: float) -> Shape:
                       z_dir=(sin(phi), -cos(phi), 0))  # its y points up
         space &= prism([(-300, 0), (inner(0), 0), (inner(top), top), (-300, top)], plane, 400,
                        both=True)
+    return space
+
+
+def _interior(cfg: SorterConfig, spec: BinSpec, margin: float) -> Shape:
+    """Space above the floor of a bin, open upwards, `margin` clear of the plywood."""
+    space = between_walls(cfg, spec, margin)
     floor = next(p for p in bin_panels(cfg, spec) if p.name == "floor").plane
-    origin = floor.origin + floor.z_dir * (t + margin)
+    origin = floor.origin + floor.z_dir * (cfg.ply + margin)
     above = Plane(origin=origin, x_dir=floor.x_dir, z_dir=floor.z_dir)
     return space & above * box(-400, 400, -400, 400, 0, 300)
 
@@ -337,11 +339,16 @@ def _grow(face: Face, amount: float) -> Face:
 
 
 def flat_sheet(cfg: SorterConfig, spec: BinSpec, kerf: float | None = None,
-               width: float = 298.0, gap: float = 5.0) -> list[Face]:
+               width: float | None = None, gap: float = 5.0) -> list[Face]:
     """All panels of one bin on one sheet, outlines grown by half the kerf.
 
-    Panels are stood upright and placed on shelves, tallest first.
+    Panels are stood upright and placed on shelves, tallest first. The sheet is 300 x 300 mm,
+    or 400 x 300 mm when that is too small.
     """
+    if width is None:
+        small = flat_sheet(cfg, spec, kerf, 298.0, gap)
+        fits = max(f.bounding_box().max.Y for f in small) <= 298
+        return small if fits else flat_sheet(cfg, spec, kerf, 398.0, gap)
     kerf = cfg.kerf if kerf is None else kerf
     upright = []
     for panel in bin_panels(cfg, spec):
@@ -367,8 +374,8 @@ def flat_sheet(cfg: SorterConfig, spec: BinSpec, kerf: float | None = None,
     return placed
 
 
-def export_bin_dxf(cfg: SorterConfig, path) -> list[Face]:
-    faces = flat_sheet(cfg, upper_spec(cfg, 45))
+def export_bin_dxf(cfg: SorterConfig, spec: BinSpec, path) -> list[Face]:
+    faces = flat_sheet(cfg, spec)
     dxf = ExportDXF(unit=Unit.MM)
     dxf.add_layer("CUT", color="red")
     for face in faces:

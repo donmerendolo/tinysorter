@@ -26,19 +26,21 @@ class SorterConfig:
     # Levels and bins
     upper_bin_angles: tuple[int, ...] = (45, 45, 45)  # one entry per upper level, top first
     bottom_bin_angle: int = 30
-    level_pitch: float = 140.0
-    lowest_upper_z: float = 202.0  # underside of the bins on the lowest upper level
+    level_pitch: float = 165.0
+    lowest_upper_z: float = 206.0  # underside of the bins on the lowest upper level
     drum_outer_radius: float = 180.0
     bin_gap: float = 1.0  # between neighbouring bins
     slot_ligament: float = 4.5  # wood left outside a through slot in a bin wall
-    bin_side_height: float = 118.0
-    bin_back_height: float = 112.0
-    bin_front_height: float = 78.0
-    bin_front_slant: float = 11.0
+    bin_side_height: float = 134.0
+    bin_back_height: float = 128.0
+    bin_front_height: float = 96.0
+    # More lean shortens the flat base: past about 24 deg a full bin loses its 15 mm of
+    # tipping margin on a table, or drops below 0.5 L
+    bin_front_slant: float = 22.0
     bin_floor_z: float = 4.0  # floor is carried by tabs this far above the wall edge
     bin_floor_tilt: float = 0.0  # degrees, the floor falls towards the front
     side_step_radius: float = 149.5  # side walls are at front height beyond this radius
-    side_shoulder_radius: float = 108.0
+    side_shoulder_radius: float = 112.0
     # Optional damping pad: on the back wall of upper bins, which pieces hit sideways, and on
     # the floor of bottom bins, which pieces hit from above. 0 leaves it out.
     eva_thickness: float = 0.0
@@ -48,12 +50,14 @@ class SorterConfig:
     hub_step_radius: float = 71.7
     bin_back_apothem: float = 72.0
     hook_ring_radius: float = 71.5
-    hook_drop: float = 7.0  # vertical retention
+    hook_drop: float = 10.0  # vertical retention
     hook_arm_height: float = 10.0
     hook_lift_play: float = 0.5
     # Left and right hook; staggered so that every bridge of wood in the ring is >= 6.5 mm
     hook_radii: tuple[tuple[float, float], tuple[float, float]] = ((57.5, 64.4), (43.2, 50.1))
-    spool_flange_radius: float = 42.0
+    # Clamp collars on the 2020 shaft, one under the ledge and one under the hook ring
+    collar_radius: float = 20.0
+    collar_height: float = 10.0
 
     # Bottom ring
     bottom_ring_outer_radius: float = 300.0
@@ -63,6 +67,8 @@ class SorterConfig:
     bottom_deck_thickness: float = 6.0
     deck_rib_height: float = 12.0
     deck_rib_width: float = 6.0
+    cleat_width: float = 10.0  # strips on the deck that fit under the raised bin floors
+    cleat_play: float = 0.5
 
     # Chute
     chute_inner: float = 90.0
@@ -77,7 +83,8 @@ class SorterConfig:
     flap_length: float = 121.5
     hood_wall: float = 1.5
     hood_clearance: float = 5.0  # to the bins of the level above
-    hood_reach_radius: float = 130.0  # the cover shelters the bin mouth down to here
+    hood_mouth: float = 54.0  # from the lip tip to the end of the roof; passes a 48 mm sphere
+    hood_reach_radius: float = 130.0  # the cheeks shelter the bin mouth down to here
 
     # Frame, shaft and drive
     ext: float = 20.0
@@ -90,6 +97,8 @@ class SorterConfig:
     lazy_susan_diameter: float = 200.0
     wheel_teeth: int = 188
     pulley_teeth: int = 20
+    belt_width: float = 10.0
+    belt_rating_n_per_mm: float = 111 / 25.4  # working tension of 2 mm GT2, 25 lb per inch
     motor_position: str = "bottom"
     motor_offset: float = 262.0
 
@@ -127,6 +136,13 @@ class SorterConfig:
     cap_thickness: float = 5.0
     helix_pitch: float = 55.0
     helix_height: float = 9.0
+    # Left-handed: the tube then turns so that the load rides up the side away from C2's exit
+    helix_lefthand: bool = True
+
+    # Fixed discharge guide between the mouth of the tube and the rim of C2
+    guide_gap: float = 3.2  # to the rotating tube
+    guide_wall: float = 2.4
+    guide_arc: float = 62.0  # it wraps the tube this far each side of its lowest line
 
     # Friction-drive cradle
     roller_radius: float = 25.0  # leaves a NEMA 17 on the roller axis clear of the tube
@@ -193,7 +209,7 @@ class SorterConfig:
         centre = (GRID_ORIGIN_DEG + angle / 2) % angle
         return angle - centre if centre > angle / 2 else -centre
 
-    # base stack: feet, extrusion, 6 mm board, 10 mm turntable, 13 mm wheel
+    # base stack: feet, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 7 mm)
     @property
     def base_top(self) -> float:
         return self.feet + self.ext
@@ -208,7 +224,7 @@ class SorterConfig:
 
     @property
     def wheel_top(self) -> float:
-        return self.wheel_z + 13.0
+        return self.wheel_z + self.belt_width + 7.0
 
     @property
     def chute_bottom_z(self) -> float:

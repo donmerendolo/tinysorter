@@ -9,8 +9,8 @@ room for the tube. Local frame: origin on the chute centre line at the top of th
 from math import cos, hypot, radians, sin
 
 from build123d import (
-    Axis, Box, Compound, Cone, Helix, Location, Plane, Pos, Rectangle, RigidJoint, Rot,
-    SweepFrame, Vector, extrude, sweep,
+    Axis, Box, Compound, Cone, Face, Helix, Location, Plane, Pos, Rectangle, RigidJoint, Rot,
+    Shell, Solid, Spline, SweepFrame, Vector, Wire, extrude, sweep,
 )
 
 from .core import MID, MIN, PROFILE_2020, box, cyl, group, part, prism, tube
@@ -111,7 +111,8 @@ def _cartridge(cfg: SorterConfig) -> Compound:
     cap on a table it is a bucket; its open mouth is both the filling and the exit end."""
     f, r, length = tube_frame(cfg), cfg.tube_od / 2, cfg.tube_length
     ri, plug = r - cfg.tube_wall, 20.0
-    path = Helix(cfg.helix_pitch, length - plug - 20, ri - cfg.helix_height / 2 - 0.02)
+    path = Helix(cfg.helix_pitch, length - plug - 20, ri - cfg.helix_height / 2 - 0.02,
+                 lefthand=cfg.helix_lefthand)
     section = Plane(origin=path @ 0, x_dir=(1, 0, 0), z_dir=path % 0) * Rectangle(
         cfg.helix_height, 6)
     helix = Pos(0, 0, plug + 10) * sweep(section, path=path, frame=SweepFrame.FRENET)
@@ -198,6 +199,94 @@ def _cradle(cfg: SorterConfig) -> Compound:
     return group("roller_cradle", parts)
 
 
+def c2_frame(cfg: SorterConfig) -> Location:
+    """Frame on the C2 axis at plate height: x runs the way the tube points, y to its left."""
+    c2 = channel_center(cfg, "C2")
+    return Location((c2.X, c2.Y, 0), (0, 0, cfg.tube_heading))
+
+
+def _bend(a: Vector, b: Vector, c: Vector, outside: Vector, wall: float) -> list[Vector]:
+    """Section of a sheet along a, b, c, thickened by `wall` to the given side in its own plane."""
+    u, v = (b - a).normalized(), (c - b).normalized()
+    normal = u.cross(v).normalized()
+    if normal.cross(v).dot(outside) < 0:
+        normal *= -1
+    nu, nv = normal.cross(u), normal.cross(v)
+    return [a, b, c, c + nv * wall, b + (nu + nv) * (wall / (1 + nu.dot(nv))), a + nu * wall]
+
+
+def _skin(rings: list[list[Vector]]) -> Solid:
+    """Solid sheet through sections of 2m points: m along one face, m back along the other. Its
+    skin is made of flat triangles, because lofted, doubly curved patches are fragile in unions."""
+    n = len(rings[0])
+    caps = [t for i in range(n // 2 - 1) for t in ((i, i + 1, n - 1 - i), (i + 1, n - 2 - i, n - 1 - i))]
+    triangles = [tuple(rings[0][i] for i in cap) for cap in caps]
+    triangles += [tuple(rings[-1][i] for i in reversed(cap)) for cap in caps]
+    for one, two in zip(rings, rings[1:]):
+        for i in range(n):
+            j = (i + 1) % n
+            triangles += [(one[i], two[i], one[j]), (one[j], two[i], two[j])]
+    if sum(p.dot(q.cross(r)) for p, q, r in triangles) < 0:
+        triangles = [t[::-1] for t in triangles]
+    return Solid(Shell([Face(Wire.make_polygon(t, close=True)) for t in triangles]))
+
+
+# Flank of the guide on the exit side, in the frame of `c2_frame`: plan curves of its top edge and
+# of its bottom edge past the saddle. The top edge keeps clear of the camera ring of C3.
+FLANK_TOP = ((-95, -89), (-62, -73), (-38, -48), (-25, -20))
+FLANK_LOW = ((-61, -63), (-49, -40), (-43, -14))
+
+
+def _guide(cfg: SorterConfig) -> Compound:
+    """Fixed discharge funnel, one print bolted to the high yoke of the cradle.
+
+    A saddle wraps the lower part of the tube mouth without touching it, its flanks fall from
+    there to the rim of C2, and the flank on the exit side curves on across the mouth, turning
+    pieces towards the loading side. The part ahead of the mouth stays outside the footprint of
+    the tube and the rest stays below its widest line, so the cartridge still lifts off."""
+    f, c2 = tube_frame(cfg), c2_frame(cfg)
+    to_c2 = c2.inverse() * f.location
+    r, length, wall = cfg.tube_od / 2 + cfg.guide_gap, cfg.tube_length, cfg.guide_wall
+    z_low = channel_center(cfg, "C2").Z + cfg.channel_height + 3
+    r_in = cfg.channel_od / 2 - 8
+
+    def on_tube(theta, z):  # theta from the lowest line of the tube, positive to its left
+        return (to_c2 * Pos(-r * cos(theta), -r * sin(theta), z)).position
+
+    collar = []
+    for k in range(-10, 11):
+        theta = radians(cfg.guide_arc) * k / 10
+        a, b = on_tube(theta, length - 50), on_tube(theta, length + 1)
+        reach, bearing = min(r_in, hypot(b.X, b.Y)), 0.75 * theta
+        c = Vector(-reach * cos(bearing), reach * sin(bearing), z_low)
+        collar.append(_bend(a, b, c, Vector(-1, sin(theta), -0.5), wall))
+
+    # The flank rises from the edge where the saddle ends, then curves on across the mouth. It
+    # straddles that edge, so that the two sheets share no face.
+    _, b, c = collar[0][:3]
+    slope = c - b
+    tops = Spline(b + Vector(4, 0, 0), *(Vector(x, y, b.Z - 2 * i) for i, (x, y) in enumerate(FLANK_TOP)))
+    lows = Spline(b + slope * 0.2, b + slope * 0.65, c, *(Vector(x, y, z_low) for x, y in FLANK_LOW))
+    flank = []
+    for k in range(13):
+        along = tops % (k / 12)
+        out = Vector(along.Y, -along.X, 0).normalized()
+        top, low = tops @ (k / 12) - out * 1.2, lows @ (k / 12) - out * 1.2 - Vector(0, 0, 2.5)
+        flank.append([top, low, low + out * wall, top + out * wall])
+
+    yoke = cfg.roller_span[1] + 17
+    arm = to_c2 * box(-r - 13, -r - 1.5, -12, 12, yoke, length - 33)
+    sheets = _skin(collar), _skin(flank)
+    # A 6 mm bead along the common edge carries the flank; the sheets alone barely overlap
+    bead = Solid.make_cylinder(3, slope.length * 0.8, Plane(origin=b + slope * 0.1, z_dir=slope))
+    for sheet in sheets:
+        fused = sum(s.volume for s in sheet.intersect(bead))
+        if fused < 200:
+            raise RuntimeError(f"discharge guide: a sheet meets the bead in {fused:.0f} mm3 only")
+    guide = sheets[0] + bead + sheets[1] + arm
+    return group("discharge_guide", [part(c2 * guide, "discharge_guide", "print_flap")])
+
+
 def build_feeder(cfg: SorterConfig) -> Compound:
     helical = cfg.feeder == "helical"
     names = ("C2", "C3", "C4") if helical else ("C1", "C2", "C3", "C4")
@@ -206,7 +295,7 @@ def build_feeder(cfg: SorterConfig) -> Compound:
         drop = channel_center(cfg, names[i + 1]) if i + 1 < len(names) else Vector(0, 0, 0)
         channels.append(_channel(cfg, name, Vector(drop.X, drop.Y, 0), lamp=name != "C1"))
     if helical:
-        channels = [_cartridge(cfg), _cradle(cfg), *channels]
+        channels = [_cartridge(cfg), _cradle(cfg), _guide(cfg), *channels]
     else:
         first = channels[0]
         channels[0] = group("c1", [*first.children, _bulk_cap(cfg)])

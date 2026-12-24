@@ -12,8 +12,7 @@
   #panel > * { flex: none; margin-right: 14px; }
   h1 { font-size: 17px; margin-top: 0; margin-bottom: 2px; }
   h2 { font-size: 12px; margin-top: 11px; margin-bottom: 4px; color: #55636f; font-weight: 600; }
-  #hint { margin-top: 5px; margin-bottom: 0; color: #55636f; font-size: 11px; white-space: nowrap;
-          letter-spacing: -.01em; }
+  #hint { margin-top: 5px; margin-bottom: 0; color: #55636f; font-size: 11px; }
   .row { display: flex; flex-wrap: wrap; gap: 5px; }
   button { font: inherit; color: inherit; cursor: pointer; }
   .row button { padding: 3px 8px; font-size: 13px; border: 1px solid #c3ccd4; border-radius: 6px;
@@ -35,6 +34,13 @@
   .name { flex: 1; text-align: left; font-size: 13px; }
   #view { flex: 1; min-width: 0; position: relative; }
   canvas { width: 100%; height: 100%; display: block; touch-action: none; }
+  #overlay { position: absolute; inset: 0; pointer-events: none; }
+  /* The cursor tells what the mouse is doing. During a drag it holds outside the view as well */
+  #c { cursor: var(--idle); }
+  [data-cursor=pan], [data-cursor=pan] * { cursor: var(--pan) !important; }
+  [data-cursor=orbit], [data-cursor=orbit] * { cursor: var(--orbit) !important; }
+  [data-cursor=roll], [data-cursor=roll] * { cursor: var(--roll) !important; }
+  [data-cursor=zoom], [data-cursor=zoom] * { cursor: var(--zoom) !important; }
   #error { position: absolute; inset: 0; display: none; place-items: center; padding: 24px; }
   @media (max-width: 640px) { body { flex-direction: column-reverse; }
     #panel { width: 100%; height: 45vh; border-right: 0; border-top: 1px solid #d5dbe1; } }
@@ -54,7 +60,7 @@
   <h2>Specification tree</h2>
   <div id="tree"></div>
 </div>
-<div id="view"><canvas id="c" aria-label="3D model"></canvas>
+<div id="view"><canvas id="c" aria-label="3D model"></canvas><canvas id="overlay" aria-hidden="true"></canvas>
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
 const SCENES = /*SCENES*/null;
@@ -127,7 +133,7 @@ for (const scene of Object.values(SCENES)) {
 const VIEWS = {Isometric: [-52, 22], Front: [-90, 0], Back: [90, 0], Side: [0, 0], Top: [-90, 89.9]};
 const HUMAN = "human_1600mm";
 const HINTS = {
-  catia: "MMB pan · +LMB/RMB orbit · +click or wheel zoom",
+  catia: "MMB pan · MMB+LMB or RMB rotate, outside the circle roll · MMB+click, Ctrl+MMB or wheel zoom · MMB click sets the centre",
   standard: "LMB orbit · RMB or Shift+LMB pan · wheel zoom"};
 const q = new URLSearchParams(location.search), rad = d => d * Math.PI / 180;
 let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4";
@@ -137,7 +143,9 @@ let flap = +q.get("flap") || 0, spin = +q.get("angle") || 0, edges = true;
 const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
-const cam = {yaw: -52, pitch: 22, dist: 3300, at: [0, 0, 600]};
+// `at` is the point in the middle of the view and the pivot of every rotation; right, up and
+// back are the camera axes in the world. Free axes, not angles, so there is no gimbal lock.
+const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: 3300, at: [0, 0, 600]};
 const HALF = Math.tan(rad(14));  // both projections show 2 * HALF * dist mm at the target
 
 function frameAll() {
@@ -145,7 +153,11 @@ function frameAll() {
   cam.dist = person ? 4700 : 3300;
   cam.at = [10, person ? 200 : 0, person ? 760 : 600]; draw();
 }
-const setView = n => { [cam.yaw, cam.pitch] = VIEWS[n]; frameAll(); };
+function setView(name) {
+  const [y, t] = VIEWS[name].map(rad);
+  cam.back = [Math.cos(t)*Math.cos(y), Math.cos(t)*Math.sin(y), Math.sin(t)];
+  cam.right = [-Math.sin(y), Math.cos(y), 0]; cam.up = cross(cam.back, cam.right); frameAll();
+}
 
 // Drawing ----------------------------------------------------------------
 function multiply(a, b) { const o = new Float32Array(16);
@@ -153,11 +165,12 @@ function multiply(a, b) { const o = new Float32Array(16);
   return o; }
 const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
 const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
-function basis() {
-  const y = rad(cam.yaw), t = rad(cam.pitch);
-  const back = [Math.cos(t)*Math.cos(y), Math.cos(t)*Math.sin(y), Math.sin(t)];
-  const right = [-Math.sin(y), Math.cos(y), 0];
-  return {back, right, up: cross(back, right)};
+const unit = v => { const n = Math.hypot(...v); return v.map(k => k / n); };
+// Turn the camera about a world axis (Rodrigues), then square its axes up again
+function turn(axis, angle) {
+  const c = Math.cos(angle), n = Math.sin(angle);
+  const spun = v => { const k = dot(axis, v) * (1 - c), x = cross(axis, v); return v.map((q, i) => q * c + x[i] * n + axis[i] * k); };
+  cam.back = unit(spun(cam.back)); cam.right = unit(cross(spun(cam.up), cam.back)); cam.up = cross(cam.back, cam.right);
 }
 function model(g) {
   if (!g.spin && !(g.flap && g.flap === flap)) return g.x;
@@ -170,7 +183,7 @@ function model(g) {
   return multiply(s, g.x);
 }
 function camera(W, H) {
-  const {back, right, up} = basis(), ortho = proj === "ortho";
+  const {back, right, up} = cam, ortho = proj === "ortho";
   const reach = ortho ? 20000 : cam.dist, eye = cam.at.map((v, i) => v + back[i] * reach);
   const near = ortho ? reach - 5000 : Math.max(cam.dist / 40, 5), far = reach + 5000, aspect = W / H;
   const f = 1 / HALF, fx = aspect > 1 ? f / aspect : f, fy = aspect > 1 ? f : f * aspect;
@@ -186,6 +199,49 @@ function resize() {
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   gl.viewport(0, 0, W, H); gl.enable(gl.DEPTH_TEST);
   return [W, H];
+}
+// CSS pixel of a world point
+function project(p) {
+  const d = p.map((v, i) => v - cam.at[i]), near = proj === "ortho" ? 1 : cam.dist / Math.max(1, cam.dist - dot(d, cam.back));
+  const k = near / mmPerPixel();
+  return [canvas.clientWidth / 2 + dot(d, cam.right) * k, canvas.clientHeight / 2 - dot(d, cam.up) * k];
+}
+
+// Rotation circle and pivot marks, on a 2D canvas over the model ------------
+const overlay = $("overlay"), pen = overlay.getContext("2d");
+const PULSE = 900;
+let pulse = null;  // {point, start} after a new centre is picked
+const circle = () => {
+  const W = canvas.clientWidth, H = canvas.clientHeight;
+  return {x: W / 2, y: H / 2, r: 0.38 * Math.min(W, H)};
+};
+function drawOverlay() {
+  const ratio = window.devicePixelRatio || 1;
+  if (overlay.width !== canvas.width || overlay.height !== canvas.height) { overlay.width = canvas.width; overlay.height = canvas.height; }
+  pen.setTransform(ratio, 0, 0, ratio, 0, 0); pen.clearRect(0, 0, overlay.width, overlay.height);
+  const line = path => {  // dark on a light halo: readable over wood and background alike
+    for (const [color, width] of [["rgba(255,255,255,.75)", 3.5], ["rgba(29,39,51,.8)", 1.3]]) {
+      pen.strokeStyle = color; pen.lineWidth = width; pen.beginPath(); path(); pen.stroke(); }
+  };
+  const cross = (x, y, from, to) => line(() => {
+    for (const [a, b] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { pen.moveTo(x + a * from, y + b * from); pen.lineTo(x + a * to, y + b * to); }
+  });
+  if (gesture === "rotate" && nav === "catia") {
+    const {x, y, r} = circle();
+    line(() => pen.arc(x, y, r, 0, 2 * Math.PI));
+    cross(x, y, r - 7, r + 7); cross(x, y, 4, 11);
+    pen.fillStyle = "#c2410c"; pen.beginPath(); pen.arc(x, y, 3, 0, 2 * Math.PI); pen.fill();
+  }
+  if (pulse) {
+    const t = (performance.now() - pulse.start) / PULSE;
+    if (t >= 1) pulse = null;
+    else {
+      const [x, y] = project(pulse.point), still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+      pen.globalAlpha = 1 - t * t; cross(x, y, 4, 15);
+      pen.strokeStyle = "#c2410c"; pen.lineWidth = 2; pen.beginPath(); pen.arc(x, y, still ? 12 : 6 + 20 * t, 0, 2 * Math.PI); pen.stroke();
+      pen.globalAlpha = 1; draw();
+    }
+  }
 }
 let queued = false;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(paint); } }
@@ -211,6 +267,7 @@ function paint() {
       gl.bindVertexArray(mesh.wire); gl.drawArrays(gl.LINES, 0, mesh.lineCount);
     }
   }
+  drawOverlay();
 }
 
 // Nearest visible point within `radius` CSS pixels of the cursor, or null
@@ -316,7 +373,7 @@ const sync = () => {
   $("hint").textContent = HINTS[nav]; $("angle").value = spin; $("angleText").textContent = spin;
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
-choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; gesture = null; });
+choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
 choices($("variants"), [["c1_c4", "C1–C4"], ["helical", "Helical"]], k => k === variant, k => { variant = k; buildTree(); });
 choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
 choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
@@ -325,22 +382,75 @@ choices($("snaps"), [[0, "Upper bins 0°"], [bottom, `Bottom bins ${bottom}°`.r
 choices($("flaps"), [[0, "None"], ...Array.from({length: SCENES.c1_c4.levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
 $("angle").oninput = e => { spin = +e.target.value; sync(); draw(); };
 
+// Cursors ----------------------------------------------------------------
+// Drawn here as inline SVG, a dark line on a white halo. [paths, hot spot, fallback]
+const CURSORS = {
+  idle: ["M5 3V24L10.5 19 14 27.5 17.8 26 14.3 17.6H21.5Z", "5 3", "default"],
+  pan: ["M16 3V29M3 16H29M12 7 16 3 20 7M12 25 16 29 20 25M7 12 3 16 7 20M25 12 29 16 25 20", "16 16", "move"],
+  orbit: ["M16 6A10 10 0 1 1 15.9 6M3 13C5 21 27 21 29 13M29 18.5V13H23.8M13 29C21 27 21 5 13 3M18.5 3H13V8.2", "16 16", "grabbing"],
+  roll: ["M8.5 6.5A12 12 0 1 0 23.5 6.5M8.8 12V6.3H3.2M23.2 12V6.3H28.8M15 16A1 1 0 1 1 15 16.1", "16 16", "crosshair"],
+  zoom: ["M12 4A8 8 0 1 1 11.9 4M18 18 26 27M25.5 3V17M22.5 6 25.5 3 28.5 6M22.5 14 25.5 17 28.5 14", "12 12", "ns-resize"],
+};
+for (const [name, [d, spot, fallback]] of Object.entries(CURSORS)) {
+  const path = (color, width) => `<path d="${d}" stroke="${color}" stroke-width="${width}"/>`;
+  const svg = `<svg xmlns="http:` + `//www.w3.org/2000/svg" width="32" height="32" fill="${name === "idle" ? "#1d2733" : "none"}" stroke-linejoin="round" stroke-linecap="round">${path("#fff", 4.5)}${path("#1d2733", name === "idle" ? 0.5 : 1.8)}</svg>`;
+  document.documentElement.style.setProperty("--" + name, `url("data:image/svg+xml,${encodeURIComponent(svg)}") ${spot}, ${fallback}`);
+}
+const showCursor = name => { document.documentElement.dataset.cursor = name; };
+
 // Mouse and touch --------------------------------------------------------
 const mmPerPixel = () => cam.dist * 2 * HALF / Math.min(canvas.clientHeight, canvas.clientWidth);
 const zoom = k => { cam.dist = Math.min(9000, Math.max(60, cam.dist * k)); draw(); };
-const act = {
-  pan(dx, dy) {
-    const {right, up} = basis(), s = mmPerPixel();
-    cam.at = cam.at.map((v, i) => v - right[i] * dx * s + up[i] * dy * s); draw();
-  },
-  orbit(dx, dy) { cam.yaw -= dx * 0.35; cam.pitch = Math.min(89.9, Math.max(-89.9, cam.pitch + dy * 0.35)); draw(); },
-  zoom(dx, dy) { zoom(Math.exp(dy * 0.006)); },  // drag up to come closer
-};
 let gesture = null, last = [0, 0], travel = 0, chord = false;
+// Pointer relative to the middle of the rotation circle, y up, and whether it is inside
+function onCircle([clientX, clientY]) {
+  const box = canvas.getBoundingClientRect(), {x, y, r} = circle();
+  const p = [clientX - box.left - x, y - clientY + box.top];
+  return {p, r, inside: Math.hypot(...p) <= r};
+}
+const act = {
+  pan([x0, y0], [x1, y1]) {
+    const s = mmPerPixel();
+    cam.at = cam.at.map((v, i) => v - cam.right[i] * (x1 - x0) * s + cam.up[i] * (y1 - y0) * s); draw();
+  },
+  zoom([, y0], [, y1]) { zoom(Math.exp((y1 - y0) * 0.006)); },  // drag up to come closer
+  // CATIA: inside the circle the pointer holds a point of a ball and the model follows it;
+  // outside, it turns the view like a steering wheel. The pointer decides at every step.
+  rotate(from, to) {
+    const a = onCircle(from), b = onCircle(to);
+    if (b.inside) {
+      const ball = ({p, r}) => unit([...p, Math.sqrt(Math.max(0, 1.1 * r * r - p[0] ** 2 - p[1] ** 2))]);
+      const u = ball(a), v = ball(b), n = cross(u, v), sine = Math.hypot(...n);
+      if (sine > 1e-9) {
+        const axis = unit(cam.right.map((_, i) => cam.right[i] * n[0] + cam.up[i] * n[1] + cam.back[i] * n[2]));
+        turn(axis, -Math.atan2(sine, dot(u, v)));
+      }
+    } else {
+      const swing = Math.atan2(b.p[1], b.p[0]) - Math.atan2(a.p[1], a.p[0]);
+      turn(cam.back, -Math.atan2(Math.sin(swing), Math.cos(swing)));
+    }
+    draw();
+  },
+  // Standard mode and touch: a turntable that keeps the machine upright
+  orbit([x0, y0], [x1, y1]) {
+    turn([0, 0, 1], -(x1 - x0) * 0.0061);
+    const tilt = -(y1 - y0) * 0.0061, before = {...cam};
+    turn(cam.right, tilt);
+    if (cam.up[2] < 0 && cam.up[2] < before.up[2]) Object.assign(cam, before);  // not over the top
+    draw();
+  },
+};
+function begin(name) {
+  gesture = name; aim(); draw();
+}
+function aim() {  // cursor for the present gesture
+  showCursor(gesture === "rotate" ? (onCircle(last).inside ? "orbit" : "roll") : gesture || "idle");
+}
 let glide = 0;
 function recenter(x, y) {
   const hit = pick(x, y, 60);
   if (!hit) return;
+  pulse = {point: hit.point, start: performance.now()};
   const from = cam.at, start = performance.now(), run = ++glide;
   const time = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
   const step = now => {
@@ -356,41 +466,45 @@ canvas.addEventListener("mousedown", e => {
   if (document.activeElement) document.activeElement.blur();
   glide++; last = [e.clientX, e.clientY];
   const middle = e.button === 1 || e.buttons & 4;
-  if (e.button === 1) { travel = 0; chord = false; }
+  if (e.button === 1) { travel = 0; chord = e.ctrlKey; }
   if (nav === "catia") {
-    // MMB pans; a second button held with it orbits; once that is released, MMB zooms
-    if (middle && e.buttons & 3) { gesture = "orbit"; chord = true; }
-    else if (middle) gesture = "pan";
+    // MMB pans; a second button held with it rotates; once that is released, MMB zooms
+    if (middle && e.buttons & 3) { chord = true; begin("rotate"); }
+    else if (middle) begin(e.ctrlKey ? "zoom" : "pan");
     else travel = 0;
-  } else if (middle || e.button === 2 || e.shiftKey) { gesture = "pan"; if (e.button !== 1) travel = 0; }
-  else { gesture = "orbit"; travel = 0; }
+  } else if (middle || e.button === 2 || e.shiftKey) { if (e.button !== 1) travel = 0; begin("pan"); }
+  else { travel = 0; begin("orbit"); }
 });
 window.addEventListener("mousemove", e => {
-  const dx = e.clientX - last[0], dy = e.clientY - last[1];
-  if (gesture || e.buttons) { travel += Math.abs(dx) + Math.abs(dy); last = [e.clientX, e.clientY]; }
-  if (gesture && !e.buttons) gesture = null;  // released outside the window
-  if (gesture) act[gesture](dx, dy);
+  const from = last, to = [e.clientX, e.clientY];
+  if (gesture || e.buttons) { travel += Math.abs(to[0] - from[0]) + Math.abs(to[1] - from[1]); last = to; }
+  if (gesture && !e.buttons) begin(null);  // released outside the window
+  if (gesture) { act[gesture](from, to); aim(); }
 });
 window.addEventListener("mouseup", e => {
   const still = travel < 5, inside = e.target === canvas;
   if (e.button === 1) {
     if (gesture && still && !chord) recenter(e.clientX, e.clientY);
-    gesture = null;
-  } else if (nav === "catia" && e.buttons & 4 && gesture) gesture = e.buttons & 3 ? "orbit" : "zoom";
+    begin(null);
+  } else if (nav === "catia" && e.buttons & 4 && gesture) begin(e.buttons & 3 ? "rotate" : "zoom");
   else {
     if (e.button === 0 && inside && still && !e.shiftKey && !chord) {
       const hit = pick(e.clientX, e.clientY, 3); select(hit && hit.node, true);
     }
-    gesture = null;
+    begin(null);
   }
   if (!e.buttons) chord = false;
 });
 canvas.addEventListener("auxclick", e => e.preventDefault());
 // The right button is part of the gestures: its menu must not open, on the canvas or anywhere mid-gesture
 window.addEventListener("contextmenu", e => { if (gesture || chord || e.buttons & 4 || e.target === canvas) e.preventDefault(); });
-window.addEventListener("blur", () => { gesture = null; });
+window.addEventListener("blur", () => begin(null));
 window.addEventListener("keydown", e => { if (e.key === "Escape") select(null); });
-canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0011)); }, {passive: false});
+let wheelEnd = 0;
+canvas.addEventListener("wheel", e => {
+  e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0011));
+  showCursor("zoom"); clearTimeout(wheelEnd); wheelEnd = setTimeout(aim, 300);
+}, {passive: false});
 
 const touches = new Map();
 canvas.addEventListener("pointerdown", e => { if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]); });
@@ -398,13 +512,13 @@ for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type,
 canvas.addEventListener("pointermove", e => {
   const old = touches.get(e.pointerId); if (!old) return;
   const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
-  const before = touches.size === 2 ? spread() : 0, dx = e.clientX - old[0], dy = e.clientY - old[1];
-  touches.set(e.pointerId, [e.clientX, e.clientY]);
-  if (touches.size === 2) { zoom(before / Math.max(spread(), 1)); act.pan(dx / 2, dy / 2); } else act.orbit(dx, dy);
+  const before = touches.size === 2 ? spread() : 0, to = [e.clientX, e.clientY];
+  touches.set(e.pointerId, to);
+  if (touches.size === 2) { zoom(before / Math.max(spread(), 1)); act.pan(old, [(old[0] + to[0]) / 2, (old[1] + to[1]) / 2]); } else act.orbit(old, to);
 });
 
 new ResizeObserver(draw).observe(canvas);
-buildTree(); sync(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
+buildTree(); sync(); aim(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
 </script>
 </body>
 </html>

@@ -3,9 +3,9 @@
 Local frame: origin on the chute centre line at floor level, the drum lies towards -X.
 """
 
-from math import cos, hypot, radians, tan
+from math import cos, hypot, radians, sqrt, tan
 
-from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint
+from build123d import Axis, Compound, Edge, Location, Plane, RevoluteJoint, RigidJoint
 
 from .core import box, cyl, group, part, prism
 from .params import SorterConfig
@@ -34,50 +34,48 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     return flap
 
 
-def _offset_line(points, d):
-    """Open polyline moved d to its left, corners mitred."""
-    sides, out = [], []
-    for (x0, z0), (x1, z1) in zip(points, points[1:]):
-        n = hypot(x1 - x0, z1 - z0)
-        sides.append(((z0 - z1) / n, (x1 - x0) / n))
-    for i, (x, z) in enumerate(points):
-        normals = sides[max(i - 1, 0):i + 1]
-        nx, nz = (sum(v) for v in zip(*normals))
-        k = d * len(normals) / (nx * nx + nz * nz)
-        out.append((x + k * nx, z + k * nz))
-    return out
+def hood_roof(cfg: SorterConfig) -> tuple[list, list]:
+    """Outer face and underside of the hood roof as (radius, height above the bins), top first.
+
+    One straight board, parallel to the slanted front of the bin above and `hood_clearance`
+    away from it. It starts on the chute face and ends where the mouth between it and the lip
+    tip is `hood_mouth` wide, so nothing narrower than the lip follows."""
+    # 60 and 90 deg bins may have 15 deg half facets, whose edges lean least
+    lean = tan(radians(cfg.bin_front_slant)) / cos(radians(15))
+    n, w = hypot(1, lean), cfg.hood_wall
+    along, away = (lean / n, 1 / n), (-1 / n, lean / n)
+    corner = cfg.drum_outer_radius - cfg.bin_front_height * lean  # of the bin above
+    near = corner + cfg.hood_clearance * n  # outer face at the height of the bin above
+
+    tip, z_tip = cfg.lip_tip_x, lip_tip_z(cfg)
+    square = (tip - near - w * n - (z_tip - cfg.level_pitch) * lean) / n
+    if square >= cfg.hood_mouth:
+        raise ValueError("the hood roof never comes near the lip: check slant and pitch")
+    s = sqrt(cfg.hood_mouth**2 - square**2)
+    end = [t + square * a + s * b for t, a, b in zip((tip, z_tip), away, along)]
+    face = cfg.chute_x - cfg.chute_outer / 2 - w - 0.3
+    bend = cfg.level_pitch + (face - near) / lean
+    outer = [(face, bend + 5), (face, bend), (end[0] + w * away[0], end[1] + w * away[1])]
+    under = [(face + w, bend + 5), (face + w, bend - w * (n - 1) / lean), tuple(end)]
+    return outer, under
 
 
-def hood_cover(cfg: SorterConfig, level: int) -> list[tuple[float, float]]:
-    """Outer face of the hood cover as (radius, height above the bins), top to mouth.
-
-    It runs down the chute face, follows the slanted front of the bin above at a constant
-    gap, turns in below it and ends over the bin mouth."""
-    g, slant = cfg.hood_clearance, radians(cfg.bin_front_slant)
-    face = cfg.chute_x - cfg.chute_outer / 2 - cfg.hood_wall - 0.3
-    pitch, lean = cfg.level_pitch, tan(slant) / cos(radians(22.5))
-    corner = cfg.drum_outer_radius - cfg.bin_front_height * lean  # lowest corner of the bin above
-    near = corner + g * hypot(1, lean)
-    bend = pitch + (face - near) / lean
-    top = cfg.window_sill_above_bin + cfg.flap_length + 5
-    if level == 1:  # stops below the feeder plate
-        top = cfg.feeder_plate_top - cfg.feeder_plate_thickness - cfg.level_z(1)
-    c = 0.42 * g
-    points = [(face, top), (face, bend), (near, pitch - c), (corner + c, pitch - g),
-              (cfg.lip_tip_x + 2, pitch - g), (cfg.hood_reach_radius, cfg.bin_side_height + 7.5)]
-    return points
+def lip_tip_z(cfg: SorterConfig) -> float:
+    """Top of the lip at its tip, above the bins."""
+    return cfg.bin_front_height + cfg.lip_clearance + cfg.lip_thickness
 
 
 def hood_throat(cfg: SorterConfig) -> float:
-    """Tightest passage between the lip and the cover, square to the lip."""
-    slope, tip = radians(cfg.lip_slope), cfg.lip_tip_x
-    z_tip = cfg.bin_front_height + cfg.lip_clearance + cfg.lip_thickness
-    cover = _offset_line(hood_cover(cfg, 2), cfg.hood_wall)
-    return min((z - z_tip - (x - tip) * tan(slope)) * cos(slope) for x, z in cover if x >= tip)
+    """Tightest passage between the lip and the roof."""
+    face = cfg.chute_x - cfg.chute_outer / 2
+    lip = Edge.make_line((cfg.lip_tip_x, lip_tip_z(cfg)), (face, cfg.window_sill_above_bin - 0.3))
+    _, under = hood_roof(cfg)
+    return min(lip.distance_to(Edge.make_line(a, b)) for a, b in zip(under, under[1:]))
 
 
 def _hood(cfg: SorterConfig, level: int):
-    """Closed cowl of one window: sill, 30 deg shingle lip, two cheeks and a cover. One print.
+    """Closed mouth of one window: sill, 30 deg shingle lip, two cheeks and a straight roof.
+    One print.
 
     Profiles are drawn in the machine's radius/height plane and moved to the chute frame."""
     face, t = cfg.chute_x - cfg.chute_outer / 2, cfg.lip_thickness
@@ -85,17 +83,28 @@ def _hood(cfg: SorterConfig, level: int):
     slope = tan(radians(cfg.lip_slope))
     z_tip = z - (face - tip) * slope
     inner, outer = cfg.chute_inner / 2, cfg.chute_outer / 2
-    cover = hood_cover(cfg, level)
-    under = _offset_line(cover, cfg.hood_wall)
-    (_, top), (reach, _) = cover[0], cover[-1]
+    roof, under = hood_roof(cfg)
+    top, reach = roof[0][1], cfg.hood_reach_radius
+    # The nose of the cheeks stays `hood_clearance` above the sloping tops of the bin walls
+    rise = (cfg.bin_side_height - cfg.bin_front_height) / (
+        cfg.side_step_radius - cfg.side_shoulder_radius)
+    nose = (cfg.bin_front_height + (cfg.side_step_radius - reach) * rise
+            + (cfg.hood_clearance + 0.3) * hypot(1, rise))
 
-    shell = [*cover, (reach, cfg.bin_front_height + 20), (tip, z_tip), (tip, z_tip - t),
-             (face, z - t), (face, top)]
-    air = [(face + 5, top + 5), (under[0][0], top + 5), *under[1:],
-           (reach - 40, under[-1][1]), (reach - 40, z - (face - reach + 40) * slope),
-           (face, z), (face + 5, z)]
+    shell = [*roof, (reach, nose + 12), (reach, nose), (tip, z_tip - t), (face, z - t), (face, top)]
+    end, back = under[-1], reach - 40
+    square = [e + 25 * (r - e) for e, r in zip(end, roof[-1])]  # cuts the roof end square
+    air = [(face + 5, top + 5), (under[0][0], top + 5), *under[1:], square, (back, square[1]),
+           (back, z_tip - t - 1), (tip, z_tip - t - 1), (tip, z_tip), (face, z), (face + 5, z)]
     hood = prism(shell, Plane.XZ, outer, both=True) - prism(air, Plane.XZ, inner, both=True)
-    hood += box(face, face + cfg.chute_wall, -inner, inner, z - 13, z)
+    # The sill closes the chute wall down to the closed flap below, so that nothing can catch
+    below = 13.0
+    if level < cfg.upper_levels:
+        below = cfg.level_pitch - cfg.flap_length - cfg.chute_wall / 2 - 1.3
+    hood += box(face, face + cfg.chute_wall, -inner, inner, z - below, z)
+    if level == 1:  # stops below the feeder plate, which closes it
+        plate = cfg.feeder_plate_top - cfg.feeder_plate_thickness - cfg.level_z(1)
+        hood &= box(0, 400, -outer, outer, -200, plate)
     return part(hood.moved(Location((-cfg.chute_x, 0, cfg.level_z(level)))), "hood", "print")
 
 

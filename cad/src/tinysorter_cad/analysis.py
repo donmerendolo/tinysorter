@@ -1,15 +1,19 @@
 """Engineering numbers measured on the solids themselves."""
 
 from dataclasses import dataclass
-from math import atan2, cos, degrees, hypot, pi, radians, sin
+from math import atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
 
-from build123d import Compound, Location, Plane, Shape, Vector
+from build123d import Compound, Location, Plane, Pos, Shape, Solid, Vector, Vertex
 
 from .assembly import build_sorter, sub
-from .bins import bin_centers, bin_panels, bottom_spec, flat_sheet, payload, upper_spec
-from .chute import hood_throat
+from .bins import (
+    BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, flat_sheet, payload,
+    upper_spec,
+)
+from .chute import hinge, hood_throat, lip_tip_z
 from .core import MATERIALS, box, child, leaves
 from .drum import deck_sides, hub, top_collar
+from .feeder import c2_frame, channel_center, tube_frame
 from .params import PRESETS, SorterConfig
 
 G = 9.81
@@ -125,6 +129,12 @@ def hook_ring_ligament(cfg: SorterConfig) -> float:
     return min(a.distance_to(b) for i, a in enumerate(wires) for b in wires[i + 1:])
 
 
+def hub_print_mass(cfg: SorterConfig) -> float:
+    """Kilograms of printed plastic in the hub of one level."""
+    return sum(solid_props(s, MATERIALS[s.mat].density).mass for s in leaves(hub(cfg))
+               if s.mat.startswith("print"))
+
+
 def drop_stream(cfg: SorterConfig) -> Shape:
     """The straight 90 x 90 mm column from the feeder plate to the bottom bin floor."""
     h, x = cfg.chute_inner / 2 - 0.001, cfg.chute_x
@@ -156,6 +166,151 @@ def deck_stiffness_gain(cfg: SorterConfig) -> float:
     y = (a1 * y1 + a2 * y2) / (a1 + a2)
     bare = b * t**3 / 12
     return (bare + a1 * (y1 - y)**2 + w * h**3 / 12 + a2 * (y2 - y)**2) / bare
+
+
+# Can a ball pass? ------------------------------------------------------------
+
+PLAY = 0.1  # the ball is carried this far off every surface it rolls on
+
+
+def _resample(points, step: float) -> list[Vector]:
+    """Points along a polyline, no more than `step` apart."""
+    out = [points[0]]
+    for a, b in zip(points, points[1:]):
+        n = max(1, ceil((b - a).length / step))
+        out += [a + (b - a) * (i / n) for i in range(1, n + 1)]
+    return out
+
+
+def ball_path_upper(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0,
+                    flight: float = 0.0) -> list[Vector]:
+    """Centre of a ball falling down the chute onto the open flap of a level, rolling along flap
+    and lip and dropping into a 45 deg bin, down to its floor. With `flight` (m/s) it leaves the lip
+    at that speed and flies to the back wall instead of rolling over the edge."""
+    r, z0 = diameter / 2 + PLAY, cfg.level_z(level)
+    hx, hz = hinge(cfg, level)
+    hx += cfg.chute_x
+    fold, slide = radians(cfg.flap_slope), radians(cfg.lip_slope)
+    flap = r + cfg.chute_wall / 2  # the flap is a plate centred on its hinge
+    tip = Vector(cfg.lip_tip_x, 0, z0 + lip_tip_z(cfg))
+
+    def over_flap(x):
+        return hz + (x - hx) * tan(fold) + flap / cos(fold)
+
+    def over_lip(x):
+        return tip.Z + (x - tip.X) * tan(slide) + r / cos(slide)
+
+    # where the two offset lines cross the ball changes from the flap to the lip
+    x = (over_lip(0) - over_flap(0)) / (tan(fold) - tan(slide))
+    edge = tip + Vector(-r * sin(slide), 0, r * cos(slide))
+    path = [Vector(cfg.chute_x, 0, cfg.feeder_plate_top), Vector(cfg.chute_x, 0, over_flap(cfg.chute_x)),
+            Vector(x, 0, over_flap(x)), edge]
+    floor = z0 + cfg.bin_floor_z + cfg.ply + r
+    if flight:
+        wall = cfg.bin_back_apothem + cfg.ply + r
+        for k in range(1, 200):
+            t = k * 0.002
+            p = edge + Vector(-flight * cos(slide) * t, 0, -flight * sin(slide) * t - G / 2 * t * t) * 1000
+            if p.X < wall or p.Z < floor:
+                break
+            path.append(p)
+    else:
+        for k in range(1, 13):
+            a = slide + (pi / 2 - slide) * k / 12
+            path.append(tip + Vector(-r * sin(a), 0, r * cos(a)))
+        # it drops onto the slanted front of the 45 deg bin and rolls down that to the floor
+        lean, top = radians(cfg.bin_front_slant), z0 + cfg.bin_front_height
+        rim = (cfg.drum_outer_radius - cfg.slot_ligament) * cos(radians(22.5))
+        rim -= (cfg.ply + r) / cos(lean)
+        x = path[-1].X
+        path += [Vector(x, 0, top - (rim - x) / tan(lean)),
+                 Vector(rim - (top - floor) * tan(lean), 0, floor)]
+    path.append(Vector(path[-1].X, 0, floor))
+    return _resample(path, step)
+
+
+def ball_path_bottom(cfg: SorterConfig, diameter: float, step: float = 4.0) -> list[Vector]:
+    floor = cfg.deck_top + cfg.bin_floor_z + cfg.ply + diameter / 2 + PLAY
+    return _resample([Vector(cfg.chute_x, 0, cfg.feeder_plate_top), Vector(cfg.chute_x, 0, floor)], step)
+
+
+def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 4.0) -> list[Vector]:
+    """Centre of a ball riding on the helix, 25 deg up the side that the turning tube lifts,
+    then over the lip and down to the rotor of C2. The last leg is an assumed fall line."""
+    r, a = diameter / 2 + PLAY, radians(25)
+    where = Location((cfg.chute_x, 0, cfg.feeder_plate_top))
+    off = cfg.tube_od / 2 - cfg.tube_wall - cfg.helix_height - r
+    tube = [(tube_frame(cfg).location * Pos(-off * cos(a), -off * sin(a), z)).position
+            for z in (cfg.tube_length - 150, cfg.tube_length + 26)]
+    rotor = channel_center(cfg, "C2").Z + 18
+    fall = [(c2_frame(cfg) * Pos(*p)).position for p in (
+        (-72, 32, rotor + 106), (-54, 42, rotor + 72), (-46, 46, rotor + r))]
+    return [(where * Pos(*p)).position for p in _resample(tube + fall, step)]
+
+
+def ball_passage(path, diameter: float, solids, reach: float = 30.0) -> tuple[list[tuple], float]:
+    """Carry a solid ball along a path. Returns its overlaps with the machine in mm3 and its
+    smallest gap, up to `reach`. The ball is intersected with every solid that comes within
+    1 mm of it; anything further away is excluded by the exact distance to its centre."""
+    r, ball = diameter / 2, Solid.make_sphere(diameter / 2)
+    boxed, hits, gap = _boxes(solids), [], reach
+    for i, p in enumerate(path):
+        centre, where = Vertex(*p), (*p, *p)
+        for solid, solid_box in boxed:
+            if _apart(where, solid_box, r + gap):
+                continue
+            away = solid.distance_to(centre) - r
+            gap = min(gap, away)
+            if away < 1:
+                volume = common_volume(solid, ball.moved(Location(p)))
+                if volume > 1e-3:
+                    hits.append((f"ball_{i}", solid.label, volume))
+    return hits, gap
+
+
+# Belt --------------------------------------------------------------------------
+
+def belt(cfg: SorterConfig, inertia: float, seconds: float) -> dict:
+    """Tension while turning a full drum by 180 deg, against the working tension of the belt."""
+    torque = inertia * 4 * pi / seconds**2 + cfg.friction_nm
+    pull = torque / (cfg.wheel_teeth / pi / 1000)
+    rated = cfg.belt_rating_n_per_mm * cfg.belt_width
+    motor = cfg.nema23_holding_nm * cfg.dynamic_torque_fraction / (cfg.pulley_teeth / pi / 1000)
+    return {"width_mm": cfg.belt_width, "tension_n": round(pull, 1), "rated_n": round(rated, 1),
+            "margin": round(rated / pull, 2), "tension_at_motor_limit_n": round(motor, 1)}
+
+
+# A full bin on a table -----------------------------------------------------------
+
+def full_bin(cfg: SorterConfig, spec: BinSpec, full: bool = True) -> MassProps:
+    props = sum((solid_props(s, MATERIALS[s.mat].density) for s in bin_solids(cfg, spec)),
+                MassProps())
+    if full:
+        props += solid_props(payload(cfg, spec), cfg.lego_density_kg_l * 1000)
+    return props
+
+
+def table_margins(cfg: SorterConfig, spec: BinSpec, full: bool = True) -> dict[str, float]:
+    """Distances in plan from the centre of gravity to the edges of the base a bin stands on:
+    the convex hull of every panel edge that touches the table."""
+    c = full_bin(cfg, spec, full).cog
+    touching = [(v.X, v.Y) for s in bin_solids(cfg, spec) for v in s.vertices() if abs(v.Z) < 1e-3]
+    hull = convex_hull(touching)
+    gaps = {}
+    for (x0, y0), (x1, y1) in zip(hull, hull[1:] + hull[:1]):
+        dx, dy = x1 - x0, y1 - y0
+        side = "front" if dy > abs(dx) else "back" if -dy > abs(dx) else "side"
+        gap = (dx * (c.Y - y0) - dy * (c.X - x0)) / hypot(dx, dy)
+        gaps[side] = min(gap, gaps.get(side, gap))
+    return {k: round(v, 1) for k, v in gaps.items()}
+
+
+def hook_load(cfg: SorterConfig, spec: BinSpec) -> float:
+    """Pull in newtons on the two hooks of a full bin, whose centre of gravity hangs outside
+    the edge of the ledge it stands on."""
+    props = full_bin(cfg, spec)
+    lever = cfg.bin_side_height - cfg.hook_arm_height - cfg.hook_lift_play - cfg.ply / 2
+    return max(0.0, props.mass * G * (props.cog.X - cfg.hub_ledge_radius) / lever)
 
 
 # Friction drive of the helical cartridge --------------------------------------
@@ -268,8 +423,9 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         if worst is None or case["edge_margin_mm"] < worst["edge_margin_mm"]:
             worst = case | {"column_direction_deg": 15 * k}
     bb = sorter.bounding_box()
-    sheet = flat_sheet(cfg, upper_spec(cfg, 45))
-    boxes = [f.bounding_box() for f in sheet]
+    spec = upper_spec(cfg, 45)
+    sheets = {"45deg_upper": flat_sheet(cfg, spec),
+              f"{cfg.bottom_bin_angle}deg_bottom": flat_sheet(cfg, bottom_spec(cfg))}
     fdm = fdm_parts(sorter)
 
     def margins(inertia):
@@ -292,6 +448,14 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "drum_inertia_loaded_kg_m2": round(loaded.inertia_z, 3),
         "belt_reduction": round(cfg.reduction, 2),
         "nema23_margin_loaded": margins(loaded.inertia_z),
+        "belt_180deg_2s": belt(cfg, loaded.inertia_z, 2),
+        "full_45deg_bin": {
+            "mass_kg": round(full_bin(cfg, spec).mass, 3),
+            "cog_mm": [round(v, 1) for v in full_bin(cfg, spec).cog],
+            "table_margins_mm": table_margins(cfg, spec),
+            "empty_table_margins_mm": table_margins(cfg, spec, full=False),
+            "hook_load_n": round(hook_load(cfg, spec), 2)},
+        "printed_per_hub_g": round(hub_print_mass(cfg) * 1000, 1),
         "tipping_empty": tipping(cfg, machine, push),
         "tipping_worst_single_column": worst,
         "direct_drop_into_bottom_ring": cfg.direct_drop,
@@ -302,9 +466,10 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "hook_ring_min_ligament_mm": round(hook_ring_ligament(cfg), 2),
         "ribbed_deck_stiffness_gain": round(deck_stiffness_gain(cfg), 1),
         "flap_open_slope_deg": round(cfg.flap_slope, 1),
-        "laser_sheet_45deg_bin_mm": [round(max(b.max.X for b in boxes) - min(b.min.X for b in boxes), 1),
-                                     round(max(b.max.Y for b in boxes) - min(b.min.Y for b in boxes), 1)],
-        "laser_net_area_45deg_bin_cm2": round(sum(f.area for f in sheet) / 100, 1),
+        "laser_sheet_mm": {k: [round(v, 1) for v in tuple(Compound(children=faces).bounding_box().size)[:2]]
+                           for k, faces in sheets.items()},
+        "laser_net_area_cm2": {k: round(sum(f.area for f in faces) / 100, 1)
+                               for k, faces in sheets.items()},
         "largest_new_printed_part_mm": max(fdm.items(), key=lambda kv: sorted(kv[1])[-2]),
         "all_new_printed_parts_fit_220mm": all(sorted(v)[-1] <= 220 for v in fdm.values()),
     }

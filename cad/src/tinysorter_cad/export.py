@@ -14,7 +14,7 @@ from nanocct.IFSelect import IFSelect_ReturnStatus
 from nanocct.STEPCAFControl import STEPCAFControl_Writer
 
 from .assembly import SUBASSEMBLIES, build_sorter, sub
-from .bins import export_bin_dxf
+from .bins import bottom_spec, export_bin_dxf, upper_spec
 from .chute import hinge
 from .core import MATERIALS, box, cyl, group, part
 from .params import PRESETS, SorterConfig
@@ -174,10 +174,14 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
     written, scenes, meshes = [], {}, []
     with ProcessPoolExecutor(max_workers=len(PRESETS)) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
-        export_bin_dxf(PRESETS["c1_c4"], out / "bin_45deg_3mm.dxf")
+        cfg = PRESETS["c1_c4"]
+        sheets = {out / "bin_45deg_3mm.dxf": upper_spec(cfg, 45),
+                  out / f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm.dxf": bottom_spec(cfg)}
+        for path, spec in sheets.items():
+            export_bin_dxf(cfg, spec, path)
         for name, job in jobs.items():
             paths, scene, own = job.result()
             written += paths
             scenes[name] = merge_scene(scene, own, meshes)
     write_viewer(scenes, meshes, out / "viewer.html")
-    return [*written, out / "bin_45deg_3mm.dxf", out / "viewer.html"]
+    return [*written, *sheets, out / "viewer.html"]

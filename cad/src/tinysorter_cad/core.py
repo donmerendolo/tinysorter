@@ -41,6 +41,7 @@ MATERIALS = {
     "feeder_rotor": Material((0.42, 0.45, 0.47), 750),
     "pvc": Material((0.80, 0.82, 0.86), 1400),
     "helix": Material((0.90, 0.58, 0.16), 750),
+    "ball": Material((0.55, 0.20, 0.62), 1000),  # test balls, drawn on review sheets only
 }
 
 

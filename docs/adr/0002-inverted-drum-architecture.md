@@ -1,10 +1,10 @@
 # ADR 0002 · Inverted drum architecture
 
-- **Status:** `Proposed`
+- **Status:** `Proposed` *(parametric CAD `v0.3` complete; physical tests pending)*
 - **Date:** 2026-12-24
 - **Decider:** project owner
 - **Supersedes:** [ADR 0001](0001-fll-scope-and-design-principles.md) on architecture, control board and audience
-- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md) and [real part distributions](../research/04-part-distributions-and-bin-sizing.md)
+- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md), [real part distributions](../research/04-part-distributions-and-bin-sizing.md) and [CAD v0.1–v0.3 devlog](../devlog/003-parametric-cad-v01-to-v03.md)
 
 ## Summary
 
@@ -31,17 +31,17 @@ Nothing has been built yet. Cardboard bench tests D1 to D3 can validate—or bre
 
 | Part | Decision |
 |---|---|
-| Levels | **3 upper small-part levels + 1 rotating multi-sector bottom level (`3+1`)**, vertically scalable in 140 mm increments |
-| Central shaft | **Rotating 2020 aluminum extrusion shaft**; drum floor discs bolt directly into its T-slots. Supported axially and radially at the bottom (Lazy Susan or thrust+radial bearing coupled to drive pulley) and radially at the top via a printed collar inside a fixed 6806 bearing in the upper gantry beam |
-| Base motor | **NEMA 23** (~1.8–2.0 A, ~1.2–1.5 N·m, TMC2209-compatible, ~+15 USD / +15 EUR over NEMA 17), chosen for multi-level scaling headroom (≥2.4× torque margin up to 8 full levels in [document 04](../research/04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor)) |
-| Bin grid | **24-slot (15°) combinable modular angular grid** (`30°`, `45°`, `60°` or `90°` bins, mixable per level; mapped in software) |
-| Bottom level | **Rotating multi-sector ring** (no flap) sorting `49–80 mm` pieces automatically, with optional spare sectors for hand-placed `> 80 mm` pieces. A fixed tray remains only as a simplified fallback for early prototyping |
-| Base footprint | **Wide base** covering at least the full bin-drum diameter for tipping stability |
-| Drop chute | Vertical, fixed alongside the drum (90 × 90 mm inner width at the bottom; upper windows 90 mm or narrowed to 64 mm if `30°` bins pass testing) |
-| Diverter flaps | **3 fixed-servo flaps** (one per upper level), hinged at the bottom, normally closed; only one opens at a time |
-| Frame | Straight-cut 90° 2020 aluminum extrusion and flat board panels; upper gantry beam braces the top of the rotating shaft; four supports carry the feeder |
-| Feeder | **V2's 80 mm C1–C4 channels untouched.** Both the **internal-helix rotary tube** (inverse Archimedes screw) and the **tilted open spiral cone** (~30–40°) are bench-prototype candidates to replace C1 |
-| Bins | Removable one-handed without tools; lined internally with EVA/TPU to damp bounce |
+| Levels | **3 upper small-part levels + 1 rotating multi-sector bottom level (`3+1`)**, vertically scalable in **165 mm** increments *(raised from 140 mm in CAD v0.3 so straight-roofed closed mouths pass a `Ø48 mm` sphere)* |
+| Central shaft | **Rotating 2020 aluminum extrusion shaft**; plywood drum rings mount on compact T-slot clamp collars (`12 g`/level FDM, −86% vs spool). Supported axially and radially at the bottom (Lazy Susan coupled to drive wheel) and radially at the top via a printed collar inside a fixed **`6807` bearing** (`35 × 47 × 7 mm`, `3.79 mm` min collar wall) in the upper gantry beam, plus **AS5600** absolute magnetic encoder and slotted optical index sensor |
+| Base motor | **NEMA 23** (~1.8–2.0 A, ~1.2–1.5 N·m, TMC2209-compatible, ~+15 USD / +15 EUR over NEMA 17) driving a **`10 mm` GT2 belt** (`9.4:1`, `1.63×` conservative belt margin at `26.8 N` / `2 s`; TMC2209 current & accel limiting required for `94.2 N` stall pull), chosen for multi-level scaling headroom (≥2.4× torque margin up to 8 full levels in [document 04](../research/04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor)) |
+| Bin grid | **24-slot (15°) combinable modular angular grid** (`45°`, `60°` or `90°` on upper `Ø360` levels; **`30°` dropped on upper levels** to keep a straight `90 × 90 mm` chute; **`12 × 30°` bottom ring at `Ø600`**, giving **36 total bins** in the `3+1` baseline) |
+| Bottom level | **Rotating `Ø600` multi-sector ring** (`12 × 30°`, no flap) sorting `49–80 mm` pieces automatically (verified with `Ø80 mm` sphere), with hole-free laser-cut bin floors located on `bottom_deck` *(keyed rings queued for CAD v0.4)*. Spare sectors hold hand-placed `> 80 mm` pieces |
+| Base footprint | **Wide base** (`660 × 660 mm` frame, `686 × 668 mm` `c1_c4` / `693 × 692 mm` `helical`) covering at least the full bin-drum diameter for tipping stability |
+| Drop chute | Vertical, fixed alongside the drum (**straight `90 × 90 mm` inner width** throughout), with straight-roofed closed mouths (`50.4 mm` throat, `Ø48 mm` sphere passes) |
+| Diverter flaps | **3 fixed-servo flaps** (one per upper level), hinged at the bottom, normally closed; only one opens at a time *(upgrading to Ø3 mm steel rod, bushings/`683ZZ` pockets, external RC pushrod and `38°–42°` downward-shingled lip in CAD v0.4)* |
+| Frame | Straight-cut 90° 2020 aluminum extrusion and flat board panels; upper gantry beam braces the top of the rotating shaft; four supports carry the feeder (`783 mm` plate height) |
+| Feeder | **V2's 80 mm C1–C4 channels untouched** (`1.29 m` loading mouth). The **diagonal lift-off helical cartridge** (`Ø200 × 500 mm`, left-handed helix, gravity friction rollers, curved non-contact `C2` discharge guide, `0.79 m` seat height) is modeled as the co-primary variant on the same frame; tilted open spiral cone (~30–40°) remains a parallel bench-prototype idea |
+| Bins | **Laser-cut 3 mm birch plywood** (never MDF on hooks or hub rings), tab-and-slot, removable one-handed without tools; optional internal EVA/TPU pad (`eva_thickness = 0.0` default; back wall upper, floor-only bottom) |
 
 Five checkable design rules:
 
@@ -65,7 +65,9 @@ Five checkable design rules:
 
 ### Manufacturing processes
 
-Same as V2 and nothing harder: 90° cut 2020 extrusion, FDM printing for functional parts only, straight-cut plywood/MDF, cardboard bins (knife or optional laser), and standard fasteners. Commercial PVC pipe enters only if the internal-helix tube passes T1–T6. **No CNC, no welding and no heat-set inserts** in any new part.
+Same as V2 and nothing harder: 90° cut 2020 extrusion, FDM printing for functional parts only, straight/laser-cut **3 mm birch plywood** (no MDF for structural hooks, tabs or hub rings), optional cardboard prototype bins, and standard fasteners. Commercial PVC pipe enters with the lift-off helical cartridge. **No CNC, no welding and no heat-set inserts** in any new part.
+
+**CAD modeling rule:** **never model helical threads** on screws, nuts, or heat-set inserts. Represent fasteners with smooth nominal cylinders and hex prisms only to keep CAD, STEP, GLB and viewer meshes fast and clean.
 
 ### Electronics and software
 
@@ -117,16 +119,16 @@ Material estimates carry a ±20% margin and exclude printer, tools and shipping:
 
 The first five questions are the remaining items that block final CAD (defaults in brackets):
 
-| # | Question | Default | What it changes |
+| # | Question | Status / default | What it changes |
 |---:|---|---|---|
-| 1 | Upper bin mouth clearance: narrow upper chute windows to **64 mm** (allows `30°` bins on `Ø360`), enlarge drum to **`Ø450`**, or use **`8 × 45°`** everywhere (32 total bins on 3+1)? | Test `64 mm` window + `30°` bin in cardboard first; fallback `8 × 45°` | Upper chute width, drum diameter, 32 vs 40 bins |
-| 2 | Bottom ring diameter: **`Ø600`** (fits hand-placed `>80 mm` beams/frames, higher inertia) or **`Ø360`** uniform drum (44% lower inertia, needs a fixed foot ramp)? | `Ø360` unless manual `>80 mm` onboard storage is required | Footprint, inertia, bottom chute ramp |
-| 3 | Bin construction: cardboard, hybrid (cardboard + printed ergonomic front/lip), or fully printed? | Cardboard first, then hybrid | ~105 h and ~50 USD difference if fully printed |
-| 4 | Bulk loader: keep C1–C4 first, or bench-prototype the tilted open spiral cone and/or internal-helix rotary tube? | C1–C4 first; prototype cone/tube separately | Loading height (`1.17 m` vs `~0.74 m` on 3+1) |
-| 5 | Loading height & placement: feeder on the 2020 frame (`1.17 m` with C1 on 3+1) or feeder on a standard desk beside a floor drum? | On the frame (`1.17 m`) | Extrusion length and bracing |
-| 6 | Control board and firmware owner | Deferred until mechanical tests pass | Wiring harness and RP2040 vs alternative firmware |
-| 7 | License for `tinysorter`'s original content | CC BY-NC-SA 4.0 for hardware/docs + MIT for non-derived code | Whether third parties can reuse our original files |
-| 8 | Printer bed size, board-cutting setup, laptop OS/network, max budget and safety supervision (carried over from [ADR 0001](0001-fll-scope-and-design-principles.md#open-questions)) | 220 mm bed (stator outsourced), cut-to-size panels, Ubuntu-capable laptop, ~350 EUR smart EU budget, adult-supervised ages 9–16 | Outsourcing 240 mm stators, final BOM |
+| 1 | Upper bin mouth clearance: narrow upper chute windows to 64 mm, enlarge drum to Ø450, or use `8 × 45°`? | **Resolved in CAD v0.2–v0.3:** `8 × 45°` upper levels (`30°` dropped on `Ø360`) with a straight `90 × 90 mm` chute and `50.4 mm` closed-mouth throats | Straight chute, zero extra complexity, `Ø48 mm` sphere passes |
+| 2 | Bottom ring diameter: `Ø600` or `Ø360`? | **Resolved in CAD v0.2–v0.3:** `Ø600` with `12 × 30°` bins (**36 total bins** on `3+1`) | Direct vertical drop (`Ø80 mm` sphere), no foot ramp, space for hand-placed `> 80 mm` parts |
+| 3 | Bin construction: cardboard, hybrid, or fully printed? | **Resolved in CAD v0.1–v0.3:** laser-cut **3 mm birch plywood** (no MDF), tab-and-slot, hole-free bottom floors | Shared sketch drives both solid CAD and laser DXFs |
+| 4 | Bulk loader: C1–C4 first, or helical tube / tilted cone? | **Resolved in CAD v0.2–v0.3:** both `c1_c4` and diagonal lift-off `helical` cartridge modeled on the same frame | `1.29 m` (`c1_c4`) vs `0.79 m` seat (`helical`); tilted cone remains a parallel bench idea |
+| 5 | Loading height & placement: on the 2020 frame or desk beside drum? | **Resolved in CAD v0.1–v0.3:** mounted on the `783 mm` `feeder_plate` on the 2020 frame | Compact footprint (`686 × 668 mm` / `693 × 692 mm`) |
+| 6 | Control board and firmware owner | Open — deferred until mechanical tests pass | Wiring harness and RP2040 vs alternative firmware |
+| 7 | License for `tinysorter`'s original content | Open — default CC BY-NC-SA 4.0 for hardware/docs + MIT for non-derived code | Whether third parties can reuse our original files |
+| 8 | Printer bed size, board-cutting setup, laptop OS/network, max budget and safety supervision (carried over from [ADR 0001](0001-fll-scope-and-design-principles.md#open-questions)) | Open — default 220 mm bed (stator outsourced), cut-to-size panels, Ubuntu-capable laptop, ~350 EUR smart EU budget, adult-supervised ages 9–16 | Outsourcing 240 mm stators, final BOM |
 
 ## Consequences
 

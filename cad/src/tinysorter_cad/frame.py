@@ -111,7 +111,8 @@ def build_drive(cfg: SorterConfig) -> Compound:
     housing -= box(-33, 33, -19, 19, zb + cfg.bearing_width + 2, beam_low + 1)
     housing -= cyl(cfg.bearing_id / 2 + 2, zb, zb + cfg.bearing_width + 3)
 
-    plate_z = zw + 17
+    belt_top = zw + 4 + cfg.belt_width
+    plate_z = belt_top + 7
     edge = m + 30
     bracket = box(-outer, edge, -outer, edge, plate_z, plate_z + 5)
     bracket += box(-outer, -inner, m - 20, edge, cfg.base_top, plate_z)
@@ -120,8 +121,8 @@ def build_drive(cfg: SorterConfig) -> Compound:
     bracket -= cyl(19.3, plate_z - 1, plate_z + 6, m, m)
     body = plate_z + 5
     pulley_r = cfg.pulley_teeth / pi
-    pulley = (cyl(8, zw + 2, zw + 3.4, m, m) + cyl(pulley_r, zw + 3.4, zw + 10.6, m, m)
-              + cyl(8, zw + 10.6, zw + 14, m, m) - cyl(3.2, zw, zw + 15, m, m))
+    pulley = (cyl(8, zw + 2, zw + 3.4, m, m) + cyl(pulley_r, zw + 3.4, belt_top + 0.6, m, m)
+              + cyl(8, belt_top + 0.6, belt_top + 4, m, m) - cyl(3.2, zw, belt_top + 5, m, m))
     motor = box(m - 28.2, m + 28.2, m - 28.2, m + 28.2, body, body + 56)
 
     drive = group("shaft_and_drive", [
@@ -130,7 +131,7 @@ def build_drive(cfg: SorterConfig) -> Compound:
             part(cyl(3.17, zw + 1, body, m, m), "motor_shaft", "steel"),
             part(bracket, "motor_bracket", "print")]),
         group("pulley_20t", [part(pulley, "pulley", "aluminium")]),
-        group("gt2_belt", [part(_belt(cfg, zw + 4, zw + 10), "belt", "belt")]),
+        group("gt2_belt", [part(_belt(cfg, zw + 4, belt_top), "belt", "belt")]),
         group("lazy_susan", [
             part(tube(cfg.lazy_susan_diameter / 2, 60, cfg.turntable_z, cfg.turntable_z + 4.5),
                  "turntable_lower", "aluminium")]),
