@@ -3,70 +3,136 @@
 from math import pi, sqrt
 
 from build123d import (
-    Axis, Circle, Compound, Location, Plane, Pos, RegularPolygon, RevoluteJoint, RigidJoint, Rot,
+    Axis, Circle, Compound, GeomType, Location, Plane, Pos, RectangleRounded, RevoluteJoint, RigidJoint, Rot,
     SlotCenterToCenter, Vector, extrude, make_hull,
 )
 
 from .core import (
-    box, cap_screw, countersink, cyl, extrusion, group, nut, part, prism, t_slot_screw, tube,
+    bed, box, cap_screw, countersink, csk_screw, cyl, ease, extrusion, group, nut, nut_pocket, part,
+    prism, t_slot_screw, tube, upright,
 )
 from .chute import plate_holes
-from .drum import CAP_ROOF, bearing_z, magnet_top, shaft_z
+from .drum import CAP_ROOF, SUSAN_SPLIT, bearing_z, magnet_top, shaft_z
+from .feeder import plate_bolts
 from .params import SorterConfig
 
 NEMA23_BOLT = 47.14 / 2  # half the side of the bolt square
 PILOT = 38.1  # diameter of the locating boss on the motor face, 1.6 mm high
 
 
-def _gussets(cfg: SorterConfig, z: float, up: int) -> list:
-    """Corner brackets between the posts and the horizontal beams at height z."""
-    inner, out = cfg.frame_half - cfg.ext / 2, []
+BRACKET_LEG, BRACKET_WIDTH, BRACKET_HOLE = 25.0, 16.0, 14.0  # hole: from the inner corner
+
+
+def _corner(at, a, b) -> list:
+    """Aluminium corner bracket in the corner `at` between two 2020 profiles, with its two M5 screws
+    and T-nuts. Its legs lie along `a` and `b`; each is screwed down along the other."""
+    a, b = Vector(*a), Vector(*b)
+    plane, n, w = Plane(origin=at, x_dir=a, z_dir=a.cross(b)), BRACKET_LEG, BRACKET_WIDTH / 2
+    body = prism([(0, 0), (n, 0), (n, 3), (3, 3), (3, n), (0, n)], Plane.XY, w, both=True)
+    for z in (-w, w - 2):  # the two webs leave 12 mm for the heads and the key
+        body += prism([(0, 0), (n, 0), (n, 3), (3, n), (0, n)], Plane.XY.offset(z), 2)
+    screws = []
+    for one, other in ((a, b), (b, a)):
+        body -= Plane(origin=(BRACKET_HOLE, -1, 0) if one is a else (-1, BRACKET_HOLE, 0),
+                      z_dir=(0, 1, 0) if one is a else (1, 0, 0)) * cyl(2.7, 0, 6)
+        centre = Vector(*at) + one * BRACKET_HOLE - other * 10
+        screws.append(t_slot_screw(centre, other, one, 13))
+    return [part(plane * body, "corner_bracket", "aluminium"), *screws]
+
+
+def _corners(cfg: SorterConfig) -> list:
+    """All 24 brackets: two at either end of every outer beam, and one at either end of the cross
+    beams, the gantry beam and the chute post."""
+    half, inner = cfg.frame_half, cfg.frame_half - cfg.ext / 2
+    base, high = cfg.base_top, cfg.under_plate - cfg.ext
+    middle, beam = cfg.feet + cfg.ext / 2, cfg.under_plate - cfg.ext / 2
+    out = []
+    for z, up in ((base, 1), (high, -1)):
+        for sx in (-1, 1):
+            for sy in (-1, 1):
+                out += _corner((sx * inner, sy * half, z), (-sx, 0, 0), (0, 0, up))
+                out += _corner((sx * half, sy * inner, z), (0, -sy, 0), (0, 0, up))
+        # the side away from the arms of the chute brackets
+        out += _corner((half, -cfg.ext / 2, z), (0, -1, 0), (0, 0, up))
     for sx in (-1, 1):
         for sy in (-1, 1):
-            cx, cy = sx * cfg.frame_half, sy * cfg.frame_half
-            for plane in (
-                Plane(origin=(sx * inner, cy, z), x_dir=(-sx, 0, 0), z_dir=(0, sx * up, 0)),
-                Plane(origin=(cx, sy * inner, z), x_dir=(0, -sy, 0), z_dir=(-sy * up, 0, 0)),
-            ):
-                # plane.y points up (or down) by construction
-                tri = prism([(0, 0), (25, 0), (0, 25)], plane, 8, both=True)
-                out.append(part(tri, "corner_bracket", "aluminium"))
+            out += _corner((sx * inner, sy * (CROSS_BEAM + 10), middle), (-sx, 0, 0), (0, sy, 0))
+        out += _corner((10, sx * inner, beam), (1, 0, 0), (0, -sx, 0))
     return out
+
+
+CROSS_BEAM = 70.0  # y of the two beams under the base board
+BOARD = 120.0  # half the side of the base board
+FOOT_SEAT = 5.5  # of the screw head inside the rubber foot, above the floor
+
+
+def _board_screws(cfg: SorterConfig) -> list:
+    """x and y of the four screws that hold the base board, outside the sweep of the turntable."""
+    return [(sx * 105, sy * CROSS_BEAM) for sx in (-1, 1) for sy in (-1, 1)]
+
+
+def _plate_screws(cfg: SorterConfig) -> list:
+    """x and y of the eight screws of the feeder plate, two in each top beam."""
+    return [p for a in (-200, 200) for b in (-cfg.frame_half, cfg.frame_half) for p in ((a, b), (b, a))]
+
+
+def _susan_bolts() -> list:
+    """x and y of the four bolts of the lower turntable ring; their nuts pass between the cross beams."""
+    return [(sx * 56, sy * 40) for sx in (-1, 1) for sy in (-1, 1)]
+
+
+SENSOR_BOLTS = [(-17.5, 110.0), (17.5, 110.0)]
 
 
 def build_frame(cfg: SorterConfig) -> Compound:
     half, e = cfg.frame_half, cfg.ext
-    span, under_plate = 2 * half - e, cfg.under_plate
+    span, under_plate, top_z = 2 * half - e, cfg.under_plate, cfg.feeder_plate_top
     low, high = cfg.feet + e / 2, under_plate - e / 2
     posts, feet, base, top = [], [], [], []
     for sx in (-1, 1):
         for sy in (-1, 1):
             x, y = sx * half, sy * half
-            posts.append(extrusion((x, y, cfg.feet), "z", under_plate - cfg.feet, "post"))
-            feet.append(part(cyl(14, 0, cfg.feet, x, y), "foot", "rubber"))
+            posts.append(extrusion((x, y, cfg.feet), "z", under_plate - cfg.feet, "post", bores=(0,)))
+            foot = cyl(14, 0, cfg.feet, x, y) - cyl(5.5, -1, FOOT_SEAT, x, y) - cyl(2.7, 0, 11, x, y)
+            feet.append(part(foot, "foot", "rubber"))
+            feet.append(cap_screw((x, y, FOOT_SEAT), (0, 0, 1), 20, 5))
     posts.append(extrusion((half, 0, low + e / 2), "z", high - low - e, "chute_post"))
     for s in (-1, 1):
         for z, name, beams in ((low, "base_beam", base), (high, "top_beam", top)):
             beams.append(extrusion((-span / 2, s * half, z), "x", span, name))
             beams.append(extrusion((s * half, -span / 2, z), "y", span, name))
-        base.append(extrusion((-span / 2, s * 70, low), "x", span, "base_cross_beam"))
-    board = box(-120, 120, -120, 120, cfg.base_top, cfg.turntable_z)
-    plate = box(-half - 10, half + 32, -half - 10, half + 10, under_plate, cfg.feeder_plate_top)
+        base.append(extrusion((-span / 2, s * CROSS_BEAM, low), "x", span, "base_cross_beam"))
+    board = box(-BOARD, BOARD, -BOARD, BOARD, cfg.base_top, cfg.turntable_z)
+    plate = box(-half - 10, half + 32, -half - 10, half + 10, under_plate, top_z)
     hole = cfg.chute_outer / 2 + 0.5
-    plate -= box(cfg.chute_x - hole, cfg.chute_x + hole, -hole, hole, under_plate - 1,
-                 cfg.feeder_plate_top + 1)
+    plate -= box(cfg.chute_x - hole, cfg.chute_x + hole, -hole, hole, under_plate - 1, top_z + 1)
     for x, y in plate_holes(cfg):  # screws of the two chute flanges, heads flush
-        plate -= cyl(1.6, under_plate - 1, cfg.feeder_plate_top, x, y)
-        plate -= countersink((x, y, cfg.feeder_plate_top), (0, 0, -1))
+        plate -= countersink((x, y, top_z), (0, 0, -1), depth=10)
+    for x, y in plate_bolts(cfg):  # what stands on the plate in the helical variant
+        plate -= cyl(2.7, under_plate - 1, top_z + 1, x, y)
+    for x, y in _susan_bolts():
+        board -= cyl(2.7, cfg.base_top - 1, cfg.turntable_z + 1, x, y)
+    for x, y in SENSOR_BOLTS:
+        board -= cyl(1.6, cfg.base_top - 1, cfg.turntable_z + 1, x, y)
+    screws = []
+    for x, y in _board_screws(cfg):
+        board -= countersink((x, y, cfg.turntable_z), (0, 0, -1), 5, 7)
+        screws.append(t_slot_screw((x, y, low), (0, 0, 1), (1, 0, 0), cfg.turntable_z - low, "csk"))
+    for x, y in _plate_screws(cfg):
+        plate -= countersink((x, y, top_z), (0, 0, -1), 5, 10)
+        along = (0, 1, 0) if abs(x) == half else (1, 0, 0)
+        screws.append(t_slot_screw((x, y, high), (0, 0, 1), along, top_z - high, "csk"))
 
+    corners = _corners(cfg)
     frame = group("frame", [
         group("aluminum_frame", [
             group("posts", posts), group("base_beams", base), group("top_beams", top),
             extrusion((0, -span / 2, high), "y", span, "gantry_beam"),
-            group("corner_brackets",
-                  _gussets(cfg, low + e / 2, 1) + _gussets(cfg, high - e / 2, -1))]),
+            group("corner_brackets", corners[::3]),
+            group("corner_screws", [s for k in (1, 2) for s in corners[k::3]])]),
         group("plywood_panels", [part(board, "base_board", "board"),
-                                 part(plate, "feeder_plate", "board")]),
+                                 part(plate, "feeder_plate", "board"),
+                                 group("panel_screws", screws)]),
         group("feet", feet)])
     RigidJoint("drive", frame, Location((0, 0, 0)))
     RigidJoint("chute", frame, Location((cfg.chute_x, 0, 0)))
@@ -112,12 +178,12 @@ def _belt_slot(cfg: SorterConfig, width: float, z0: float, z1: float, x=0.0, y=0
 LEGS, LEG_END = (266.0, 282.0), 186.0
 PLATE_EDGE = 212.0  # sides of the motor plate
 PLATE_CORNER = 314.0  # its cut-off corner, from the drum axis; the bottom ring turns at 300
-RIB = 8.0  # thickness of the ribs under the plate
+RIB, ROOT = 8.0, 2.5  # thickness of the ribs under the plate, and radius of the fillets at their roots
 
 # Belt tensioner. The screw runs parallel to the belt axis but 20 mm beside it, so that a straight
 # key passes the corner post. Its line crosses the slide between two motor bolts.
 SCREW_SIDE, SCREW_DROP = 20.0, 9.0  # beside the belt axis, and below the motor plate
-SCREW_LENGTH = 40.0
+SCREW_LENGTH = 40
 SLIDE_WEB = 6.0  # of the slide, between the motor plate and the nuts of the motor bolts
 HEAD_SEAT = 429.0  # from the drum axis, on the outer face of the boss
 
@@ -135,12 +201,6 @@ def beside(u0: float, u1: float, v0: float, v1: float, z0: float, z1: float):
     return box(u0, u1, -v1, -v0, z0, z1).rotate(Axis.Z, -135)
 
 
-def _hexagon_cut(at, toward, depth: float):
-    """Pocket for an M5 nut, turned like the nut that `nut` puts at the same place."""
-    return Plane(origin=at, z_dir=toward) * extrude(
-        RegularPolygon(4.15, 6, major_radius=False), amount=depth)
-
-
 def _motor_bracket(cfg: SorterConfig):
     """Printed corner bracket standing on two base beams. The motor face lies on the plate.
 
@@ -156,8 +216,17 @@ def _motor_bracket(cfg: SorterConfig):
     body += box(-LEGS[1], -LEG_END, -outer, -inner, foot, top)
 
     def rib(centre, tip, plane):  # drawn as (distance from the drum axis, height)
-        return prism([(-inner - 1, foot), (-inner, foot), (-tip, low), (-tip, low + 1),
-                      (-inner - 1, low + 1)], plane.offset(centre), RIB / 2, both=True)
+        def wedge(half):
+            return prism([(-inner - 1, foot), (-inner, foot), (-tip, low), (-tip, low + 1),
+                          (-inner - 1, low + 1)], plane.offset(centre), half, both=True)
+
+        # fillets where it meets the leg, cut from a wider wedge
+        cove = wedge(RIB / 2 + ROOT) & plane.offset(centre) * box(
+            -inner - 1, ROOT - inner, 0, top, -RIB / 2 - ROOT, RIB / 2 + ROOT)
+        for side in (-1, 1):
+            cove -= plane.offset(centre) * Plane(
+                origin=(ROOT - inner, 0, side * (RIB / 2 + ROOT)), z_dir=(0, 1, 0)) * cyl(ROOT, 0, 99)
+        return wedge(RIB / 2) + cove
 
     edge = PLATE_EDGE + RIB / 2
     along_x = Plane(origin=(0, 0, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0))
@@ -178,7 +247,31 @@ def _motor_bracket(cfg: SorterConfig):
     for x, y in _foot_screws(cfg):
         body -= cyl(2.7, foot - 1, top, x, y) + cyl(4.9, foot + 6, top + 1, x, y)
     body -= tensioner_axis(cfg) * cyl(2.75, -20, 1)
+    body = _soften_bracket(cfg, body.solids()[0], (edge, -m - 2))
     return part(body, "motor_bracket", "print")
+
+
+def _soften_bracket(cfg: SorterConfig, body, ribs: tuple[float, float]):
+    """Fillets where legs and ribs meet the plate, round free corners, and an eased edge on the
+    print bed, which is the face the motor lies on."""
+    inner, outer, low = cfg.frame_half - cfg.ext / 2, cfg.frame_half + cfg.ext / 2, bracket_z(cfg)[0]
+    corners = [(-outer, -LEG_END), (-inner, -LEG_END), (-LEG_END, -outer), (-LEG_END, -inner),
+               (-LEGS[1], -outer), (-outer, -LEGS[0])]
+    body = body.fillet(2.5, upright(body, *corners))
+    legs, sides = inner + 0.01, [r + s * RIB / 2 for r in ribs for s in (-1, 1)]
+
+    def root(e) -> bool:
+        """An edge under the plate, along a leg or a rib, or the arc between them."""
+        x, y = -e.center().X, -e.center().Y
+        if abs(e.center().Z - low) > 1e-3 or e.bounding_box().size.Z > 1e-3 or max(x, y) > legs:
+            return False
+        if e.geom_type == GeomType.CIRCLE:
+            return abs(e.radius - ROOT) < 1e-3
+        on_leg = abs(x - inner) < 1e-3 or abs(y - inner) < 1e-3
+        return on_leg or any(abs(v - s) < 1e-3 for v in (x, y) for s in sides if s != PLATE_EDGE)
+
+    body = body.fillet(2, body.edges().filter_by(root))
+    return ease(body.solids()[0], body.faces().filter_by(Axis.Z).sort_by(Axis.Z)[-1])
 
 
 def _foot_screws(cfg: SorterConfig):
@@ -198,19 +291,22 @@ def _tensioner(cfg: SorterConfig) -> list:
     side = SCREW_SIDE
     slide = box(x - 10, x + 10, x - 10, m + NEMA23_BOLT + 10, z - 10, low)
     slide += beside(384, face, side - 9.3, side + 9.3, z - 10, low)
-    slide -= axis * cyl(2.75, 379 - HEAD_SEAT, 0)  # room for the end of the screw
+    slide = slide.solids()[0].fillet(2, upright(slide, (x + 10, x - 10), (x + 10, m + NEMA23_BOLT + 10),
+                                                (x - 10, m + NEMA23_BOLT + 10)))
+    slide = ease(slide, slide.faces().filter_by(Axis.Z).sort_by(Axis.Z)[-1])  # printed on its sliding face
+    slide -= axis * cyl(2.75, 380 - HEAD_SEAT, 0)  # room for the end of the screw
     at = Vector(-(seat + side) * c, -(seat - side) * c, z)
-    upright = Axis(at, (c, c, 0))  # flats to the sides, so that the nut drops in from above
-    slide -= _hexagon_cut(at, (c, c, 0), 4.3).rotate(upright, 90)
+    stem = Axis(at, (c, c, 0))  # flats to the sides, so that the nut drops in from above
+    slide -= nut_pocket(at, (c, c, 0), 4.3, 5).rotate(stem, 90)
     slide -= beside(seat - 4.3, seat, side - 4.15, side + 4.15, z, low + 1)  # the nut drops in
     for y in (x, m + NEMA23_BOLT):
         slide -= cyl(2.75, z - 11, low + 1, x, y)
-        slide -= _hexagon_cut((x, y, low - SLIDE_WEB), (0, 0, -1), 20)
+        slide -= nut_pocket((x, y, low - SLIDE_WEB), (0, 0, -1), 20, 5)
     shift = Location((-cfg.motor_shift * c, -cfg.motor_shift * c, 0))
-    held = nut(at, (c, c, 0), 5.0).rotate(upright, 90).moved(shift)
+    held = nut(at, (c, c, 0), 5).rotate(stem, 90).moved(shift)
     return [part(slide.moved(shift), "tensioner_slide", "print"),
-            cap_screw(axis.origin, (c, c, 0), SCREW_LENGTH, 5.0),
-            part(held, "m5_nut", "steel")]
+            cap_screw(axis.origin, (c, c, 0), SCREW_LENGTH, 5),
+            part(held, "m5_nut", "steel", ("m5_nut",))]
 
 
 def _motor(cfg: SorterConfig) -> list:
@@ -228,8 +324,8 @@ def _motor(cfg: SorterConfig) -> list:
             body -= cyl(2.6, face - 1, face + 6, x, y)
             # two of the bolts also go through the slide of the tensioner
             web, length = (SLIDE_WEB, 25) if sx < 0 else (0, 20)
-            bolts.append(cap_screw((x, y, face + 4.8), (0, 0, -1), length, 5.0))
-            nuts.append(nut((x, y, low - web), (0, 0, -1), 5.0))
+            bolts.append(cap_screw((x, y, face + 4.8), (0, 0, -1), length, 5))
+            nuts.append(nut((x, y, low - web), (0, 0, -1), 5))
     shaft = part(cyl(3.175, face - 24, face - 1.6, m, m), "motor_shaft", "steel")
     return [group("nema23", [part(body, "motor_body", "motor"), shaft]),
             group("motor_bolts", [*bolts, *nuts])]
@@ -246,22 +342,41 @@ def head_seat(cfg: SorterConfig) -> float:
 REGISTER, LIFT = 26.0, 2.0  # radius and depth of the register
 HOLDER_SCREWS = [(sx * 30.5, sy * 14) for sx in (-1, 1) for sy in (-1, 1)]
 BOARD_SCREWS = [(8.75, 8.75), (-8.75, -8.75)]
+HOUSING = (39.0, 36.0)  # half its length and width
+HOLDER_FLANGE = 5.0
+
+
+def _holder_nut(cfg: SorterConfig) -> float:
+    """Upper face of the four nuts of the sensor holder, in slots in the ends of the housing."""
+    return head_seat(cfg) - 6
 
 
 def _bearing_housing(cfg: SorterConfig):
     """C-shaped: a slab that holds the bearing from above, and two pillars up to ears under the
-    gantry beam. The window between them lets the sensor be reached. No wall under 4.5 mm."""
+    gantry beam. The window between them lets the sensor be reached. The nuts of the sensor holder
+    slide into slots from either end and cannot turn or drop out. No wall under 5 mm."""
     zb, seat, high = bearing_z(cfg), head_seat(cfg), cfg.under_plate - cfg.ext
-    body = box(-38, 38, -36, 36, zb - 2, high) - box(-39, 39, -29, 29, seat + LIFT, high + 1)
+    (a, b), low, sill = HOUSING, zb - 2.6, seat + LIFT
+    body = Pos(0, 0, low) * extrude(RectangleRounded(2 * a, 2 * b, 3), amount=high - low)
+    window = box(-a - 1, a + 1, -29, 29, sill, high + 1)
+    body -= window.fillet(3, window.edges().filter_by(Axis.X).group_by(Axis.Z)[0])
     for s in (-1, 1):
-        body += box(-12, 12, *sorted((s * 35, s * 54)), high - 6, high)
+        ear = Pos(0, s * 44, high - 6) * extrude(RectangleRounded(24, 20, 3), amount=6)
+        body += ear + box(-12, 12, *sorted((s * 35, s * 44)), high - 6, high)
+    roots = [e for e in body.edges().filter_by(Axis.X)
+             if abs(abs(e.center().Y) - b) < 1e-3 and abs(e.center().Z - high + 6) < 1e-3]
+    body = body.fillet(3, roots)
+    for s in (-1, 1):
         body -= cyl(2.7, high - 7, high + 1, 0, s * 46)
     body -= cyl(cfg.bearing_od / 2 + 0.05, zb - 3, zb + cfg.bearing_width)
     body -= cyl(cfg.bearing_id / 2 + 2, zb, seat + 1)
-    body -= cyl(REGISTER, seat, seat + LIFT + 1)
+    body -= cyl(REGISTER, seat, sill + 1)
+    held = _holder_nut(cfg)
     for x, y in HOLDER_SCREWS:
-        body -= cyl(2.3, seat - 5, seat + LIFT + 1, x, y)
-    return part(body, "bearing_housing", "print")
+        body -= cyl(1.6, held - 3.5, sill + 1, x, y)
+        body -= box(*sorted((x, x + (a if x > 0 else -a))), y - 2.8, y + 2.8, held - 2.6, held)
+        body -= nut_pocket((x, y, held), (0, 0, -1), 2.6)
+    return part(ease(body.solids()[0], bed(body)), "bearing_housing", "print")
 
 
 def _sensor_head(cfg: SorterConfig) -> list:
@@ -271,23 +386,23 @@ def _sensor_head(cfg: SorterConfig) -> list:
     seat = head_seat(cfg)
     chip = magnet_top(cfg) + cfg.magnet_gap
     board = chip + 1.5  # underside of the board, which lies on the holder
+    flange = seat + LIFT + HOLDER_FLANGE
     holder = cyl(REGISTER - 0.1, seat, board + 3)
-    holder += box(-37.5, 37.5, -28, 28, seat + LIFT, seat + LIFT + 5)
-    cavity = shaft_z(cfg)[1] + CAP_ROOF + 0.8  # over the shoulder of the magnet cap
+    holder += Pos(0, 0, seat + LIFT) * extrude(RectangleRounded(75, 51, 3), amount=HOLDER_FLANGE)
+    holder = ease(holder.solids()[0], bed(holder))
+    cavity = shaft_z(cfg)[1] + CAP_ROOF + 1  # over the shoulder of the magnet cap
     holder -= cyl(cfg.bearing_id / 2 + 3, seat - 1, cavity) + cyl(9.4, seat, board + 4)
     holder -= box(-11.7, 11.7, -11.7, 11.7, board, board + 4)
     hardware = []
-    flange = seat + LIFT + 5
     for x, y in HOLDER_SCREWS:
         holder -= cyl(1.6, seat, flange + 1, x, y)
-        hardware.append(cap_screw((x, y, flange), (0, 0, -1), 10))
-        hardware.append(part(tube(2.28, 1.52, seat - 4.5, seat + LIFT - 0.1, x, y),
-                             "heat_set_insert", "steel"))
+        hardware.append(cap_screw((x, y, flange), (0, 0, -1), 16))
+        hardware.append(nut((x, y, _holder_nut(cfg)), (0, 0, -1)))
     pcb = box(-11.5, 11.5, -11.5, 11.5, board, board + 1.6)
     for x, y in BOARD_SCREWS:
-        holder -= cyl(1.02, board - 3.8, board + 1, x, y)
+        holder -= cyl(1.02, board - 3.5, board + 1, x, y)
         pcb -= cyl(1.1, board - 1, board + 2, x, y)
-        hardware.append(cap_screw((x, y, board + 1.6), (0, 0, -1), 5, 2.0))
+        hardware.append(cap_screw((x, y, board + 1.6), (0, 0, -1), 5, 2))
     return [
         group("as5600_module", [part(pcb, "as5600_pcb", "pcb"),
                                 part(box(-2.5, 2.5, -2, 2, chip, board), "as5600_chip", "chip")]),
@@ -298,11 +413,29 @@ def _sensor_head(cfg: SorterConfig) -> list:
 
 
 def _index_sensor(cfg: SorterConfig):
-    """Slotted optical switch on the base board; the flag on the drive wheel passes through."""
-    z, r = cfg.wheel_z + 1.5, cfg.index_flag_radius
+    """Slotted optical switch on the base board, held by two ears. The flag of the drive wheel passes
+    through the middle of its 4 mm slot."""
+    z, r = cfg.wheel_z + 1, cfg.index_flag_radius
     body = box(-12.5, 12.5, 102.5, r + 9, cfg.turntable_z, z + 7)
     body -= box(-13, 13, 102, r + 3, z - 2, z + 2)
+    body += box(-22, 22, 104, 116, cfg.turntable_z, cfg.turntable_z + 3)
+    for x, y in SENSOR_BOLTS:
+        body -= cyl(1.6, cfg.turntable_z - 1, cfg.turntable_z + 4, x, y)
     return part(body, "index_sensor", "chip")
+
+
+def _base_bolts(cfg: SorterConfig) -> list:
+    """Bolts through the base board: the fixed ring of the turntable and the index sensor."""
+    down, top, under = (0, 0, -1), cfg.turntable_z, cfg.base_top
+    out = []
+    for x, y in _susan_bolts():
+        out += [csk_screw((x, y, top + SUSAN), down, 16, 5), nut((x, y, under), down, 5)]
+    for x, y in SENSOR_BOLTS:
+        out += [cap_screw((x, y, top + 3), down, 12), nut((x, y, under), down)]
+    return out
+
+
+SUSAN = 4.5  # thickness of either ring of the turntable, which run 1 mm apart
 
 
 def build_drive(cfg: SorterConfig) -> Compound:
@@ -312,6 +445,9 @@ def build_drive(cfg: SorterConfig) -> Compound:
     pulley = (cyl(8, zw + 2, zw + 3.4, m, m) + cyl(pulley_r, zw + 3.4, belt_top + 0.6, m, m)
               + cyl(8, belt_top + 0.6, belt_top + 4, m, m) - cyl(3.2, zw, belt_top + 5, m, m))
     foot = cfg.feet + cfg.ext / 2
+    susan = tube(SUSAN_SPLIT, 60, cfg.turntable_z, cfg.turntable_z + SUSAN)
+    for x, y in _susan_bolts():
+        susan -= countersink((x, y, cfg.turntable_z + SUSAN), (0, 0, -1), 5, 6)
     drive = group("shaft_and_drive", [
         *_motor(cfg),
         _motor_bracket(cfg),
@@ -321,8 +457,8 @@ def build_drive(cfg: SorterConfig) -> Compound:
         group("belt_tensioner", _tensioner(cfg)),
         part(pulley, "pulley_20t", "aluminium"),
         part(_belt(cfg, zw + 4, belt_top), "gt2_belt", "belt"),
-        part(tube(cfg.lazy_susan_diameter / 2, 60, cfg.turntable_z, cfg.turntable_z + 4.5),
-             "lazy_susan_lower", "aluminium"),
+        part(susan, "lazy_susan_lower", "aluminium"),
+        group("base_bolts", _base_bolts(cfg)),
         part(tube(cfg.bearing_od / 2, cfg.bearing_id / 2, zb, zb + cfg.bearing_width),
              "bearing_6807", "steel"),
         _bearing_housing(cfg),

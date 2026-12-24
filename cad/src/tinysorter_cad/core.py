@@ -1,12 +1,14 @@
 """Materials and small solid helpers shared by every sub-assembly."""
 
+import re
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
+from math import hypot
 
 from build123d import (
-    Align, Axis, Box, Circle, Color, Compound, Cone, Cylinder, Face, Location, Plane, Polyline,
+    Align, Axis, Box, Circle, Color, Compound, Cone, Cylinder, Face, GeomType, Location, Plane, Polyline,
     Pos, RectangleRounded, RegularPolygon, Shape, Solid, Vector, extrude, make_face,
 )
 
@@ -47,8 +49,10 @@ MATERIALS = {
 }
 
 
-def part(shape: Shape, label: str, material: str) -> Shape:
-    """Label and colour one solid. The material travels with copies of the shape."""
+def part(shape: Shape, label: str, material: str, stock: tuple[str, ...] = ()) -> Shape:
+    """Label and colour one solid. Its material and kind travel with copies of the shape, and
+    so does `stock`: the codes of what has to be bought or cut for it, which `bom.py` counts.
+    See `STOCK_CODE`."""
     solids = shape.solids()
     if len(solids) != 1:
         raise ValueError(f"{label}: expected one solid, got {len(solids)}")
@@ -56,7 +60,14 @@ def part(shape: Shape, label: str, material: str) -> Shape:
     solid.label = label
     solid.color = Color(*MATERIALS[material].rgb)
     solid.mat = material
+    solid.kind = label  # stays when `group` numbers the label
+    solid.stock = stock
     return solid
+
+
+# <size>_<kind>[_<length in mm>], as in m3_csk_12, m5_tnut or 2020_620. A fastener is also labelled
+# with its code, so that the viewer and the STEP file say which one goes where.
+STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[235])_(csk|cap|button|grub|nut|locknut|tnut)(?:_(\d+))?")
 
 
 def child(node: Compound, *path: str) -> Compound:
@@ -132,69 +143,146 @@ def shaft_bore(size: float, z0: float, z1: float) -> Solid:
     return Pos(0, 0, z0) * extrude(RectangleRounded(size, size, 1.5), amount=z1 - z0)
 
 
-def extrusion(start, axis: str, length: float, label: str) -> Solid:
-    """Straight-cut 2020 whose centre line starts at `start` and runs along +axis."""
+def rounded(face: Face, radius: float, *corners) -> Face:
+    """Fillet the corners of a sketch that lie at the given points, convex or concave alike."""
+    chosen = []
+    for x, y in corners:
+        v = min(face.vertices(), key=lambda v: (v.X - x) ** 2 + (v.Y - y) ** 2)
+        if (v.X - x) ** 2 + (v.Y - y) ** 2 > 1e-6:
+            raise ValueError(f"no corner at {x:.2f}, {y:.2f}")
+        chosen.append(v)
+    return face.fillet_2d(radius, chosen)
+
+
+def upright(solid: Solid, *corners) -> list:
+    """Vertical edges of a solid that pass through the given points (x, y)."""
+    out = []
+    for x, y in corners:
+        found = [e for e in solid.edges().filter_by(Axis.Z)
+                 if hypot(e.center().X - x, e.center().Y - y) < 1e-3]
+        if not found:
+            raise ValueError(f"no upright edge at {x:.2f}, {y:.2f}")
+        out += found
+    return out
+
+
+def ease(solid: Solid, face: Face, size: float = 0.6) -> Solid:
+    """45 deg chamfer round the outline of the face that lies on the print bed: it takes up the
+    elephant's foot and, unlike a fillet, starts without an overhang."""
+    return solid.chamfer(size, None, face.outer_wire().edges())
+
+
+def bed(solid: Solid, axis: Axis = Axis.Z) -> Face:
+    """The face that is lowest along an axis."""
+    return max(solid.faces().filter_by(GeomType.PLANE).group_by(axis)[0], key=lambda f: f.area)
+
+
+def extrusion(start, axis: str, length: float, label: str, bores=()) -> Solid:
+    """Straight-cut 2020 whose centre line starts at `start` and runs along +axis. `bores` are the
+    ends, 0 or 1, whose centre hole is tapped M5: 16 mm deep, smooth in the model."""
     normal = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis]
     x_dir = (0, 1, 0) if axis == "x" else (1, 0, 0)
-    plane = Plane(origin=start, x_dir=x_dir, z_dir=normal)
-    return part(extrude(plane * PROFILE_2020, amount=length), label, "aluminium")
+    return profile_2020(Plane(origin=start, x_dir=x_dir, z_dir=normal), length, label, bores)
 
 
-# Fasteners. Never model helical threads: smooth nominal cylinders and hex prisms only.
+def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
+    solid = extrude(plane * PROFILE_2020, amount=length)
+    for end in bores:
+        solid -= plane * cyl(2.5, *((length - 16, length + 1) if end else (-1, 16)))
+    return part(solid, label, "aluminium", (f"2020_{length:g}",))
+
+
+# Fasteners. Never model helical threads: smooth nominal cylinders and hex prisms only, and no
+# heat-set inserts: every screw ends in a nut, a T-nut or tapped metal.
 # Each size is built once, along +Z from the origin, and only placed after that.
+
+LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40)}
+NUT_HEIGHT = {3: 2.4, 5: 4.0}
+LOCKNUT_HEIGHT = 4.0  # M3, with its nylon ring
+
+
+def screw_length(grip: float, d: int = 3) -> int:
+    """Shortest stock screw that reaches through `grip` and a whole nut."""
+    return next(n for n in LENGTHS[d] if n >= grip + NUT_HEIGHT[d] + 0.1)
+
 
 def _toward(solid, at, toward) -> Solid:
     return Plane(origin=at, z_dir=toward) * solid
 
 
 @lru_cache(maxsize=None)
-def _countersunk(length: float, slack: float = 0.0, below: float = 0.0) -> Solid:
-    head = Pos(0, 0, -below) * Cone(3 + slack / 2, 1.5 + slack, 1.5, align=(MID, MID, MIN))
-    return (head + cyl(1.5 + slack, 1, length)).solids()[0]
+def _countersunk(length: float, d: int, slack: float = 0.0, below: float = 0.0) -> Solid:
+    head = Pos(0, 0, -below) * Cone(d + slack / 2, d / 2 + slack, d / 2, align=(MID, MID, MIN))
+    return (head + cyl(d / 2 + slack, d / 2 - 0.5, length)).solids()[0]
 
 
 @lru_cache(maxsize=None)
-def _socket_head(length: float, d: float) -> Solid:
+def _socket_head(length: float, d: int) -> Solid:
     return (cyl(d / 2, -0.01, length) + cyl(0.9 * d, -d, 0)).solids()[0]
 
 
 @lru_cache(maxsize=None)
-def _hexagon(d: float) -> Solid:
-    flats, height = {3.0: (5.5, 2.4), 5.0: (8.0, 4.0)}[d]
-    face = RegularPolygon(flats / 2, 6, major_radius=False) - Circle(d / 2)
+def _hexagon(d: int, height: float) -> Solid:
+    face = RegularPolygon({3: 5.5, 5: 8.0}[d] / 2, 6, major_radius=False) - Circle(d / 2)
     return extrude(face, amount=height).solids()[0]
 
 
 @lru_cache(maxsize=None)
-def _t_nut_and_screw(seat: float) -> Solid:
+def _t_nut_and_screw(seat: float, length: int, head: str) -> Solid:
     nut_ = prism([(-4.8, 8.0), (4.8, 8.0), (4.8, 6.9), (3.2, 5.3), (-3.2, 5.3), (-4.8, 6.9)],
                  Plane.XZ, 4, both=True)
-    return (nut_ + cyl(2.5, 7, seat) + cyl(4.2, seat, seat + 2.5)).solids()[0]
+    screw = nut_ + cyl(2.5, seat - length, seat - 0.01)
+    if head == "csk":
+        return (screw + Pos(0, 0, seat - 2.5) * Cone(2.5, 5, 2.5, align=(MID, MID, MIN))).solids()[0]
+    return (screw + cyl(4.75, seat, seat + 2.75) + cyl(2.5, seat - 1, seat + 1)).solids()[0]
 
 
-def countersink(at, toward) -> Solid:
-    """Cutter for a flush M3 head and its shank, through 3 mm sheet."""
-    return _toward(_countersunk(4, 0.1, 0.01), at, toward)
+def countersink(at, toward, d: int = 3, depth: float = 4.0) -> Solid:
+    """Cutter for a flush head and its shank, by default through 3 mm sheet."""
+    return _toward(_countersunk(depth, d, 0.1, 0.01), at, toward)
 
 
-def m3_csk(at, toward, length: float) -> Solid:
-    """Countersunk M3 screw whose flat head is flush with the surface at `at`."""
-    return part(_toward(_countersunk(length), at, toward), "m3_screw", "steel")
+def csk_screw(at, toward, length: int, d: int = 3) -> Solid:
+    """Countersunk screw whose flat head is flush with the surface at `at`."""
+    code = f"m{d}_csk_{length}"
+    return part(_toward(_countersunk(length, d), at, toward), code, "steel", (code,))
 
 
-def cap_screw(at, toward, length: float, d: float = 3.0) -> Solid:
+def cap_screw(at, toward, length: int, d: int = 3) -> Solid:
     """Socket-head screw: head standing on the surface at `at`, shank along `toward`."""
-    return part(_toward(_socket_head(length, d), at, toward), f"m{d:.0f}_screw", "steel")
+    code = f"m{d}_cap_{length}"
+    return part(_toward(_socket_head(length, d), at, toward), code, "steel", (code,))
 
 
-def nut(at, toward, d: float = 3.0) -> Solid:
+def grub_screw(at, toward, length: int, d: int = 3) -> Solid:
+    """Headless screw from `at`, its tip, along `toward`."""
+    code = f"m{d}_grub_{length}"
+    return part(_toward(cyl(d / 2, 0, length), at, toward), code, "steel", (code,))
+
+
+def nut(at, toward, d: int = 3) -> Solid:
     """Hexagon nut seated on the surface at `at`."""
-    return part(_toward(_hexagon(d), at, toward), f"m{d:.0f}_nut", "steel")
+    code = f"m{d}_nut"
+    return part(_toward(_hexagon(d, NUT_HEIGHT[d]), at, toward), code, "steel", (code,))
 
 
-def t_slot_screw(centre, toward, along, seat: float) -> Solid:
+def locknut(at, toward) -> Solid:
+    """M3 nut with a nylon ring, for joints that must turn and not come loose."""
+    return part(_toward(_hexagon(3, LOCKNUT_HEIGHT), at, toward), "m3_locknut", "steel", ("m3_locknut",))
+
+
+def nut_pocket(at, toward, depth: float, d: int = 3) -> Solid:
+    """Cutter for a captured nut, turned like the nut that `nut` puts at the same place."""
+    flats = {3: 5.6, 5: 8.3}[d]
+    return _toward(extrude(RegularPolygon(flats / 2, 6, major_radius=False), amount=depth), at, toward)
+
+
+def t_slot_screw(centre, toward, along, seat: float, head: str = "button") -> Solid:
     """M5 screw and T-nut in the slot of a 2020 extrusion whose centre line passes `centre` and
-    runs `along`. The head sits `seat` mm from that centre line."""
+    runs `along`. The head sits `seat` mm from that centre line, or is flush there if it is `csk`.
+    The screw is the longest one that stays clear of the bottom of the slot, 4.3 mm deep inside."""
     toward, along = Vector(*toward), Vector(*along)
+    length = max(n for n in LENGTHS[5] if seat - n >= 4.4)
     plane = Plane(origin=centre, x_dir=along.cross(toward), z_dir=toward)
-    return part(plane * _t_nut_and_screw(seat), "t_slot_screw", "steel")
+    return part(plane * _t_nut_and_screw(seat, length, head), "t_slot_screw", "steel",
+                (f"m5_{head}_{length}", "m5_tnut"))

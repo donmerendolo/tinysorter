@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinysorter bill of materials</title>
+<style>
+  :root { color-scheme: light; font: 15px/1.45 system-ui, sans-serif; color: #1d2733; }
+  body { margin: 0; background: #eef1f4; }
+  main, header > div { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
+  header { background: #fff; border-bottom: 1px solid #d5dbe1; position: sticky; top: 0; z-index: 1; padding: 10px 0; }
+  h1 { font-size: 19px; margin: 0; }
+  h2 { font-size: 16px; margin: 24px 0 6px; }
+  a { color: #14606b; }
+  nav { font-size: 14px; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .bar.top { justify-content: space-between; margin-bottom: 8px; }
+  button, select, input[type=search] { font: inherit; color: inherit; min-height: 38px; box-sizing: border-box;
+    padding: 5px 11px; border: 1px solid #b4bec7; border-radius: 6px; background: #fff; }
+  button { cursor: pointer; }
+  button[aria-pressed=true] { background: #14606b; border-color: #14606b; color: #fff; }
+  input[type=search] { flex: 1 1 150px; min-width: 0; }
+  :focus-visible { outline: 2px solid #14606b; outline-offset: 1px; }
+  dl { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 14px 0 6px; }
+  dt { font-size: 13px; color: #55636f; }
+  dd { margin: 0; font-size: 21px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .note { color: #55636f; font-size: 13px; margin: 4px 0; }
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d5dbe1; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid #e3e8ec; vertical-align: top; }
+  thead th { font-size: 13px; color: #55636f; font-weight: 600; }
+  .group th { background: #f7f9fa; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .spec, .hint { display: block; font-size: 13px; color: #55636f; }
+  tr.have .name { text-decoration: line-through; color: #55636f; }
+  input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: #14606b; }
+  footer { padding: 8px 0 32px; }
+  @media (max-width: 640px) {
+    header { position: static; }
+    thead { display: none; }
+    table, tbody { display: block; }
+    tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
+    tr.group { grid-template-columns: 1fr auto; background: #f7f9fa; }
+    th, td { border: 0; padding: 0 4px 0 0; }
+    .unit { display: none; }
+    .qty { grid-column: 3; grid-row: 1; } .sum { grid-column: 3; grid-row: 2; }
+    .item { grid-row: 1 / 3; grid-column: 2; }
+  }
+</style>
+</head>
+<body>
+<header><div>
+  <div class="bar top"><h1>tinysorter bill of materials</h1>
+    <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a></nav></div>
+  <div class="bar">
+    <span class="bar" id="variants" role="group" aria-label="Machine variant"></span>
+    <select id="category" aria-label="Category"></select>
+    <input type="search" id="search" placeholder="Search" aria-label="Search parts">
+    <button type="button" id="csv">Export CSV</button>
+  </div>
+</div></header>
+<main>
+  <dl aria-live="polite">
+    <div><dt>Total [E]</dt><dd id="total"></dd></div>
+    <div><dt>Still to buy [E]</dt><dd id="left"></dd></div>
+    <div><dt>Rows shown [E]</dt><dd id="shown"></dd></div>
+  </dl>
+  <p class="note" id="about"></p>
+  <table>
+    <thead><tr><th>Have</th><th>Item</th><th class="num">Quantity</th><th class="num">Unit EUR [E]</th><th class="num">EUR [E]</th></tr></thead>
+    <tbody id="rows"></tbody>
+  </table>
+  <p id="none" hidden>No part matches. Clear the search or choose all categories.</p>
+  <h2>Quantities</h2><ul id="quantities"></ul>
+  <h2>With a third upper level (3+1)</h2><p class="note" id="deltaNote"></p><ul id="delta"></ul>
+  <footer class="note" id="estimate"></footer>
+</main>
+<script>
+const BOM = /*BOM*/null;
+const $ = id => document.getElementById(id), KEY = "tinysorter-bom-have";
+const NAMES = {c1_c4: "C1–C4", helical: "Helical"};
+const eur = v => v.toFixed(2) + " €";
+let variant = new URLSearchParams(location.search).get("variant");
+if (!BOM.variants[variant]) variant = "c1_c4";
+// Ticks belong to the part, so both variants share them. A blocked store only loses them on reload.
+let have = new Set();
+try { have = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch (e) { /* start empty */ }
+function keep() { try { localStorage.setItem(KEY, JSON.stringify([...have])); } catch (e) { /* not stored */ } }
+
+function add(parent, tag, className, text) {
+  const e = document.createElement(tag);
+  if (className) e.className = className;
+  if (text !== undefined) e.textContent = text;
+  parent.append(e);
+  return e;
+}
+const sum = rows => rows.reduce((s, r) => s + r.total_eur, 0);
+function shownRows() {
+  const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean), category = $("category").value;
+  return BOM.variants[variant].rows.filter(r => {
+    const text = [r.name, r.spec, r.note, r.category].join(" ").toLowerCase();
+    return (!category || r.category === category) && words.every(w => text.includes(w));
+  });
+}
+function totals() {
+  const all = BOM.variants[variant].rows;
+  $("total").textContent = eur(sum(all));
+  $("left").textContent = eur(sum(all.filter(r => !have.has(r.id))));
+  $("shown").textContent = eur(sum(shownRows()));
+}
+function render() {
+  const v = BOM.variants[variant], rows = shownRows(), body = $("rows"), t = v.totals, l = t.laser;
+  document.querySelectorAll("#variants button").forEach(b => b.setAttribute("aria-pressed", b.value === variant));
+  $("about").textContent = `v${BOM.version}, ${BOM.baseline} machine with ${v.bins} bins. ${v.title}.`;
+  body.replaceChildren();
+  let category = null;
+  for (const r of rows) {
+    if (r.category !== category) {
+      category = r.category;
+      const head = add(body, "tr", "group"), th = add(head, "th", "", category);
+      th.colSpan = 4; th.scope = "rowgroup";
+      add(head, "th", "num", eur(sum(rows.filter(o => o.category === category))));
+    }
+    const tr = add(body, "tr", have.has(r.id) ? "have" : ""), box = add(add(tr, "td"), "input");
+    box.type = "checkbox"; box.checked = have.has(r.id);
+    box.setAttribute("aria-label", "Already have or ordered: " + r.name);
+    box.onchange = () => { box.checked ? have.add(r.id) : have.delete(r.id); keep(); tr.className = box.checked ? "have" : ""; totals(); };
+    const item = add(tr, "td", "item");
+    add(item, "span", "name", r.name);
+    if (r.spec && r.spec !== r.id) add(item, "span", "spec", r.spec);
+    if (r.note) add(item, "span", "hint", r.note);
+    if (r.fits_235x235 === false) add(item, "span", "hint", "Does not fit a 235 × 235 mm bed in one piece");
+    add(tr, "td", "num qty", `${r.qty} ${r.unit}`);
+    add(tr, "td", "num unit", r.unit_eur.toFixed(2)); add(tr, "td", "num sum", eur(r.total_eur));
+  }
+  $("none").hidden = rows.length > 0;
+  const lines = [
+    `2020 extrusion: ${t.extrusion_m.toFixed(2)} m`,
+    `3 mm birch plywood: ${l.net_m2["3"].toFixed(2)} m² of parts, ${l.gross_m2["3"].toFixed(2)} m² of 400 × 300 mm blanks; about ${l.sheets_600x400["3"]} sheets of 600 × 400 mm, or ${l.sheets_1220x2440["3"]} of 1220 × 2440 mm`,
+    `6 mm birch plywood: ${l.net_m2["6"].toFixed(2)} m² of parts, ${l.gross_m2["6"].toFixed(2)} m² of blanks; ${l.sheets_600x400["6"]} sheet of 600 × 400 mm and ${l.deck_blanks_600x600} of 600 × 600 mm for the deck, or ${l.sheets_1220x2440["6"]} of 1220 × 2440 mm`,
+    `Sawn boards: ${t.sawn_m2.toFixed(2)} m²`,
+    `Printed parts at 60 % solid: ${t.printed_g.PLA} g PLA and ${t.printed_g.PETG} g PETG, ABS or ASA, V2 channels not included`,
+    `Screws and nuts: ${t.fasteners}, none of them a heat-set insert`];
+  $("quantities").replaceChildren(); lines.forEach(x => add($("quantities"), "li", "", x));
+  totals();
+}
+for (const name of Object.keys(BOM.variants)) {
+  const b = add($("variants"), "button", "", NAMES[name] || name);
+  b.type = "button"; b.value = name; b.onclick = () => { variant = name; fillCategories(); render(); };
+}
+function fillCategories() {
+  const select = $("category"), old = select.value;
+  select.replaceChildren(new Option("All categories", ""));
+  for (const c of new Set(BOM.variants[variant].rows.map(r => r.category))) select.append(new Option(c, c));
+  select.value = old; if (select.selectedIndex < 0) select.value = "";
+}
+$("category").onchange = $("search").oninput = render;
+$("csv").onclick = () => {
+  const cell = v => `"${String(v).replace(/"/g, '""')}"`;
+  const lines = [["Category", "Item", "Specification", "Quantity", "Unit", "Unit EUR [E]", "Total EUR [E]", "Note", "Have"]];
+  for (const r of BOM.variants[variant].rows)
+    lines.push([r.category, r.name, r.spec, r.qty, r.unit, r.unit_eur, r.total_eur, r.note, have.has(r.id) ? "yes" : ""]);
+  const link = document.createElement("a");  // the mark at the start tells spreadsheets that it is UTF-8
+  link.href = URL.createObjectURL(new Blob(["\ufeff" + lines.map(l => l.map(cell).join(",")).join("\r\n")], {type: "text/csv"}));
+  link.download = `tinysorter_bom_${variant}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+};
+const d = BOM.delta_3plus1;
+$("deltaNote").textContent = `${d.note} ${d.bins} bins, ${d.eur > 0 ? "+" : ""}${d.eur.toFixed(0)} € [E].`;
+for (const r of d.rows) add($("delta"), "li", "", `${r.qty > 0 ? "+" : "−"}${Math.abs(r.qty)}  ${r.name}`);
+$("estimate").textContent = BOM.estimate;
+fillCategories(); render();
+</script>
+</body>
+</html>

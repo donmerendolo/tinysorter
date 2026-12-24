@@ -2,7 +2,7 @@
 
 **A smaller, lower-cost LEGO sorting machine for educational robotics, school clubs and hobbyists.**
 
-> **Status: parametric CAD v0.6 (pre-prototype)** (December 2026). No machine has been built or physically tested yet. This repository holds the engineering analysis, real-data part study, cost breakdown, and a parametric `build123d` model (`2+1` baseline, `c1_c4` + `helical`) with **11 laser DXFs** (10 fit `400 × 300 mm`), STEP AP242, an offline WebGL 2 viewer, and **140 automated checks (0 warnings)**.
+> **Status: parametric CAD v0.7 (pre-prototype)** (December 2026). No machine has been built or physically tested yet. This repository holds the engineering analysis, real-data part study, cost breakdown, and a parametric `build123d` model (`2+1` baseline, `c1_c4` + `helical`) with complete fasteners (**zero heat-set inserts**), laser/FDM fillets, **11 laser DXFs** (10 fit `400 × 300 mm`), STEP AP242, a CAD-derived interactive BOM (`475 €` `c1_c4` / `490 €` `helical` `[E]`), an offline WebGL 2 viewer, and **153 automated checks (0 warnings)**. Browse online via [GitHub Pages](https://donmerendolo.github.io/tinysorter/) (3D viewer, BOM & DXFs).
 
 ## What it is
 
@@ -89,7 +89,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | Check real LEGO part sizes, colors and bin sizing | [04 · Real part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
 | Understand Sorter V2 under the hood | [01 · Technical and cost audit of Sorter V2](docs/research/01-sorter-v2-audit.md) |
 | Read the earlier 1-layer proposal | [ADR 0001](docs/adr/0001-fll-scope-and-design-principles.md) and [02 · Design principles and cost impact](docs/research/02-design-principles-and-cost-impact.md) |
-| Follow session-by-session progress | [Devlog 001](docs/devlog/001-kickoff-and-research.md), [002](docs/devlog/002-inverted-drum-concept-and-redesign.md), [003](docs/devlog/003-parametric-cad-v01-to-v03.md), [004](docs/devlog/004-cad-v04-manufacturable-detail.md), [005](docs/devlog/005-cad-v05-two-plus-one-and-split-chute.md) and [006 · CAD v0.6](docs/devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md) |
+| Follow session-by-session progress | [Devlog 001](docs/devlog/001-kickoff-and-research.md), [002](docs/devlog/002-inverted-drum-concept-and-redesign.md), [003](docs/devlog/003-parametric-cad-v01-to-v03.md), [004](docs/devlog/004-cad-v04-manufacturable-detail.md), [005](docs/devlog/005-cad-v05-two-plus-one-and-split-chute.md), [006](docs/devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md) and [007 · CAD v0.7](docs/devlog/007-cad-v07-fasteners-fillets-and-bom.md) |
 | Track the multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Check licenses, credits and commercial limits | [ATTRIBUTION.md](ATTRIBUTION.md) |
 

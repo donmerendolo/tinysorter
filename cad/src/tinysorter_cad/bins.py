@@ -18,8 +18,14 @@ from build123d import (
     offset,
 )
 
-from .core import box, part, polygon, prism
+from .core import box, part, polygon, prism, rounded
 from .params import GRID_ORIGIN_DEG, SorterConfig
+
+
+CORNER = 2.5  # radius of every plywood corner that a hand can touch: no splinters, no burnt tips
+RIM = 2.0  # front corner of the side walls: with it the mouth keeps 20 mm on either side of the chute
+HOOK_TIP, HOOK_ROOT = 2.0, 0.8  # of a hook; the root stays clear of the edge of its slot
+ARM_ROOT = 1.0  # where the arm of the hooks leaves the side wall
 
 
 @dataclass(frozen=True)
@@ -188,7 +194,11 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
 
         right, left = edge(j == count - 1), edge(j == 0)
         outline = [(x, v) for v, x in right] + [(-x, v) for v, x in reversed(left)]
-        sketch = polygon(outline) - polygon(front_slot(phi))
+        outline = polygon(outline)
+        free = [(x, v_max) for x, end in ((right[-1][1], j == count - 1), (-left[-1][1], j == 0)) if end]
+        if free:  # the outer top corners; between two facets the edge runs on
+            outline = rounded(outline, CORNER, *free)
+        sketch = outline - polygon(front_slot(phi))
         plane = Plane(origin=e * apothem_bot - normal * t, x_dir=tangent, z_dir=normal)
         assert (plane.y_dir - slope).length < 1e-6
         panels.append(Panel(f"front_{j + 1}", sketch.face(), plane, "ply_front"))
@@ -205,7 +215,9 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
                 (spec.back_x - fit, spec.back_x + t + fit), (w_out, w_in), (v1 - fit, v2 + fit))))
     edge_pts.append((half_body, spec.back_h))
     lo, hi = floor_z(spec.back_x + t, 0) - fit, floor_z(spec.back_x, t) + fit
-    back = polygon(edge_pts + [(-x, z) for x, z in reversed(edge_pts)]) - polygon(
+    back = polygon(edge_pts + [(-x, z) for x, z in reversed(edge_pts)])
+    back = rounded(back, CORNER, (half_body, spec.back_h), (-half_body, spec.back_h))
+    back -= polygon(
         [(-10 - fit, lo), (10 + fit, lo), (10 + fit, hi), (-10 - fit, hi)])
     panels.append(Panel("back", back.face(), Plane(
         origin=(spec.back_x, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))))
@@ -271,7 +283,14 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
                         (r2 - fit, arm), (s_in, arm)]
         else:
             outline.append((s_in, spec.side_h))
-        sketch = polygon(outline)
+        sketch = rounded(polygon(outline), RIM, top[0])
+        if spec.hooks:
+            sketch = rounded(sketch, CORNER, (r1 + fit, spec.side_h))
+            sketch = rounded(sketch, HOOK_TIP, (r1 + fit, tip), (r2 - fit, tip))
+            sketch = rounded(sketch, HOOK_ROOT, (r2 - fit, arm))
+            sketch = rounded(sketch, ARM_ROOT, (s_in, arm))
+        else:
+            sketch = rounded(sketch, CORNER, (s_in, spec.side_h))
         for slot in side_slots:
             sketch -= polygon(slot)
         u = Vector(cos(h), sign * sin(h), 0)

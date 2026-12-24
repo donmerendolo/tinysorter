@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinysorter CAD</title>
+<style>
+  :root { color-scheme: light; font: 16px/1.5 system-ui, sans-serif; color: #1d2733; }
+  body { margin: 0; background: #eef1f4; }
+  main { max-width: 720px; margin: 0 auto; padding: 28px 16px 40px; }
+  h1 { font-size: 26px; margin: 0 0 4px; }
+  h2 { font-size: 18px; margin: 28px 0 8px; }
+  p { margin: 4px 0 16px; color: #55636f; }
+  a { color: #14606b; }
+  :focus-visible { outline: 2px solid #14606b; outline-offset: 2px; }
+  .main a { display: block; margin: 8px 0; padding: 14px 16px; background: #fff; border: 1px solid #c3ccd4;
+    border-radius: 8px; text-decoration: none; font-weight: 600; }
+  .main a:hover { border-color: #14606b; }
+  .main span { display: block; font-weight: 400; font-size: 14px; color: #55636f; }
+  ul { list-style: none; margin: 0; padding: 0; background: #fff; border: 1px solid #c3ccd4; border-radius: 8px; }
+  li { padding: 10px 16px; border-bottom: 1px solid #e3e8ec; overflow-wrap: anywhere; }
+  li:last-child { border: 0; }
+  li span { display: block; font-size: 14px; color: #55636f; }
+</style>
+</head>
+<body>
+<main>
+  <h1>tinysorter CAD</h1>
+  <p>Inverted-drum LEGO sorter, v<!--VERSION-->, <!--BINS--> bins. A concept model for review: nothing has been built yet.</p>
+  <div class="main">
+    <a href="viewer.html">Interactive 3D viewer<span>Turn the drum, open the flaps, hide and find parts</span></a>
+    <a href="bom.html">Interactive bill of materials<span>Both feeders, prices [E], ticks for what you have, CSV</span></a>
+    <a href="bom.json">Bill of materials as JSON<span>The same rows and totals, for scripts</span></a>
+  </div>
+  <h2>Laser files</h2>
+  <p>DXF in millimetres, one layer, half the kerf already added. Measure your kerf and cut one bin first.</p>
+    <ul>
+<!--DXFS-->
+    </ul>
+</main>
+</body>
+</html>

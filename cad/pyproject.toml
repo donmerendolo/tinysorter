@@ -1,6 +1,6 @@
 [project]
 name = "tinysorter-cad"
-version = "0.6.0"
+version = "0.7.0"
 description = "Parametric build123d CAD for the tinysorter inverted-drum sorter"
 readme = "README.md"
 requires-python = ">=3.12"

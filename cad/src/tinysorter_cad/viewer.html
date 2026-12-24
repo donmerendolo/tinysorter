@@ -41,14 +41,19 @@
   [data-cursor=orbit], [data-cursor=orbit] * { cursor: var(--orbit) !important; }
   [data-cursor=roll], [data-cursor=roll] * { cursor: var(--roll) !important; }
   [data-cursor=zoom], [data-cursor=zoom] * { cursor: var(--zoom) !important; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; }
+  nav { font-size: 13px; } nav a { color: #14606b; }
+  #toggle { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 1; min-height: 42px; padding: 6px 16px;
+            border: 1px solid #14606b; border-radius: 21px; background: #fff; color: #14606b; }
   #error { position: absolute; inset: 0; display: none; place-items: center; padding: 24px; }
-  @media (max-width: 640px) { body { flex-direction: column-reverse; }
+  @media (max-width: 640px) { body { flex-direction: column-reverse; height: 100dvh; }
+    #toggle { display: block; } body.collapsed #panel { display: none; }
     #panel { width: 100%; height: 45vh; border-right: 0; border-top: 1px solid #d5dbe1; } }
 </style>
 </head>
 <body>
 <div id="panel">
-  <h1>tinysorter</h1>
+  <div class="top"><h1>tinysorter</h1><nav><a href="index.html">Home</a> · <a href="bom.html">BOM</a></nav></div>
   <div class="row"><span class="row" id="proj"></span><span class="row" id="nav"></span></div>
   <p id="hint"></p>
   <h2>Feeder</h2><div class="row" id="variants"></div>
@@ -61,6 +66,7 @@
   <div id="tree"></div>
 </div>
 <div id="view"><canvas id="c" aria-label="3D model"></canvas><canvas id="overlay" aria-hidden="true"></canvas>
+<button type="button" id="toggle" aria-controls="panel" aria-expanded="true">Hide</button>
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
 const SCENES = /*SCENES*/null;
@@ -384,6 +390,10 @@ choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
 const degrees = v => `${v}°`.replace("-", "−");
 choices($("snaps"), [[upperIndex, "Upper bins " + degrees(upperIndex)], [bottomIndex, "Bottom bins " + degrees(bottomIndex)]], k => k === spin, k => spin = k);
 choices($("flaps"), [[0, "None"], ...Array.from({length: levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
+$("toggle").onclick = () => {  // narrow screens only: the model takes the whole page
+  const off = document.body.classList.toggle("collapsed");
+  $("toggle").textContent = off ? "Controls" : "Hide"; $("toggle").setAttribute("aria-expanded", !off);
+};
 $("angle").oninput = e => { spin = +e.target.value; sync(); draw(); };
 
 // Cursors ----------------------------------------------------------------

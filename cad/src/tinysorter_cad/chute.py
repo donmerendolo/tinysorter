@@ -14,9 +14,10 @@ from build123d import (
     Wire,
 )
 
-from .bins import Panel
+from .bins import CORNER, Panel
 from .core import (
-    box, cap_screw, countersink, cyl, group, m3_csk, nut, part, polygon, prism, t_slot_screw, tube,
+    bed, box, cap_screw, countersink, csk_screw, cyl, ease, group, grub_screw, locknut, nut, nut_pocket,
+    part, polygon, prism, rounded, screw_length, t_slot_screw, tube,
 )
 from .params import SorterConfig
 
@@ -175,6 +176,10 @@ def hood_panels(cfg: SorterConfig, top_level: bool = False) -> tuple[Panel, ...]
         (reach, nose), (reach, nose + 12), over[1], over[0], (face - 0.2, over[0][1]),
         (face - 0.2, z_hinge + 50), (lap, bolts[1][1] + 8), (lap, bolts[0][1] - 8),
         (gap + 8, low + 0.5), (gap, low + 0.5), (gap, rim), (tip[0] + t * rise[1], rim)])
+    if not top_level:  # there these corners are cut off
+        cheek = rounded(cheek, CORNER, over[1], over[0])
+    cheek = rounded(cheek, CORNER, (reach, nose), (reach, nose + 12), (lap, bolts[1][1] + 8),
+                    (lap, bolts[0][1] - 8))
     # Open slot round the bushing: the mouth comes off without touching the pivot
     cheek -= _rect(cfg.hinge_radius, lap + 1, z_hinge - 5, z_hinge + 5)
     cheek -= _disc(5, cfg.hinge_radius, z_hinge)
@@ -203,7 +208,7 @@ def _hood(cfg: SorterConfig, level: int) -> Compound:
 
 def _csk_and_nut(at, way, grip: float) -> list:
     """Flush screw from the inside of the chute, nut on the outside."""
-    return [m3_csk(at, way, grip + 3.5), nut(Vector(*at) + way * grip, way)]
+    return [csk_screw(at, way, screw_length(grip)), nut(Vector(*at) + way * grip, way)]
 
 
 # Flaps and their linkage -----------------------------------------------------------
@@ -214,21 +219,23 @@ def _nose(cfg: SorterConfig) -> tuple[float, float]:
     return -r - r * n / cfg.flap_length, -n
 
 
-# Stack of the linkage outwards from the chute, y in the chute frame, from the outer face
-ARM, ROD, HEAD, BODY = (4.0, 7.0), (7.2, 10.2), 12.2, 13.5
+# Stack of the linkage outwards from the chute, y in the chute frame, from the outer face. Between
+# the arms and the mouths there is room for the locknuts, which end 52 mm from the centre line.
+ARM, ROD, BODY = (10.0, 13.0), (13.2, 16.2), 19.5
 
 
-def _arm(cfg: SorterConfig, hub_radius: float, bore: float, label: str, material: str, hub_end: float):
-    """Lever in the plane of the linkage. It leans back by half the stroke when the flap is closed,
-    so that the pushrod always works close to square."""
+def _arm(cfg: SorterConfig, hub: tuple[float, float, float], bore: float, label: str, material: str):
+    """Lever in the plane of the linkage, with a hub given by its radius and both ends. It leans back
+    by half the stroke when the flap is closed, so that the pushrod always works close to square.
+    Returns the lever, and the screw and the locknut that hold the eye of the pushrod."""
     y, r, half = cfg.chute_outer / 2, cfg.crank_radius, radians(cfg.flap_open_angle / 2)
     pin = Vector(-r * sin(half), 0, r * cos(half))
     way = (pin.X / r, pin.Z / r)
     bar = _along((0, 0), way, 0, r, -3, 3) + _disc(3.5, pin.X, pin.Z)
-    arm = _solid(bar, y + ARM[0], y + ARM[1]) + _y_cyl(hub_radius, 0, 0, y + ARM[0], y + hub_end)
+    arm = _solid(bar, y + ARM[0], y + ARM[1]) + _y_cyl(hub[0], 0, 0, y + hub[1], y + hub[2])
     arm -= _y_cyl(bore, 0, 0, y, y + 30) + _y_cyl(1.55, pin.X, pin.Z, y, y + 30)
-    screw = cap_screw((pin.X, y + ROD[1], pin.Z), -Y, ROD[1] - ARM[0], 3.0)
-    return part(arm, label, material), screw, pin
+    return (part(arm, label, material), cap_screw((pin.X, y + ROD[1], pin.Z), -Y, 12),
+            locknut((pin.X, y + ARM[0], pin.Z), -Y))
 
 
 def _solid(face: Face, y0: float, y1: float) -> Solid:
@@ -241,12 +248,43 @@ def _y_cyl(radius, x, z, y0, y1) -> Solid:
     return Plane(origin=(x, y0, z), z_dir=(0, 1, 0)) * cyl(radius, 0, y1 - y0)
 
 
+# Clamps of the flap on its rod, in the frame of the closed flap. The barrel leaves 1.5 mm of plastic
+# beside the rod, too little for a nut in line with a grub screw, so a screw above the rod does it.
+CLAMPS = (-30.0, 30.0)  # y of both
+JAW, JAW_ROOT = 7.2, 10.0  # half its width, and the height at which it joins the flap
+JAW_SLIT = (-0.8, -0.2)  # x, between jaw and flap
+JAW_SCREW, JAW_NUT = 5.5, 0.6  # height of the screw, and x of the seat of its nut
+ROD_FLAT = 1.0  # from the axis of the rod to the flat that is filed on it, 0.5 mm deep
+
+
+def _clamp_jaws(body, bore: float):
+    """Cut the bore of the rod and two jaws round it. Each jaw is a tongue on the side of the chute
+    wall, cut free on three sides, whose bore ends in a land that lies on the flat of the rod."""
+    cutter = _y_cyl(bore, 0, 0, -60, 60)
+    for y in CLAMPS:
+        cutter -= box(ROD_FLAT + 0.05, 4, y - JAW, y + JAW, -4, 4)
+    body -= cutter
+    hardware, (s0, s1) = [], JAW_SLIT
+    for y in CLAMPS:
+        body -= box(s0, s1, y - JAW - 0.8, y + JAW + 0.8, -5, JAW_ROOT)
+        for side in (y - JAW - 0.8, y + JAW):
+            body -= box(s0, 4, side, side + 0.8, -5, JAW_ROOT)
+        way, face, seat = Vector(1, 0, 0), Vector(-2.8, y, JAW_SCREW), Vector(JAW_NUT, y, JAW_SCREW)
+        body -= countersink(face, way) + Plane(origin=face, z_dir=-way) * cyl(3.05, 0, 1)
+        body -= nut_pocket(seat, way, 3)
+        hardware += [csk_screw(face, way, 5), nut(seat, way)]
+    return body, hardware
+
+
 def _flap(cfg: SorterConfig, level: int) -> Compound:
     """Closed flap rising from the hinge at its own origin, with everything that turns with it.
 
     The flap is a printed wedge, 6 mm thick round the rod and 3 mm at its end: flush with the
     inside of the chute when closed, smooth on top when open. Its edges touch only with two thin
-    lands. The rebate between them leaves whatever gets past a land free to fall out."""
+    lands. The rebate between them leaves whatever gets past a land free to fall out.
+
+    Two M3 screws squeeze its barrel onto the rod, each against a flat that is filed by hand. They are
+    flush in the sliding face and reached from the drum side once the mouth is off."""
     r, high, (xn, zn) = cfg.flap_barrel, cfg.flap_length, _nose(cfg)
     inner, outer = cfg.chute_inner / 2, cfg.chute_outer / 2
     width, bore = inner - cfg.flap_side_gap, cfg.rod_diameter / 2
@@ -255,26 +293,26 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     rebate = [(r - 1, 6), (r - 1, high - 2), (1.05, high - 2), (1 - r + 0.2, 6)]
     for side in (LEFT, RIGHT):
         body -= _solid(polygon(rebate), *sorted((side * (width - 1.2), side * (width + 1))))
-    body -= _y_cyl(bore + 0.05, 0, 0, -inner, inner)
-    pins = []
-    for y in (-30, 30):  # spring pins across the rod
-        way = Plane(origin=(1 - r, y, 0), z_dir=(1, 0, 0))
-        pins.append(part(way * cyl(0.75, 0, 2 * r - 1.5), "spring_pin", "steel"))
-        body -= way * cyl(0.8, -2, 2 * r + 2)
-    rod = _y_cyl(bore, 0, 0, -outer - 7, outer + 12)
-    for y in (-30, 30):
-        rod -= Plane(origin=(-5, y, 0), z_dir=(1, 0, 0)) * cyl(0.8, 0, 10)
-    crank, crank_screw, _ = _arm(cfg, 5, bore + 0.05, "crank_arm", "aluminium", 11)
+    # only the edge behind the closed flap is rounded: the others meet the plate, the walls and the lip
+    body = body.solids()[0].fillet(1.5, [e for e in body.edges().filter_by(Axis.Y)
+                                         if hypot(e.center().X, e.center().Z - high) < 1e-3])
+    body, clamps = _clamp_jaws(body, bore + 0.05)
+    rod = _y_cyl(bore, 0, 0, -outer - 7, outer + 18)
+    for y in CLAMPS:
+        rod -= box(ROD_FLAT, 2, y - JAW - 0.3, y + JAW + 0.3, -2, 2)
+    crank, *pin = _arm(cfg, (5, 4, 17), bore + 0.05, "crank_arm", "aluminium")
     # The grub sits opposite the arm
-    down = Plane(origin=(0, outer + 9, 0), z_dir=(0, 0, -1))
-    crank -= down * cyl(1.55, 1, 6)
+    down = Plane(origin=(0, outer + 15, 0), z_dir=(0, 0, -1))
+    crank -= down * cyl(1.5, 1, 6)
+    # A 3 x 9 x 5 mm shaft collar; it turns inside the open slot of the cheek
+    ring = _y_cyl(4.5, 0, 0, -outer - 6, -outer - 1.2) - _y_cyl(bore + 0.05, 0, 0, -90, 0)
+    under = Plane(origin=(0, -outer - 3.6, 0), z_dir=(0, 0, -1))
+    ring -= under * cyl(1.5, 1, 6)
     flap = group(f"flap_{level}", [
-        part(body, "flap_panel", "print_flap"),
-        part(rod, "pivot_rod", "steel"), *pins,
-        part(crank, "crank_arm", "aluminium"), crank_screw,
-        part(down * cyl(1.5, bore + 0.05, 4.8), "m3_grub_screw", "steel"),
-        part(_y_cyl(3.5, 0, 0, -outer - 6, -outer - 1.2) - _y_cyl(bore + 0.05, 0, 0, -90, 0),
-             "rod_collar", "steel")])
+        part(body, "flap_panel", "print_flap"), part(rod, "pivot_rod", "steel"), *clamps,
+        part(crank, "crank_arm", "aluminium"), *pin,
+        grub_screw((0, outer + 15, -bore - 0.05), (0, 0, -1), 3), part(ring, "rod_collar", "steel"),
+        grub_screw((0, -outer - 3.6, -bore - 0.05), (0, 0, -1), 3)])
     RigidJoint("hinge", flap, Location(Plane(origin=(0, 0, 0), x_dir=(0, 0, 1), z_dir=(0, 1, 0))))
     return flap
 
@@ -300,17 +338,20 @@ def _linkage(cfg: SorterConfig, level: int) -> Compound:
     body = box(x - 9.9, x + 9.9, face, face + 37, z - 10, z + 30.7)
     body += box(x - 9.5, x + 9.5, flange, flange + 2.5, z - 17, z + 37.7)
     body += _y_cyl(6, x, z, y + ARM[1] + 0.1, face)
+    body -= _y_cyl(1.55, x, z, y + ARM[1], y + ARM[0] + 8.5)  # centre screw of the horn
     standoffs, hardware = [], []
     for z0, z1 in ((z - 17.5, z - 10.3), (z + 31, z + 38.2)):
         post = box(x - 9.5, x + 9.5, y, flange, z0, z1)
+        post = post.fillet(2, post.edges().filter_by(Axis.Y))
         for dx in (-5, 5):
             at = Vector(x + dx, y - cfg.chute_wall, (z0 + z1) / 2)
             hole = _y_cyl(1.6, at.X, at.Z, y - 1, flange + 9)
             post, body = post - hole, body - hole
             hardware += _csk_and_nut(at, Y, flange + 2.5 - at.Y)
+        post = ease(post.solids()[0], bed(post, Axis.Y))
         standoffs.append(part(post, "servo_standoff", "print"))
-    arm, screw, pin = _arm(cfg, 6, 0.01, "servo_horn", "servo", ARM[1])
-    horn = group("horn", [arm, screw])
+    horn = group("horn", [*_arm(cfg, (6, *ARM), 1.55, "servo_horn", "servo"),
+                          cap_screw((0, y + ARM[0], 0), Y, 8)])
     length = cfg.servo_offset
     rod = _y_cyl(3.5, 0, 0, y + ROD[0], y + ROD[1]) + _y_cyl(3.5, length, 0, y + ROD[0], y + ROD[1])
     rod += Plane(origin=(0, y + sum(ROD) / 2, 0), z_dir=(1, 0, 0)) * cyl(1.25, 0, length)
@@ -427,7 +468,9 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
               for name, sketch, plane in walls]
     panels.append(Panel("chute_lower_inner_wall", across(z0, lower, front_tabs).face(),
                         facing(front), "chute"))
-    plate = _rect(cfg.chute_x - 28, cfg.chute_x + 42, joint - 22, joint + 22)
+    x0, x1 = cfg.chute_x - 28, cfg.chute_x + 42
+    plate = rounded(_rect(x0, x1, joint - 22, joint + 22), 3,
+                    *product((x0, x1), (joint - 22, joint + 22)))
     for x, z in _splice_bolts(cfg):
         plate -= _disc(1.6, x, z)
     for name, y in (("left", outer + t), ("right", -outer)):
@@ -474,13 +517,23 @@ def _mount_parts(cfg: SorterConfig) -> list:
     for side, name in ((LEFT, "chute_flange_left"), (RIGHT, "chute_flange_right")):
         way = Y * side
 
-        def span(a, b, z0, z1):
-            return box(x0, x1, *sorted((side * a, side * b)), z0, z1)
+        def corners(y, z):
+            """Edges across the width of the plates, for their free corners."""
+            return [e for e in angle.edges() if abs(e.center().Y - side * y) < 1e-3
+                    and abs(e.center().Z - z) < 1e-3]
 
-        angle = span(outer, outer + w, top - 28, top) + span(outer, outer + 27, top - w, top)
+        section = [(outer, top), (outer, top - 28), (outer + w, top - 28), (outer + w, top - w),
+                   (outer + 27, top - w), (outer + 27, top)]
+        angle = prism([(side * a, z) for a, z in section], Plane.YZ.offset((x0 + x1) / 2),
+                      (x1 - x0) / 2, both=True)
+        angle = angle.fillet(3, corners(outer + w, top - w))  # the root, which carries the chute
+        ends = [e for e in angle.edges().filter_by(Axis.Y) if abs(e.center().Z - top + 28) < 1e-3]
+        ends += [e for e in angle.edges().filter_by(Axis.Z) if abs(e.center().Y - side * (outer + 27)) < 1e-3]
+        angle = angle.fillet(2.5, ends)
+        angle = ease(angle.solids()[0], bed(angle, Axis.X))  # printed standing on one end
         for x, z in side_bolts:
             at = Vector(x - cfg.chute_x, side * inner, z)
-            angle -= _y_cyl(1.6, at.X, z, *sorted((side * outer - side, side * (outer + w + 1))))
+            angle -= _y_cyl(1.6, at.X, z, *sorted((side * (outer - 1), side * (outer + w + 1))))
             hardware += _csk_and_nut(at, way, cfg.chute_wall + w)
             up = Vector(at.X, side * (outer + 17), cfg.feeder_plate_top)
             angle -= cyl(1.6, top - w - 1, top + 1, up.X, up.Y)
@@ -490,7 +543,14 @@ def _mount_parts(cfg: SorterConfig) -> list:
     post = cfg.frame_half - cfg.chute_x
     for z, rows, half in zip(bracket_heights(cfg), ((-SPLICE, SPLICE), (0,)), (20, 12)):
         angle = box(outer, outer + w, -30, 30, z - half, z + half)
+        angle = angle.fillet(2.5, angle.edges().filter_by(Axis.X))
         angle += box(outer, post + 8, 10.2, 16.2, z - 12, z + 12)
+        angle = angle.solids()[0]
+        angle = angle.fillet(2.5, [e for e in angle.edges().filter_by(Axis.Y) if abs(e.center().X - post - 8) < 1e-3])
+        roots = [e for e in angle.edges().filter_by(Axis.Z)
+                 if abs(e.center().X - outer - w) < 1e-3 and 10 < e.center().Y < 17]
+        angle = angle.fillet(2, roots)
+        angle = ease(angle, bed(angle, Axis.X))  # printed with the plate down
         angle -= _y_cyl(2.7, post, z, 9, 18)
         for y, dz in product((-22, 22), rows):
             way = Vector(1, 0, 0)

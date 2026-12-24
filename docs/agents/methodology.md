@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-24, CAD v0.6 (Session 3 complete).
+Living document. Last updated: 2026-12-25, CAD v0.7 (Session 3 complete).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -37,10 +37,10 @@ Once physical tests exist we will add `[M]` (measured on a prototype), which ove
 
 ## Verification gates
 
-| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.6) |
+| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.7) |
 |---|---|---|---|---|---|
-| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) | Passed (caveat: scaled GT2 rating, 2020 `I`, unsimulated creep) |
-| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`, 140 `pytest` checks, 0 warnings, buckling, exact belt length) |
+| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) | Passed (caveat: scaled GT2 rating, 2020 `I`, unsimulated creep, `[E]` BOM prices) |
+| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`/`bom`, 153 `pytest` checks, 0 warnings, buckling, exact belt length) |
 | G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections | Passed (GT2 margin; 22° slant; 2 mm recess; pull-type off-axis tensioner + `tensioner_slide`) |
 | G4 · Hygiene | Zero local paths, usernames, private files or broken links | Automated regex + link/anchor script before commit | Passed | Passed | Passed |
 | G5 · Reference intact | Third-party material untouched and gitignored | Repo `git status --short` and file counts | Passed | Passed | Passed (6 repos clean; `private/` & `step/` untouched) |
@@ -182,7 +182,7 @@ Midway through translating the repository to English, Claude Opus 5.6 hit its 5-
 
 ## Session 3: parametric CAD (v0.1 to v0.3)
 
-*(Extended through `v0.4` in [Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md), `v0.5` in [Devlog 005](../devlog/005-cad-v05-two-plus-one-and-split-chute.md), and `v0.6` in [Devlog 006](../devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md); metrics below cover `v0.1–v0.6`.)*
+*(Extended through `v0.4` in [Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md), `v0.5` in [Devlog 005](../devlog/005-cad-v05-two-plus-one-and-split-chute.md), `v0.6` in [Devlog 006](../devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md), and `v0.7` in [Devlog 007](../devlog/007-cad-v07-fasteners-fillets-and-bom.md); metrics below cover `v0.1–v0.7`.)*
 
 ### The four-layer CAD feedback loop
 
@@ -230,12 +230,18 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `16 mm` motor bolts too short for `9 mm` plate (`v0.6`) | Fastener check | Changed to two M5 × 20 + two M5 × 25 |
 | Tensioner nut orientation & screw bottoming at `+9 mm` (`v0.6`) | Geometry & stroke check | Re-oriented pocket & extended clearance |
 | Render labels covering base screw & belt (`v0.6`) | Visual PNG inspection | Repositioned labels + added 3 views |
+| `yoke_low` floated `6 mm` above `feeder_plate` (`v0.7`) | Fastener audit | Grounded yoke + added printed cleats & bolts |
+| Captured nut inline with grub screw didn't fit `6 mm` flap barrel (`v0.7`) | Geometry check | Switched to two PETG slit jaws + M3 × 5 on hand-filed flats |
+| Locknuts shifted linkage `6 mm` outward (`v0.7`) | Clearance & linkage check | Extended servo screws to M3 × 35 |
+| `R2.5` bin front fillet dropped mouth margin to `19.9 mm` (`v0.7`) | Clearance check | Reduced to `R2.0` (`20.0 mm` margin) |
 
 ### Orchestrator G6 audit catches (Session 3)
 
 | Finding | Evidence | Fix applied |
 |---|---|---|
 | `10 mm` GT2 belt safety margin differed (`~2.3×` chat estimate vs `1.63×` conservative scaling) | `report()` using `111 N / 25.4 mm` → `43.7 N` vs `26.8 N` peak | Published `1.63×` conservatively and noted `94.2 N` stall pull requires TMC2209 current/accel limit |
+| GitHub Pages CI hung >20 min in `tinysorter-cad build` (`v0.7`) | Cancelled run `51677376737` log inspection (`fork` + OpenCASCADE deadlock) | Switched `export.py` & `bom.py` pools to `mp_context="spawn"`, added `timeout-minutes: 10` & `--frozen --no-dev` |
+| `_v2_rows()` used flat `8 €` per channel & omitted C1 `2020` legs and oversized STLs (`v0.7`) | Cross-check against V2 `arranging-c-channels.md` and STL bounding boxes | Split `C1–C4` specs/costs, added `3 × 228 mm` C1 `2020` legs (`462 → 475 €`), listed `layout-guide` & `bulk-cap` |
 
 ### Limits: what required a human
 
@@ -251,10 +257,10 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 23 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 1 |
+| Executor errors caught pre-commit | 7 | 7 | 27 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 3 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 7 |
+| Human-only interventions | 2 | 5 | 8 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

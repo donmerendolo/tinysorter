@@ -299,7 +299,8 @@ def _sheet_tile(cfg, name, title, bed):
         bb = face.bounding_box()
         label = face.label.replace("hood_", "").replace("chute_", "")
         size = 22 if bb.size.X * view.size[1] / view.height > 13 * len(label) else 14
-        draw.text(view.pixel(bb.center()), label, font=font(size), fill=INK, anchor="mm")
+        middle = bb.center() - Vector(0, 22 if label.startswith("hub_") else 0)  # clear of bore and holes
+        draw.text(view.pixel(middle), label, font=font(size), fill=INK, anchor="mm")
     return f"{title}, kerf {cfg.kerf} mm, grey frame {width} \u00d7 {height}", image
 
 
@@ -333,7 +334,8 @@ def detail_bin(path: Path) -> Path:
     callout(h, v0, (13, -15, ring - 9), f"printed clamp collars, {cfg.collar_height:.0f} mm tall,\n"
             f"{grams:.0f} g per level in all", (930, 560))
     callout(h, v0, (13, -15, -10), "second collar under the ledge", (900, 930))
-    callout(h, v0, (-23, 0, ring - 8), "T-slot screw", (260, 560))
+    callout(h, v0, (24, 0, ring - 8), "T-slot screw", (1040, 330))
+    callout(h, v0, (0, -15, ring - 12), "two M3 screws a collar,\nnuts held in the print", (250, 560))
     callout(h, v0, (-40, -58, ring - 3), f"hook ring \u00d8143, 48 slots,\nbridges \u2265 {hook_ring_ligament(cfg):.1f}",
             (230, 130))
 
@@ -368,10 +370,11 @@ def detail_bin(path: Path) -> Path:
     v5 = View((0, 0, zb + 18), -90, 0, 104)
     e = shoot(head, [v5])[0]
     magnet = magnet_top(cfg)
-    callout(e, v5, (20, 0, zb + 3.5), "6807 bearing, 35 \u00d7 47 \u00d7 7", (930, 800))
+    callout(e, v5, (20, 0, zb + 3.5), "6807 bearing, 35 \u00d7 47 \u00d7 7", (1010, 690))
     callout(e, v5, (14.5, 0, zb + 1), f"printed journal, \u2265 {collar_min_wall(cfg):.1f} wall\nat the 2020 corners",
             (900, 920))
-    callout(e, v5, (-14, 0, zb + 12), "magnet cap on the shaft end", (230, 900))
+    callout(e, v5, (-21.8, 0, zb - 10.5), "two T-slot screws\nclamp the journal", (150, 780))
+    callout(e, v5, (-14, 0, zb + 12), "magnet cap on the shaft end", (230, 940))
     callout(e, v5, (-2.5, 0, magnet - 1), f"\u00d8{cfg.magnet_diameter:.0f} magnet", (150, 330))
     callout(e, v5, (9, 0, magnet + cfg.magnet_gap + 2.3), "AS5600 board, chip down", (980, 330))
     callout(e, v5, (-25.9, 0, zb + 13), "round register: sets\ncentre and height", (170, 620))
@@ -385,7 +388,7 @@ def detail_bin(path: Path) -> Path:
     low += [s for s in leaves(sub(sorter, "drum")) if s.label in ("magnet_cap", "encoder_magnet", "top_collar")]
     low += [part((shaft_whole(sorter) & box(-20, 20, -20, 20, zb - 30, zb + 40)), "shaft_2020", "aluminium")]
     up = [s.moved(Location((0, 0, 48))) for n in ("as5600_holder", "as5600_module") for s in leaves(drive[n])]
-    up += [s.moved(Location((0, 0, 48))) for s in leaves(drive["head_screws"]) if s.label.startswith(("m3", "m2"))]
+    up += [s.moved(Location((0, 0, 48))) for s in leaves(drive["head_screws"]) if s.label.startswith(("m3_cap", "m2"))]
     v8 = View((0, 0, zb + 34), -40, 28, 175)
     x = shoot(low + up, [v8])[0]
     callout(x, v8, (30, -16, zb + 66), "holder: spigot and four M3 screws", (860, 930))
@@ -618,9 +621,9 @@ def detail_chute(path: Path) -> Path:
     parts = {c_.label: list(leaves(c_, sub(sorter, "chute").location)) for c_ in sub(sorter, "chute").children}
     v9 = View((x + 22, 0, z + 14), 62, 24, 165)
     s1 = shoot([s for v in parts.values() for s in v], [v9])[0]
-    callout(s1, v9, (x + 6, 54, z + 14), "crank arm on the \u00d83 rod", (930, 130))
-    callout(s1, v9, (x + 15, 57, z + 15), "pushrod", (600, 90))
-    callout(s1, v9, (x + 45, 98, z + 12), "MG995 on two posts", (250, 930))
+    callout(s1, v9, (x + 2, 60, z + 6), "crank arm on the \u00d83 rod", (930, 130))
+    callout(s1, v9, (x + 11, 63, z + 13.5), "pushrod", (600, 90))
+    callout(s1, v9, (x + 45, 104, z + 12), "MG995 on two posts", (250, 930))
     callout(s1, v9, (x - 20, 51, z - 12), "cheek laps the chute side", (960, 900))
 
     cut = _cut([s for v in parts.values() for s in v], box(x - 60, x + 90, -80, 110, z - 40, z + 0.01))
@@ -628,8 +631,22 @@ def detail_chute(path: Path) -> Path:
     s2 = shoot(cut, [v10])[0]
     callout(s2, v10, (x, 0, z), "\u00d83 rod through the flap", (300, 560))
     callout(s2, v10, (x, 46.5, z), "flanged bushing in a \u00d87 seat", (240, 200))
+    callout(s2, v10, (x + 2.3, 26, z), "jaw of the flap, on a\nhand-filed flat of the rod", (640, 330))
     callout(s2, v10, (x, -52, z), "collar", (250, 930))
-    callout(s2, v10, (x + 45, 57, z), "servo horn", (930, 200))
+    callout(s2, v10, (x + 49, 59, z), "servo horn", (930, 200))
+
+    # The closed flap from the side of the chute, and a cut through one of its two jaws
+    xc, zc1 = cfg.chute_x + hinge(cfg, 1)[0], hinge(cfg, 1)[1]
+    flap = parts["flap_1"]
+    v15 = View((xc, 8, zc1 + 34), 28, 18, 130)
+    s6 = shoot(flap, [v15])[0]
+    callout(s6, v15, (xc + 3, 30, zc1 + 3), "two slit jaws, squeezed\nby an M3 \u00d7 5 each", (960, 470))
+    callout(s6, v15, (xc, -56, zc1), "collar with grub screw", (230, 930))
+    callout(s6, v15, (xc, 62, zc1), "crank arm with grub screw", (930, 930))
+    jaw = _cut(flap, box(xc - 20, xc + 20, 30, 40, zc1 - 15, zc1 + 25))
+    v16 = View((xc, 30, zc1 + 3), -90, 0, 24)
+    s7 = shoot(jaw, [v16])[0]
+    callout(s7, v16, (xc, 30, zc1), "\u00d83 rod with a filed flat,\nno hole in it", (230, 850))
 
     # The lowest mouth comes off first, with its flap open; the fastening behind the chute
     apart = [s for k, v in parts.items() if k != f"hood_{level}" for s in v]
@@ -667,6 +684,8 @@ def detail_chute(path: Path) -> Path:
         ("Mouths in place, a divider pointing at the chute", g),
         (f"Servo linkage of level {level}, flap open", s1),
         (f"Plan section through the pivot of level {level}", s2),
+        ("Flap clamped on its rod, nothing cross-drilled", s6),
+        ("Cut through one jaw: flat, screw and captured nut", s7),
         (f"Mouth of level {level} taken off, flap open: four nuts", s3),
         ("Fastening to the plate and to the post, from below", s4),
         ("Bottom ring: one bin lifted off, eight hidden", k),

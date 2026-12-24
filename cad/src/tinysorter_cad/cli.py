@@ -1,4 +1,4 @@
-"""Command line entry point: build, render and report."""
+"""Command line entry point: build, render, report and bill of materials."""
 
 import argparse
 import json
@@ -10,10 +10,11 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path(__file__).parents[2] / "out",
                         help="output folder (default: cad/out)")
     commands = parser.add_subparsers(dest="command", required=True)
-    build = commands.add_parser("build", help="write GLB, DXF and the HTML viewer")
+    build = commands.add_parser("build", help="write GLB, DXF, the HTML viewer and the bill of materials")
     build.add_argument("--step", action="store_true", help="also write STEP AP242 (slower)")
     commands.add_parser("render", help="write the PNG review sheets")
     commands.add_parser("report", help="print engineering numbers as JSON")
+    commands.add_parser("bom", help="write bom.json, bom.html and index.html, and print the totals")
     args = parser.parse_args(argv)
 
     # Imported late so that --help does not wait for the CAD kernel
@@ -25,6 +26,12 @@ def main(argv: list[str] | None = None) -> None:
         from .render import render_all
         for path in render_all(args.out / "renders"):
             print(path.name)
+    elif args.command == "bom":
+        from .bom import build_boms, full_bom, summary, write_bom
+        boms = build_boms()
+        for path in write_bom(boms, args.out):
+            print(path.name)
+        print(summary(full_bom(boms)))
     else:
         from .analysis import report
         from .params import PRESETS

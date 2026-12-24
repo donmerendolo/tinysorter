@@ -2,6 +2,7 @@
 
 import base64
 import json
+import multiprocessing
 import struct
 from concurrent.futures import ProcessPoolExecutor
 from importlib.resources import files
@@ -213,11 +214,13 @@ def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
 
 
 def build_all(out: Path, step: bool = False) -> list[Path]:
-    """One process per variant, as they share nothing until the viewer page is written."""
+    """One process per variant, as they share nothing until the pages are written."""
+    from .bom import CONFIGS, variant_bom, write_bom  # here, because it needs `laser_sheets`
     out.mkdir(parents=True, exist_ok=True)
     written, scenes, meshes = [], {}, []
-    with ProcessPoolExecutor(max_workers=len(PRESETS)) as pool:
+    with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
+        counts = {name: pool.submit(variant_bom, cfg) for name, cfg in CONFIGS.items()}
         sheets = {out / f"{name}.dxf": faces
                   for name, faces in laser_sheets(PRESETS["c1_c4"]).items()}
         for path, faces in sheets.items():
@@ -226,5 +229,6 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
             paths, scene, own = job.result()
             written += paths
             scenes[name] = merge_scene(scene, own, meshes)
+        boms = {name: job.result() for name, job in counts.items()}
     write_viewer(scenes, meshes, out / "viewer.html")
-    return [*written, *sheets, out / "viewer.html"]
+    return [*written, *sheets, out / "viewer.html", *write_bom(boms, out)]

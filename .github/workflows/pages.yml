@@ -20,6 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +34,7 @@ jobs:
 
       - name: Build 3D viewer, DXFs and BOM
         working-directory: cad
-        run: uv run tinysorter-cad build
+        run: uv run --frozen --no-dev tinysorter-cad build
 
       - name: Assemble site
         run: |
