@@ -7,72 +7,102 @@
 <style>
   :root { color-scheme: light; font: 14px/1.45 system-ui, sans-serif; color: #1d2733; }
   body { margin: 0; height: 100vh; display: flex; background: #eef1f4; overflow: hidden; }
-  #panel { width: 248px; flex: none; box-sizing: border-box; padding: 16px; overflow: auto;
-           background: #fff; border-right: 1px solid #d5dbe1; }
-  h1 { font-size: 17px; margin: 0 0 2px; }
-  h2 { font-size: 12px; margin: 18px 0 6px; color: #55636f; font-weight: 600; }
-  p { margin: 0; color: #55636f; font-size: 12.5px; }
-  label { display: flex; gap: 8px; align-items: center; padding: 2px 0; }
-  .row { display: flex; flex-wrap: wrap; gap: 6px; }
-  button, select { font: inherit; padding: 5px 9px; border: 1px solid #c3ccd4; border-radius: 6px;
-           background: #f7f9fa; color: inherit; cursor: pointer; }
+  #panel { width: 304px; flex: none; box-sizing: border-box; padding: 14px 0 0 14px; display: flex;
+           flex-direction: column; overflow: auto; background: #fff; border-right: 1px solid #d5dbe1; }
+  #panel > * { flex: none; margin-right: 14px; }
+  h1 { font-size: 17px; margin-top: 0; margin-bottom: 2px; }
+  h2 { font-size: 12px; margin-top: 11px; margin-bottom: 4px; color: #55636f; font-weight: 600; }
+  #hint { margin-top: 5px; margin-bottom: 0; color: #55636f; font-size: 11px; white-space: nowrap;
+          letter-spacing: -.01em; }
+  .row { display: flex; flex-wrap: wrap; gap: 5px; }
+  button { font: inherit; color: inherit; cursor: pointer; }
+  .row button { padding: 3px 8px; font-size: 13px; border: 1px solid #c3ccd4; border-radius: 6px;
+           background: #f7f9fa; }
   button[aria-pressed=true] { background: #14606b; border-color: #14606b; color: #fff; }
-  :focus-visible { outline: 2px solid #14606b; outline-offset: 2px; }
-  input[type=range] { width: 100%; }
+  :focus-visible { outline: 2px solid #14606b; outline-offset: 1px; }
+  input[type=range] { width: calc(100% - 14px); margin-left: 0; }
+  #panel > #tree { flex: 1 0 190px; overflow: auto; margin-right: 0; padding-bottom: 14px;
+           border-top: 1px solid #e3e8ec; }
+  #tree ul { list-style: none; margin: 0; padding: 0 0 0 15px; }
+  #tree > ul { padding: 4px 0 0; }
+  #tree li { white-space: nowrap; }
+  .node { display: flex; align-items: center; border-radius: 4px; }
+  .node:hover { background: #fdeedd; }
+  .node.picked { background: #f9d3a8; }
+  .node button { border: 0; background: none; padding: 1px 0; }
+  .fold { width: 20px; flex: none; color: #55636f; }
+  .node input { margin: 0 6px 0 0; }
+  .name { flex: 1; text-align: left; font-size: 13px; }
   #view { flex: 1; min-width: 0; position: relative; }
-  canvas { width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
   #error { position: absolute; inset: 0; display: none; place-items: center; padding: 24px; }
   @media (max-width: 640px) { body { flex-direction: column-reverse; }
-    #panel { width: 100%; height: 42vh; border-right: 0; border-top: 1px solid #d5dbe1; } }
+    #panel { width: 100%; height: 45vh; border-right: 0; border-top: 1px solid #d5dbe1; } }
 </style>
 </head>
 <body>
 <div id="panel">
   <h1>tinysorter</h1>
-  <p>Drag to orbit, right-drag or Shift-drag to pan, wheel to zoom.</p>
+  <div class="row"><span class="row" id="proj"></span><span class="row" id="nav"></span></div>
+  <p id="hint"></p>
   <h2>Feeder</h2><div class="row" id="variants"></div>
   <h2>View</h2><div class="row" id="views"></div>
-  <h2>Show</h2><div id="parts"></div>
   <h2>Drum angle: <span id="angleText">0</span>°</h2>
   <input type="range" id="angle" min="-180" max="180" step="0.5" value="0" aria-label="Drum angle">
+  <div class="row" id="snaps"></div>
   <h2>Open flap</h2><div class="row" id="flaps"></div>
+  <h2>Specification tree</h2>
+  <div id="tree"></div>
 </div>
 <div id="view"><canvas id="c" aria-label="3D model"></canvas>
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
 const SCENES = /*SCENES*/null;
+const MESHES = /*MESHES*/null;
 const $ = id => document.getElementById(id);
-const canvas = $("c"), gl = canvas.getContext("webgl2", {antialias: true, preserveDrawingBuffer: true});
+const canvas = $("c"), gl = canvas.getContext("webgl2", {alpha: false, antialias: true, preserveDrawingBuffer: true});
 if (!gl) { $("error").style.display = "grid"; throw new Error("WebGL 2 unavailable"); }
 
+// Programs ---------------------------------------------------------------
 const VS = `#version 300 es
-in vec3 p; uniform mat4 vp, m; out vec3 w;
-void main(){ vec4 q = m * vec4(p / 16.0, 1.0); w = q.xyz; gl_Position = vp * q; }`;
+in vec3 p; uniform mat4 vp, m; uniform vec3 eye; uniform float nudge; out vec3 w;
+void main(){  // outlines are drawn slightly towards the eye, in front of their own faces
+  w = (m * vec4(p / 16.0, 1.0)).xyz; gl_Position = vp * vec4(w + nudge * normalize(eye - w), 1.0); }`;
 const FS = `#version 300 es
-precision highp float; in vec3 w; uniform vec3 color, eye; uniform float lit; out vec4 o;
+precision highp float; in vec3 w; uniform vec3 color, eye; uniform float lit, glow; out vec4 o;
 void main(){
-  if (lit < 0.5) { o = vec4(color, 0.42); return; }
+  vec3 base = mix(color, vec3(1.0, 0.52, 0.05), glow);
+  if (lit < 0.5) { o = vec4(base, 0.42 + 0.5 * glow); return; }
   vec3 n = normalize(cross(dFdx(w), dFdy(w))), v = normalize(eye - w);
   if (dot(n, v) < 0.0) n = -n;
   float key = max(dot(n, normalize(v + vec3(0.35, -0.25, 0.8))), 0.0);
-  o = vec4(color * (0.42 + 0.22 * max(n.z, 0.0) + 0.5 * key), 1.0);
+  o = vec4(base * (0.42 + 0.22 * max(n.z, 0.0) + 0.5 * key), 1.0);
 }`;
-const program = gl.createProgram();
-for (const [type, source] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) {
-  const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-  gl.attachShader(program, s);
+// Picking writes the exact world position and the part number of every pixel
+const PICK = `#version 300 es
+precision highp float; precision highp int; in vec3 w; uniform uint id; out uvec4 o;
+void main(){ o = uvec4(floatBitsToUint(w), id); }`;
+function link(fragment, names) {
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, fragment]]) {
+    const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+    gl.attachShader(program, s);
+  }
+  gl.bindAttribLocation(program, 0, "p"); gl.linkProgram(program);
+  return {program, ...Object.fromEntries(names.map(n => [n, gl.getUniformLocation(program, n)]))};
 }
-gl.bindAttribLocation(program, 0, "p"); gl.linkProgram(program); gl.useProgram(program);
-const U = {}; for (const n of ["vp", "m", "color", "eye", "lit"]) U[n] = gl.getUniformLocation(program, n);
+const paintProgram = link(FS, ["vp", "m", "color", "eye", "lit", "glow", "nudge"]);
+const pickProgram = link(PICK, ["vp", "m", "id"]);
 
+// Geometry ---------------------------------------------------------------
 const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 function attribute(data) {
   gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
 }
-for (const scene of Object.values(SCENES)) for (const g of scene.groups) {
+for (const g of MESHES) {
   g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh); attribute(bytes(g.v));
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bytes(g.i), gl.STATIC_DRAW);
@@ -80,22 +110,44 @@ for (const scene of Object.values(SCENES)) for (const g of scene.groups) {
   const l = bytes(g.l); attribute(l); g.lineCount = l.length / 6;
   delete g.v; delete g.i; delete g.l;
 }
+// Leaves of the tree carry a mesh; path, spin and flap come down from their parents
+for (const scene of Object.values(SCENES)) {
+  scene.leaves = [];
+  const walk = (node, parent) => {
+    node.path = parent ? parent.path + "/" + node.n : node.n;
+    node.spin = node.spin || (parent && parent.spin);
+    node.leaves = [];
+    if (node.c) for (const child of node.c) { walk(child, node); node.leaves.push(...child.leaves); }
+    else { node.leaves.push(node); scene.leaves.push(node); }
+  };
+  scene.tree.forEach(n => walk(n, null));
+}
 
+// State ------------------------------------------------------------------
 const VIEWS = {Isometric: [-52, 22], Front: [-90, 0], Back: [90, 0], Side: [0, 0], Top: [-90, 89.9]};
-const PARTS = {frame: "Frame", shaft_and_drive: "Bearings and drive", drum: "Shaft and hubs",
-  bins: "Bins", chute: "Chute and flaps", feeder: "Feeder", edges: "Edges", human: "Person, 1.60 m"};
-const shown = Object.fromEntries(Object.keys(PARTS).map(k => [k, k !== "human"]));
-const q = new URLSearchParams(location.search);
-let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4", flap = +q.get("flap") || 0, spin = 0;
-if (q.has("human")) shown.human = true;
-const cam = {yaw: -52, pitch: 22, dist: 3300, at: [0, 0, 560]};
+const HUMAN = "human_1600mm";
+const HINTS = {
+  catia: "MMB pan · +LMB/RMB orbit · +click or wheel zoom",
+  standard: "LMB orbit · RMB or Shift+LMB pan · wheel zoom"};
+const q = new URLSearchParams(location.search), rad = d => d * Math.PI / 180;
+let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4";
+let proj = q.get("proj") === "persp" ? "persp" : "ortho";
+let nav = q.get("nav") === "standard" ? "standard" : "catia";
+let flap = +q.get("flap") || 0, spin = +q.get("angle") || 0, edges = true;
+const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
+const unfolded = new Set();
+let hover = null, picked = null;  // tree nodes
+const cam = {yaw: -52, pitch: 22, dist: 3300, at: [0, 0, 600]};
+const HALF = Math.tan(rad(14));  // both projections show 2 * HALF * dist mm at the target
+
 function frameAll() {
-  cam.dist = shown.human ? 4700 : 3300;
-  cam.at = [variant === "helical" ? -120 : 0, shown.human ? 200 : 0, shown.human ? 740 : 560]; draw();
+  const person = !hidden.has(HUMAN);
+  cam.dist = person ? 4700 : 3300;
+  cam.at = [10, person ? 200 : 0, person ? 760 : 600]; draw();
 }
 const setView = n => { [cam.yaw, cam.pitch] = VIEWS[n]; frameAll(); };
 
-const rad = d => d * Math.PI / 180;
+// Drawing ----------------------------------------------------------------
 function multiply(a, b) { const o = new Float32Array(16);
   for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) for (let k = 0; k < 4; k++) o[c*4+r] += a[k*4+r] * b[c*4+k];
   return o; }
@@ -108,85 +160,251 @@ function basis() {
   return {back, right, up: cross(back, right)};
 }
 function model(g) {
+  if (!g.spin && !(g.flap && g.flap === flap)) return g.x;
   const s = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
   if (g.spin) { const c = Math.cos(rad(spin)), n = Math.sin(rad(spin)); s[0]=c; s[1]=n; s[4]=-n; s[5]=c; }
-  if (g.flap && g.flap === flap) {  // rotate about Y through the hinge
+  else {  // rotate about Y through the hinge
     const a = rad(SCENES[variant].flapAngle), c = Math.cos(a), n = Math.sin(a), [x, z] = g.pivot;
     s[0]=c; s[2]=-n; s[8]=n; s[10]=c; s[12]=x-c*x-n*z; s[14]=z+n*x-c*z;
   }
-  return s;
+  return multiply(s, g.x);
+}
+function camera(W, H) {
+  const {back, right, up} = basis(), ortho = proj === "ortho";
+  const reach = ortho ? 20000 : cam.dist, eye = cam.at.map((v, i) => v + back[i] * reach);
+  const near = ortho ? reach - 5000 : Math.max(cam.dist / 40, 5), far = reach + 5000, aspect = W / H;
+  const f = 1 / HALF, fx = aspect > 1 ? f / aspect : f, fy = aspect > 1 ? f : f * aspect;
+  const P = ortho
+    ? new Float32Array([fx/cam.dist,0,0,0, 0,fy/cam.dist,0,0, 0,0,-2/(far-near),0, 0,0,-(far+near)/(far-near),1])
+    : new Float32Array([fx,0,0,0, 0,fy,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]);
+  const V = new Float32Array([right[0],up[0],back[0],0, right[1],up[1],back[1],0, right[2],up[2],back[2],0,
+                              -dot(right,eye),-dot(up,eye),-dot(back,eye),1]);
+  return {vp: multiply(P, V), eye};
+}
+function resize() {
+  const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth * ratio | 0, H = canvas.clientHeight * ratio | 0;
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+  gl.viewport(0, 0, W, H); gl.enable(gl.DEPTH_TEST);
+  return [W, H];
 }
 let queued = false;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(paint); } }
 function paint() {
   queued = false;
-  const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth * ratio | 0, H = canvas.clientHeight * ratio | 0;
-  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
-  gl.viewport(0, 0, W, H); gl.clearColor(0.933, 0.945, 0.957, 1); gl.enable(gl.DEPTH_TEST);
-  gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1, 2);  // keeps outlines in front of their own faces
+  const [W, H] = resize(), {vp, eye} = camera(W, H), U = paintProgram;
+  gl.useProgram(U.program);
+  gl.clearColor(0.933, 0.945, 0.957, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-  gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-  const {back, right, up} = basis(), eye = cam.at.map((v, i) => v + back[i] * cam.dist);
-  const near = Math.max(cam.dist / 40, 5), far = cam.dist + 4000, f = 1 / Math.tan(rad(14)), aspect = W / H;
-  const fx = aspect > 1 ? f / aspect : f, fy = aspect > 1 ? f : f * aspect;
-  const P = new Float32Array([fx,0,0,0, 0,fy,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0]);
-  const V = new Float32Array([right[0],up[0],back[0],0, right[1],up[1],back[1],0, right[2],up[2],back[2],0,
-                              -dot(right,eye),-dot(up,eye),-dot(back,eye),1]);
-  gl.uniformMatrix4fv(U.vp, false, multiply(P, V)); gl.uniform3fv(U.eye, eye);
-  for (const g of SCENES[variant].groups) {
-    if (!shown[g.part]) continue;
-    gl.uniformMatrix4fv(U.m, false, model(g));
-    gl.uniform1f(U.lit, 1); gl.bindVertexArray(g.mesh);
-    for (const [start, count, color] of g.ranges) {
+  gl.uniformMatrix4fv(U.vp, false, vp); gl.uniform3fv(U.eye, eye);
+  const glow = new Map();
+  for (const [node, k] of [[picked, 0.55], [hover, 0.4]]) if (node) for (const g of node.leaves) glow.set(g, k);
+  for (const g of SCENES[variant].leaves) {
+    if (hidden.has(g.path)) continue;
+    const mesh = MESHES[g.m];
+    gl.uniformMatrix4fv(U.m, false, model(g)); gl.uniform1f(U.glow, glow.get(g) || 0);
+    gl.uniform1f(U.lit, 1); gl.uniform1f(U.nudge, 0); gl.bindVertexArray(mesh.mesh);
+    for (const [start, count, color] of mesh.ranges) {
       gl.uniform3fv(U.color, color); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, start * 4);
     }
-    if (shown.edges && g.part !== "human") {
-      gl.uniform1f(U.lit, 0); gl.uniform3f(U.color, 0.12, 0.15, 0.19);
-      gl.bindVertexArray(g.wire); gl.drawArrays(gl.LINES, 0, g.lineCount);
+    if (edges && g.path !== HUMAN) {
+      gl.uniform1f(U.lit, 0); gl.uniform1f(U.nudge, cam.dist * 0.0005); gl.uniform3f(U.color, 0.12, 0.15, 0.19);
+      gl.bindVertexArray(mesh.wire); gl.drawArrays(gl.LINES, 0, mesh.lineCount);
     }
   }
 }
 
-function choices(host, options, isOn, pick) {
+// Nearest visible point within `radius` CSS pixels of the cursor, or null
+const buffer = {frame: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer()};
+function pick(clientX, clientY, radius) {
+  const [W, H] = resize(), U = pickProgram, leaves = SCENES[variant].leaves;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, buffer.frame);
+  if (buffer.W !== W || buffer.H !== H) {
+    for (const [target, format, where] of [[buffer.color, gl.RGBA32UI, gl.COLOR_ATTACHMENT0],
+                                           [buffer.depth, gl.DEPTH_COMPONENT24, gl.DEPTH_ATTACHMENT]]) {
+      gl.bindRenderbuffer(gl.RENDERBUFFER, target); gl.renderbufferStorage(gl.RENDERBUFFER, format, W, H);
+      gl.framebufferRenderbuffer(gl.FRAMEBUFFER, where, gl.RENDERBUFFER, target);
+    }
+    buffer.W = W; buffer.H = H;
+  }
+  gl.disable(gl.BLEND);
+  gl.clearBufferuiv(gl.COLOR, 0, [0, 0, 0, 0]); gl.clear(gl.DEPTH_BUFFER_BIT);
+  gl.useProgram(U.program); gl.uniformMatrix4fv(U.vp, false, camera(W, H).vp);
+  leaves.forEach((g, i) => {
+    if (hidden.has(g.path)) return;
+    const mesh = MESHES[g.m], last = mesh.ranges[mesh.ranges.length - 1];
+    gl.uniformMatrix4fv(U.m, false, model(g)); gl.uniform1ui(U.id, i + 1);
+    gl.bindVertexArray(mesh.mesh); gl.drawElements(gl.TRIANGLES, last[0] + last[1], gl.UNSIGNED_INT, 0);
+  });
+  const box = canvas.getBoundingClientRect(), k = W / box.width, n = Math.ceil(radius * k), side = 2 * n + 1;
+  const cx = Math.floor((clientX - box.left) * k), cy = H - 1 - Math.floor((clientY - box.top) * k);
+  const data = new Uint32Array(side * side * 4);  // pixels outside the canvas stay 0
+  gl.readPixels(cx - n, cy - n, side, side, gl.RGBA_INTEGER, gl.UNSIGNED_INT, data);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  let best = -1, distance = Infinity;
+  for (let i = 0; i < side * side; i++) if (data[i * 4 + 3]) {
+    const d = (i % side - n) ** 2 + (Math.floor(i / side) - n) ** 2;
+    if (d < distance) { distance = d; best = i; }
+  }
+  if (best < 0) return null;
+  return {point: Array.from(new Float32Array(data.buffer, best * 16, 3)), node: leaves[data[best * 4 + 3] - 1]};
+}
+
+// Specification tree -----------------------------------------------------
+const rows = new Map();  // node -> {box, line, fold, list}
+function buildTree() {
+  rows.clear(); picked = hover = null;
+  const list = nodes => {
+    const ul = document.createElement("ul");
+    for (const node of nodes) {
+      const li = document.createElement("li"), line = document.createElement("div"), row = {line};
+      line.className = "node";
+      const fold = document.createElement("button"); fold.type = "button"; fold.className = "fold";
+      if (node.c) {
+        fold.onclick = () => { unfolded.has(node.path) ? unfolded.delete(node.path) : unfolded.add(node.path); syncTree(); };
+        row.fold = fold;
+      } else { fold.disabled = true; fold.style.visibility = "hidden"; }
+      const box = document.createElement("input"); box.type = "checkbox"; row.box = box;
+      box.setAttribute("aria-label", "Show " + node.n);
+      box.onchange = () => {
+        for (const g of node.leaves) box.checked ? hidden.delete(g.path) : hidden.add(g.path);
+        syncTree(); node.path === HUMAN ? frameAll() : draw();
+      };
+      const name = document.createElement("button"); name.type = "button"; name.className = "name";
+      name.textContent = node.n; name.onclick = () => select(picked === node ? null : node);
+      line.onmouseenter = () => { hover = node; draw(); };
+      line.onmouseleave = () => { hover = null; draw(); };
+      line.append(fold, box, name); li.append(line);
+      if (node.c) { row.list = list(node.c); li.append(row.list); }
+      rows.set(node, row); ul.append(li);
+    }
+    return ul;
+  };
+  $("tree").replaceChildren(list(SCENES[variant].tree)); syncTree();
+}
+function syncTree() {
+  for (const [node, row] of rows) {
+    const off = node.leaves.filter(g => hidden.has(g.path)).length;
+    row.box.checked = off < node.leaves.length; row.box.indeterminate = off > 0 && off < node.leaves.length;
+    row.line.classList.toggle("picked", node === picked);
+    if (row.fold) {
+      const open = unfolded.has(node.path);
+      row.fold.textContent = open ? "▾" : "▸"; row.list.hidden = !open;
+      row.fold.setAttribute("aria-expanded", open);
+      row.fold.setAttribute("aria-label", (open ? "Collapse " : "Expand ") + node.n);
+    }
+  }
+}
+function select(node, reveal) {
+  picked = node;
+  if (node && reveal) node.path.split("/").slice(0, -1).reduce((p, n) => {
+    p = p ? p + "/" + n : n; unfolded.add(p); return p; }, "");
+  syncTree(); draw();
+  if (node && reveal) rows.get(node).line.scrollIntoView({block: "nearest"});
+}
+
+// Controls ---------------------------------------------------------------
+function choices(host, options, isOn, choose) {
   for (const [key, text] of options) {
     const b = document.createElement("button"); b.textContent = text; b.type = "button";
-    b.onclick = () => { pick(key); sync(); draw(); };
+    b.onclick = () => { choose(key); sync(); draw(); };
     b.sync = () => { if (isOn) b.setAttribute("aria-pressed", isOn(key)); };
     host.append(b);
   }
 }
-const sync = () => document.querySelectorAll("button").forEach(b => b.sync && b.sync());
-choices($("variants"), [["c1_c4", "C1–C4"], ["helical", "Helical"]], k => k === variant, k => variant = k);
-choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
-choices($("flaps"), [[0, "None"], ...Array.from({length: SCENES.c1_c4.levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
-for (const [key, text] of Object.entries(PARTS)) {
-  const label = document.createElement("label"), input = document.createElement("input");
-  input.type = "checkbox"; input.checked = shown[key];
-  input.onchange = () => { shown[key] = input.checked; key === "human" ? frameAll() : draw(); };
-  label.append(input, text); $("parts").append(label);
-}
-$("angle").oninput = e => { spin = +e.target.value; $("angleText").textContent = spin; draw(); };
-
-const pointers = new Map();
-canvas.oncontextmenu = e => e.preventDefault();
-canvas.onpointerdown = e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); };
-canvas.onpointerup = canvas.onpointercancel = e => pointers.delete(e.pointerId);
-const spread = () => { const [a, b] = [...pointers.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
-const zoom = k => { cam.dist = Math.min(9000, Math.max(250, cam.dist * k)); draw(); };
-canvas.onpointermove = e => {
-  const last = pointers.get(e.pointerId); if (!last) return;
-  const before = pointers.size === 2 ? spread() : 0, dx = e.clientX - last[0], dy = e.clientY - last[1];
-  pointers.set(e.pointerId, [e.clientX, e.clientY]);
-  if (pointers.size === 2) { zoom(before / Math.max(spread(), 1)); return; }
-  if (e.buttons & 2 || e.shiftKey) {
-    const {right, up} = basis(), s = cam.dist * 2 * Math.tan(rad(14)) / Math.min(canvas.clientHeight, canvas.clientWidth);
-    cam.at = cam.at.map((v, i) => v - right[i] * dx * s + up[i] * dy * s);
-  } else { cam.yaw -= dx * 0.35; cam.pitch = Math.min(89.9, Math.max(-60, cam.pitch + dy * 0.35)); }
-  draw();
+const sync = () => {
+  document.querySelectorAll("button").forEach(b => b.sync && b.sync());
+  $("hint").textContent = HINTS[nav]; $("angle").value = spin; $("angleText").textContent = spin;
 };
+choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
+choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; gesture = null; });
+choices($("variants"), [["c1_c4", "C1–C4"], ["helical", "Helical"]], k => k === variant, k => { variant = k; buildTree(); });
+choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
+choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
+const bottom = SCENES.c1_c4.bottomIndex;
+choices($("snaps"), [[0, "Upper bins 0°"], [bottom, `Bottom bins ${bottom}°`.replace("-", "−")]], k => k === spin, k => spin = k);
+choices($("flaps"), [[0, "None"], ...Array.from({length: SCENES.c1_c4.levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
+$("angle").oninput = e => { spin = +e.target.value; sync(); draw(); };
+
+// Mouse and touch --------------------------------------------------------
+const mmPerPixel = () => cam.dist * 2 * HALF / Math.min(canvas.clientHeight, canvas.clientWidth);
+const zoom = k => { cam.dist = Math.min(9000, Math.max(60, cam.dist * k)); draw(); };
+const act = {
+  pan(dx, dy) {
+    const {right, up} = basis(), s = mmPerPixel();
+    cam.at = cam.at.map((v, i) => v - right[i] * dx * s + up[i] * dy * s); draw();
+  },
+  orbit(dx, dy) { cam.yaw -= dx * 0.35; cam.pitch = Math.min(89.9, Math.max(-89.9, cam.pitch + dy * 0.35)); draw(); },
+  zoom(dx, dy) { zoom(Math.exp(dy * 0.006)); },  // drag up to come closer
+};
+let gesture = null, last = [0, 0], travel = 0, chord = false;
+let glide = 0;
+function recenter(x, y) {
+  const hit = pick(x, y, 60);
+  if (!hit) return;
+  const from = cam.at, start = performance.now(), run = ++glide;
+  const time = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
+  const step = now => {
+    if (run !== glide) return;
+    const t = time ? Math.min(1, Math.max(0, now - start) / time) : 1, e = t * t * (3 - 2 * t);
+    cam.at = t === 1 ? hit.point : from.map((v, i) => v + (hit.point[i] - v) * e); paint();
+    if (t < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+canvas.addEventListener("mousedown", e => {
+  e.preventDefault();  // no auto-scroll on the middle button, no text selection
+  if (document.activeElement) document.activeElement.blur();
+  glide++; last = [e.clientX, e.clientY];
+  const middle = e.button === 1 || e.buttons & 4;
+  if (e.button === 1) { travel = 0; chord = false; }
+  if (nav === "catia") {
+    // MMB pans; a second button held with it orbits; once that is released, MMB zooms
+    if (middle && e.buttons & 3) { gesture = "orbit"; chord = true; }
+    else if (middle) gesture = "pan";
+    else travel = 0;
+  } else if (middle || e.button === 2 || e.shiftKey) { gesture = "pan"; if (e.button !== 1) travel = 0; }
+  else { gesture = "orbit"; travel = 0; }
+});
+window.addEventListener("mousemove", e => {
+  const dx = e.clientX - last[0], dy = e.clientY - last[1];
+  if (gesture || e.buttons) { travel += Math.abs(dx) + Math.abs(dy); last = [e.clientX, e.clientY]; }
+  if (gesture && !e.buttons) gesture = null;  // released outside the window
+  if (gesture) act[gesture](dx, dy);
+});
+window.addEventListener("mouseup", e => {
+  const still = travel < 5, inside = e.target === canvas;
+  if (e.button === 1) {
+    if (gesture && still && !chord) recenter(e.clientX, e.clientY);
+    gesture = null;
+  } else if (nav === "catia" && e.buttons & 4 && gesture) gesture = e.buttons & 3 ? "orbit" : "zoom";
+  else {
+    if (e.button === 0 && inside && still && !e.shiftKey && !chord) {
+      const hit = pick(e.clientX, e.clientY, 3); select(hit && hit.node, true);
+    }
+    gesture = null;
+  }
+  if (!e.buttons) chord = false;
+});
+canvas.addEventListener("auxclick", e => e.preventDefault());
+// The right button is part of the gestures: its menu must not open, on the canvas or anywhere mid-gesture
+window.addEventListener("contextmenu", e => { if (gesture || chord || e.buttons & 4 || e.target === canvas) e.preventDefault(); });
+window.addEventListener("blur", () => { gesture = null; });
+window.addEventListener("keydown", e => { if (e.key === "Escape") select(null); });
 canvas.addEventListener("wheel", e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0011)); }, {passive: false});
+
+const touches = new Map();
+canvas.addEventListener("pointerdown", e => { if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]); });
+for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, e => touches.delete(e.pointerId));
+canvas.addEventListener("pointermove", e => {
+  const old = touches.get(e.pointerId); if (!old) return;
+  const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
+  const before = touches.size === 2 ? spread() : 0, dx = e.clientX - old[0], dy = e.clientY - old[1];
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (touches.size === 2) { zoom(before / Math.max(spread(), 1)); act.pan(dx / 2, dy / 2); } else act.orbit(dx, dy);
+});
+
 new ResizeObserver(draw).observe(canvas);
-sync(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
+buildTree(); sync(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
 </script>
 </body>
 </html>

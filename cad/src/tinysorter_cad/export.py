@@ -3,6 +3,7 @@
 import base64
 import json
 import struct
+from concurrent.futures import ProcessPoolExecutor
 from importlib.resources import files
 from pathlib import Path
 
@@ -15,7 +16,7 @@ from nanocct.STEPCAFControl import STEPCAFControl_Writer
 from .assembly import SUBASSEMBLIES, build_sorter, sub
 from .bins import export_bin_dxf
 from .chute import hinge
-from .core import MATERIALS, box, cyl, group, leaves, part
+from .core import MATERIALS, box, cyl, group, part
 from .params import PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
@@ -89,59 +90,94 @@ def _pack(solids) -> dict:
             "i": base64.b64encode(struct.pack(f"<{len(triangles)}I", *triangles)).decode()}
 
 
-def viewer_scene(cfg: SorterConfig) -> dict:
-    """Groups in world coordinates with the drum at 0 deg and every flap closed."""
+def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
+    """The assembly tree with the drum at 0 deg and every flap closed.
+
+    Nodes keep the labels and nesting of the CAD assembly. A node whose children are all
+    solids becomes one mesh in its own frame, appended to `meshes`; identical meshes, such as
+    the bins of a level, are stored once and placed by the matrix of each node."""
+    index = {json.dumps(m): i for i, m in enumerate(meshes)}
+
+    def mesh(solids) -> int:
+        data = _pack(solids)
+        i = index.setdefault(json.dumps(data), len(meshes))
+        if i == len(meshes):
+            meshes.append(data)
+        return i
+
+    def walk(node: Compound, parent: Location) -> dict:
+        here = parent * node.location
+        if any(c.children for c in node.children):
+            return {"n": node.label, "c": [walk(c, here) for c in node.children]}
+        t = here.wrapped.Transformation()
+        matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4)
+                  for c in range(1, 5) for r in range(1, 5)]
+        return {"n": node.label, "m": mesh(list(node.children)), "x": matrix}
+
     sorter = build_sorter(cfg)
-    groups = []
-    for name in SUBASSEMBLIES:
-        node = sub(sorter, name)
-        if name == "chute":
-            body = [s for c in node.children if c.label == "chute_body"
-                    for s in leaves(c, node.location)]
-            groups.append({"part": name, **_pack(body)})
-            for level in range(1, cfg.upper_levels + 1):
-                x, z = hinge(cfg, level)
-                flap = next(c for c in node.children if c.label == f"flap_{level}")
-                groups.append({"part": name, "flap": level, "pivot": [x + cfg.chute_x, z],
-                               **_pack(leaves(flap, node.location))})
-        elif name == "drum":
-            for child in node.children:
-                kind = "bins" if child.label != "shaft_rotor" else "drum"
-                hubs = [s for c in child.children if c.label == "hub"
-                        for s in leaves(c, node.location * child.location)]
-                if kind == "drum":
-                    groups.append({"part": "drum", "spin": 1,
-                                   **_pack(leaves(child, node.location))})
-                    continue
-                if hubs:
-                    groups.append({"part": "drum", "spin": 1, **_pack(hubs)})
-                solids = [s for c in child.children if c.label != "hub"
-                          for s in leaves(c, node.location * child.location)]
-                groups.append({"part": "bins", "spin": 1, **_pack(solids)})
-        else:
-            groups.append({"part": name, **_pack(leaves(node))})
-    figure = [s.moved(FIGURE_SPOT) for s in leaves(human())]
-    groups.append({"part": "human", **_pack(figure)})
-    return {"groups": groups, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels}
+    tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES]
+    by_name = {node["n"]: node for node in tree}
+    by_name["drum"]["spin"] = 1
+    for level in range(1, cfg.upper_levels + 1):
+        flap = next(c for c in by_name["chute"]["c"] if c["n"] == f"flap_{level}")
+        x, z = hinge(cfg, level)
+        flap["flap"], flap["pivot"] = level, [x + cfg.chute_x, z]
+    figure = human()
+    figure.location = FIGURE_SPOT
+    tree.append(walk(figure, Location()))
+    return {"tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
+            "bottomIndex": cfg.bottom_index_deg}
 
 
-def write_viewer(scenes: dict[str, dict], path: Path) -> None:
+def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> None:
     page = files("tinysorter_cad").joinpath("viewer.html").read_text(encoding="utf-8")
-    data = json.dumps(scenes, separators=(",", ":"))
-    path.write_text(page.replace("/*SCENES*/null", data), encoding="utf-8")
+    for name, value in (("SCENES", scenes), ("MESHES", meshes)):
+        page = page.replace(f"/*{name}*/null", json.dumps(value, separators=(",", ":")))
+    path.write_text(page, encoding="utf-8")
+
+
+def _build_variant(name: str, out: Path, step: bool) -> tuple[list[Path], dict, list[dict]]:
+    cfg, meshes = PRESETS[name], []
+    sorter = build_sorter(cfg)
+    written = [out / f"tinysorter_{name}.glb"]
+    export_glb(sorter, written[0])
+    if step:
+        written.append(out / f"tinysorter_{name}.step")
+        export_step_file(sorter, written[1])
+    return written, viewer_scene(cfg, meshes), meshes
+
+
+def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
+    """Point a scene built on its own at the shared mesh list, adding what is new."""
+    known = {json.dumps(m): i for i, m in enumerate(shared)}
+    where = []
+    for m in own:
+        i = known.setdefault(json.dumps(m), len(shared))
+        if i == len(shared):
+            shared.append(m)
+        where.append(i)
+
+    def fix(node):
+        if "m" in node:
+            node["m"] = where[node["m"]]
+        for child in node.get("c", ()):
+            fix(child)
+
+    for node in scene["tree"]:
+        fix(node)
+    return scene
 
 
 def build_all(out: Path, step: bool = False) -> list[Path]:
+    """One process per variant, as they share nothing until the viewer page is written."""
     out.mkdir(parents=True, exist_ok=True)
-    written, scenes = [], {}
-    for name, cfg in PRESETS.items():
-        sorter = build_sorter(cfg)
-        export_glb(sorter, out / f"tinysorter_{name}.glb")
-        written.append(out / f"tinysorter_{name}.glb")
-        if step:
-            export_step_file(sorter, out / f"tinysorter_{name}.step")
-            written.append(out / f"tinysorter_{name}.step")
-        scenes[name] = viewer_scene(cfg)
-    export_bin_dxf(PRESETS["c1_c4"], out / "bin_45deg_3mm.dxf")
-    write_viewer(scenes, out / "viewer.html")
+    written, scenes, meshes = [], {}, []
+    with ProcessPoolExecutor(max_workers=len(PRESETS)) as pool:
+        jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
+        export_bin_dxf(PRESETS["c1_c4"], out / "bin_45deg_3mm.dxf")
+        for name, job in jobs.items():
+            paths, scene, own = job.result()
+            written += paths
+            scenes[name] = merge_scene(scene, own, meshes)
+    write_viewer(scenes, meshes, out / "viewer.html")
     return [*written, out / "bin_45deg_3mm.dxf", out / "viewer.html"]

@@ -7,7 +7,7 @@ from build123d import (
 )
 
 from .core import box, cyl, extrusion, group, part, prism, tube
-from .drum import bearing_z
+from .drum import bearing_z, magnet_top
 from .params import SorterConfig
 
 
@@ -32,30 +32,31 @@ def build_frame(cfg: SorterConfig) -> Compound:
     span = 2 * half - e
     under_plate = cfg.feeder_plate_top - cfg.feeder_plate_thickness
     low, high = cfg.feet + e / 2, under_plate - e / 2
-    parts = []
+    posts, feet, base, top = [], [], [], []
     for sx in (-1, 1):
         for sy in (-1, 1):
             x, y = sx * half, sy * half
-            parts.append(extrusion((x, y, cfg.feet), "z", under_plate - cfg.feet, "post"))
-            parts.append(part(cyl(14, 0, cfg.feet, x, y), "foot", "rubber"))
+            posts.append(extrusion((x, y, cfg.feet), "z", under_plate - cfg.feet, "post"))
+            feet.append(part(cyl(14, 0, cfg.feet, x, y), "foot", "rubber"))
+    posts.append(extrusion((half, 0, low + e / 2), "z", high - low - e, "chute_post"))
     for s in (-1, 1):
-        for z, name in ((low, "base_beam"), (high, "top_beam")):
-            parts.append(extrusion((-span / 2, s * half, z), "x", span, name))
-            parts.append(extrusion((s * half, -span / 2, z), "y", span, name))
-        parts.append(extrusion((-span / 2, s * 70, low), "x", span, "base_cross_beam"))
-    parts.append(extrusion((0, -span / 2, high), "y", span, "gantry_beam"))
-    parts.append(extrusion((half, 0, low + e / 2), "z", high - low - e, "chute_post"))
-    parts += _gussets(cfg, low + e / 2, 1) + _gussets(cfg, high - e / 2, -1)
-
+        for z, name, beams in ((low, "base_beam", base), (high, "top_beam", top)):
+            beams.append(extrusion((-span / 2, s * half, z), "x", span, name))
+            beams.append(extrusion((s * half, -span / 2, z), "y", span, name))
+        base.append(extrusion((-span / 2, s * 70, low), "x", span, "base_cross_beam"))
     board = box(-120, 120, -120, 120, cfg.base_top, cfg.turntable_z)
-    parts.append(part(board, "base_board", "board"))
+    base.append(part(board, "base_board", "board"))
+    top.append(extrusion((0, -span / 2, high), "y", span, "gantry_beam"))
     plate = box(-half - 10, half + 32, -half - 10, half + 10, under_plate, cfg.feeder_plate_top)
     hole = cfg.chute_outer / 2 + 0.5
     plate -= box(cfg.chute_x - hole, cfg.chute_x + hole, -hole, hole, under_plate - 1,
                  cfg.feeder_plate_top + 1)
-    parts.append(part(plate, "feeder_plate", "board"))
+    top.append(part(plate, "feeder_plate", "board"))
 
-    frame = group("frame", parts)
+    frame = group("frame", [
+        group("extrusion_posts", posts), group("base_frame", base), group("top_plate", top),
+        group("gussets", _gussets(cfg, low + e / 2, 1) + _gussets(cfg, high - e / 2, -1)),
+        group("feet", feet)])
     RigidJoint("drive", frame, Location((0, 0, 0)))
     RigidJoint("chute", frame, Location((cfg.chute_x, 0, 0)))
     RigidJoint("feeder", frame, Location((cfg.chute_x, 0, cfg.feeder_plate_top)))
@@ -75,16 +76,40 @@ def _belt(cfg: SorterConfig, z0: float, z1: float):
     return Pos(0, 0, z0) * extrude(loop(1.4) - loop(0), amount=z1 - z0)
 
 
+def _encoder(cfg: SorterConfig) -> Compound:
+    """AS5600 breakout, chip down, hung from the gantry beam over the shaft magnet. It reads
+    the absolute drum angle at power-on and 0.09 deg steps while turning."""
+    z = magnet_top(cfg) + cfg.magnet_gap
+    return group("homing_sensor_as5600", [
+        part(box(-2.5, 2.5, -2, 2, z, z + 1.5), "as5600_chip", "chip"),
+        part(box(-11.5, 11.5, -11.5, 11.5, z + 1.5, z + 3.1), "as5600_pcb", "pcb"),
+        part(box(-13, 13, -13, 13, z + 3.1, _beam_low(cfg)), "as5600_holder", "print"),
+    ])
+
+
+def _index_sensor(cfg: SorterConfig) -> Compound:
+    """Slotted optical switch on the base board; the flag on the drive wheel passes through."""
+    z, r = cfg.wheel_z + 1.5, cfg.index_flag_radius
+    body = box(-12.5, 12.5, 102.5, r + 9, cfg.turntable_z, z + 7)
+    body -= box(-13, 13, 102, r + 3, z - 2, z + 2)
+    return group("index_sensor", [part(body, "optical_slot_sensor", "chip")])
+
+
+def _beam_low(cfg: SorterConfig) -> float:
+    return cfg.feeder_plate_top - cfg.feeder_plate_thickness - cfg.ext
+
+
 def build_drive(cfg: SorterConfig) -> Compound:
     """Stationary half of the drive; its revolute joint carries the drum."""
-    zb, zw = bearing_z(cfg), cfg.wheel_z
-    beam_low = cfg.feeder_plate_top - cfg.feeder_plate_thickness - cfg.ext
+    zb, zw, beam_low = bearing_z(cfg), cfg.wheel_z, _beam_low(cfg)
     m, inner = -cfg.motor_offset, cfg.frame_half - cfg.ext / 2
     outer = cfg.frame_half + cfg.ext / 2
 
+    # Bearing seat below, open window above so that the encoder can be seen and reached
     housing = box(-32, 32, -32, 32, zb - 2, beam_low)
     housing -= cyl(cfg.bearing_od / 2 + 0.05, zb - 3, zb + cfg.bearing_width)
-    housing -= cyl(17, zb, zb + cfg.bearing_width + 6)
+    housing -= box(-33, 33, -19, 19, zb + cfg.bearing_width + 2, beam_low + 1)
+    housing -= cyl(cfg.bearing_id / 2 + 2, zb, zb + cfg.bearing_width + 3)
 
     plate_z = zw + 17
     edge = m + 30
@@ -100,16 +125,21 @@ def build_drive(cfg: SorterConfig) -> Compound:
     motor = box(m - 28.2, m + 28.2, m - 28.2, m + 28.2, body, body + 56)
 
     drive = group("shaft_and_drive", [
-        part(tube(cfg.lazy_susan_diameter / 2, 60, cfg.turntable_z, cfg.turntable_z + 4.5),
-             "turntable_lower", "aluminium"),
-        part(tube(cfg.bearing_od / 2, cfg.bearing_id / 2, zb, zb + cfg.bearing_width),
-             "bearing_6806", "steel"),
-        part(housing, "bearing_housing", "print"),
-        part(bracket, "motor_bracket", "print"),
-        part(motor, "nema23", "motor"),
-        part(cyl(3.17, zw + 1, body, m, m), "motor_shaft", "steel"),
-        part(pulley, "pulley_20t", "aluminium"),
-        part(_belt(cfg, zw + 4, zw + 10), "gt2_belt", "belt"),
+        group("nema23_motor", [
+            part(motor, "nema23", "motor"),
+            part(cyl(3.17, zw + 1, body, m, m), "motor_shaft", "steel"),
+            part(bracket, "motor_bracket", "print")]),
+        group("pulley_20t", [part(pulley, "pulley", "aluminium")]),
+        group("gt2_belt", [part(_belt(cfg, zw + 4, zw + 10), "belt", "belt")]),
+        group("lazy_susan", [
+            part(tube(cfg.lazy_susan_diameter / 2, 60, cfg.turntable_z, cfg.turntable_z + 4.5),
+                 "turntable_lower", "aluminium")]),
+        group("bearing_6807", [
+            part(tube(cfg.bearing_od / 2, cfg.bearing_id / 2, zb, zb + cfg.bearing_width),
+                 "ball_bearing", "steel"),
+            part(housing, "bearing_housing", "print")]),
+        _encoder(cfg),
+        _index_sensor(cfg),
     ])
     RigidJoint("mount", drive, Location((0, 0, 0)))
     RevoluteJoint("drum_axis", drive, axis=Axis.Z, angular_range=(-360, 360))

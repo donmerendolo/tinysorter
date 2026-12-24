@@ -32,6 +32,9 @@ MATERIALS = {
     "chute": Material((0.55, 0.75, 0.90), 680),
     "motor": Material((0.17, 0.18, 0.21), 5600),
     "servo": Material((0.20, 0.33, 0.62), 1600),
+    "pcb": Material((0.10, 0.45, 0.25), 1900),
+    "chip": Material((0.08, 0.08, 0.09), 1800),
+    "magnet": Material((0.80, 0.20, 0.20), 7500),
     "belt": Material((0.10, 0.10, 0.10), 1200),
     "rubber": Material((0.13, 0.13, 0.14), 1100),
     "feeder": Material((0.66, 0.68, 0.66), 750),
@@ -51,6 +54,13 @@ def part(shape: Shape, label: str, material: str) -> Shape:
     solid.color = Color(*MATERIALS[material].rgb)
     solid.mat = material
     return solid
+
+
+def child(node: Compound, *path: str) -> Compound:
+    """Follow labels down an assembly tree."""
+    for label in path:
+        node = next(c for c in node.children if c.label == label)
+    return node
 
 
 def group(label: str, children) -> Compound:
@@ -101,6 +111,11 @@ def _profile_2020() -> Face:
 
 
 PROFILE_2020 = _profile_2020()
+
+
+def shaft_bore(size: float, z0: float, z1: float) -> Solid:
+    """Square hole with rounded corners for the 2020 shaft."""
+    return Pos(0, 0, z0) * extrude(RectangleRounded(size, size, 1.5), amount=z1 - z0)
 
 
 def extrusion(start, axis: str, length: float, label: str) -> Solid:

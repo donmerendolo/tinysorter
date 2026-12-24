@@ -1,9 +1,9 @@
-"""Fixed vertical drop chute with bottom-hinged flaps and direct-drive servos.
+"""Fixed vertical drop chute with bottom-hinged flaps, closed hoods and direct-drive servos.
 
 Local frame: origin on the chute centre line at floor level, the drum lies towards -X.
 """
 
-from math import radians, tan
+from math import cos, hypot, radians, tan
 
 from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint
 
@@ -34,20 +34,69 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     return flap
 
 
-def _lip(cfg: SorterConfig, level: int):
-    """Window sill plus the shingle lip that reaches over the front wall of the bin."""
-    x_wall = -cfg.chute_outer / 2
-    z = cfg.level_z(level) + cfg.window_sill_above_bin - 0.3
-    tip = cfg.lip_tip_x - cfg.chute_x
-    drop = (x_wall - tip) * tan(radians(cfg.lip_slope))
-    t, inner, outer = cfg.lip_thickness, cfg.chute_inner / 2, cfg.chute_outer / 2
-    sill = box(x_wall, x_wall + cfg.chute_wall, -inner, inner, z - 13, z)
-    ramp = prism([(x_wall + 1, z), (x_wall, z), (tip, z - drop), (tip, z - drop - t),
-                  (x_wall, z - t), (x_wall + 1, z - t)], Plane.XZ, inner, both=True)
-    cheek = [(x_wall, z - t), (x_wall, z + 16), (tip, z - drop + 10), (tip, z - drop - t)]
-    left = prism(cheek, Plane.XZ.offset(-outer), cfg.chute_wall)
-    right = prism(cheek, Plane.XZ.offset(inner), cfg.chute_wall)
-    return part(sill + ramp + left + right, f"window_lip_{level}", "print")
+def _offset_line(points, d):
+    """Open polyline moved d to its left, corners mitred."""
+    sides, out = [], []
+    for (x0, z0), (x1, z1) in zip(points, points[1:]):
+        n = hypot(x1 - x0, z1 - z0)
+        sides.append(((z0 - z1) / n, (x1 - x0) / n))
+    for i, (x, z) in enumerate(points):
+        normals = sides[max(i - 1, 0):i + 1]
+        nx, nz = (sum(v) for v in zip(*normals))
+        k = d * len(normals) / (nx * nx + nz * nz)
+        out.append((x + k * nx, z + k * nz))
+    return out
+
+
+def hood_cover(cfg: SorterConfig, level: int) -> list[tuple[float, float]]:
+    """Outer face of the hood cover as (radius, height above the bins), top to mouth.
+
+    It runs down the chute face, follows the slanted front of the bin above at a constant
+    gap, turns in below it and ends over the bin mouth."""
+    g, slant = cfg.hood_clearance, radians(cfg.bin_front_slant)
+    face = cfg.chute_x - cfg.chute_outer / 2 - cfg.hood_wall - 0.3
+    pitch, lean = cfg.level_pitch, tan(slant) / cos(radians(22.5))
+    corner = cfg.drum_outer_radius - cfg.bin_front_height * lean  # lowest corner of the bin above
+    near = corner + g * hypot(1, lean)
+    bend = pitch + (face - near) / lean
+    top = cfg.window_sill_above_bin + cfg.flap_length + 5
+    if level == 1:  # stops below the feeder plate
+        top = cfg.feeder_plate_top - cfg.feeder_plate_thickness - cfg.level_z(1)
+    c = 0.42 * g
+    points = [(face, top), (face, bend), (near, pitch - c), (corner + c, pitch - g),
+              (cfg.lip_tip_x + 2, pitch - g), (cfg.hood_reach_radius, cfg.bin_side_height + 7.5)]
+    return points
+
+
+def hood_throat(cfg: SorterConfig) -> float:
+    """Tightest passage between the lip and the cover, square to the lip."""
+    slope, tip = radians(cfg.lip_slope), cfg.lip_tip_x
+    z_tip = cfg.bin_front_height + cfg.lip_clearance + cfg.lip_thickness
+    cover = _offset_line(hood_cover(cfg, 2), cfg.hood_wall)
+    return min((z - z_tip - (x - tip) * tan(slope)) * cos(slope) for x, z in cover if x >= tip)
+
+
+def _hood(cfg: SorterConfig, level: int):
+    """Closed cowl of one window: sill, 30 deg shingle lip, two cheeks and a cover. One print.
+
+    Profiles are drawn in the machine's radius/height plane and moved to the chute frame."""
+    face, t = cfg.chute_x - cfg.chute_outer / 2, cfg.lip_thickness
+    z, tip = cfg.window_sill_above_bin - 0.3, cfg.lip_tip_x
+    slope = tan(radians(cfg.lip_slope))
+    z_tip = z - (face - tip) * slope
+    inner, outer = cfg.chute_inner / 2, cfg.chute_outer / 2
+    cover = hood_cover(cfg, level)
+    under = _offset_line(cover, cfg.hood_wall)
+    (_, top), (reach, _) = cover[0], cover[-1]
+
+    shell = [*cover, (reach, cfg.bin_front_height + 20), (tip, z_tip), (tip, z_tip - t),
+             (face, z - t), (face, top)]
+    air = [(face + 5, top + 5), (under[0][0], top + 5), *under[1:],
+           (reach - 40, under[-1][1]), (reach - 40, z - (face - reach + 40) * slope),
+           (face, z), (face + 5, z)]
+    hood = prism(shell, Plane.XZ, outer, both=True) - prism(air, Plane.XZ, inner, both=True)
+    hood += box(face, face + cfg.chute_wall, -inner, inner, z - 13, z)
+    return part(hood.moved(Location((-cfg.chute_x, 0, cfg.level_z(level)))), "hood", "print")
 
 
 def _servo(cfg: SorterConfig, level: int) -> list:
@@ -67,7 +116,7 @@ def build_chute(cfg: SorterConfig) -> Compound:
     inner, outer, t = cfg.chute_inner / 2, cfg.chute_outer / 2, cfg.chute_wall
     z0, z1 = cfg.chute_bottom_z, cfg.feeder_plate_top
     levels = range(1, cfg.upper_levels + 1)
-    parts = []
+    parts, hoods, servos = [], [], []
     for sign, name in ((-1, "chute_side_right"), (1, "chute_side_left")):
         y0, y1 = sorted((sign * inner, sign * outer))
         side = box(-outer, outer, y0, y1, z0, z1)
@@ -79,16 +128,17 @@ def build_chute(cfg: SorterConfig) -> Compound:
     parts.append(part(box(-outer, -outer + t, -inner, inner, z0, lowest_sill),
                       "chute_inner_wall", "chute"))
     for level in levels:
-        parts.append(_lip(cfg, level))
-        parts += _servo(cfg, level)
+        hoods.append(group(f"hood_{level}", [_hood(cfg, level)]))
+        servos += _servo(cfg, level)
     post_face = cfg.frame_half - cfg.ext / 2 - cfg.chute_x
     for z in (z0 + 45, z1 - 70):
         parts.append(part(box(outer, post_face, -15, 15, z, z + 20), "chute_bracket", "print"))
 
     flaps = [_flap(cfg, level) for level in levels]
-    chute = group("chute", [group("chute_body", parts), *flaps])
+    chute = group("chute", [
+        group("chute_body", parts), *hoods, *flaps, group("servos", servos)])
     RigidJoint("mount", chute, Location((0, 0, 0)))
-    for level, flap in zip(levels, flaps):
+    for level in levels:
         x, z = hinge(cfg, level)
         RevoluteJoint(f"flap_{level}", chute, axis=Axis((x, 0, z), (0, 1, 0)),
                       angle_reference=(0, 0, 1), angular_range=(0, cfg.flap_open_angle))

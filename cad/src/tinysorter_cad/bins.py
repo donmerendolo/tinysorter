@@ -11,14 +11,14 @@ carry the hooks. No glue line works in tension.
 from dataclasses import dataclass
 from functools import lru_cache
 from itertools import product
-from math import ceil, cos, degrees, radians, sin, sqrt, tan
+from math import ceil, cos, radians, sin, sqrt, tan
 
 from build123d import (
-    Axis, Circle, ExportDXF, Face, Kind, Plane, Pos, Rot, Shape, Solid, Unit, Vector, extrude,
+    Axis, Circle, ExportDXF, Face, Kind, Plane, Pos, Shape, Solid, Unit, Vector, extrude,
     offset,
 )
 
-from .core import part, polygon, prism
+from .core import box, part, polygon, prism
 from .params import GRID_ORIGIN_DEG, SorterConfig
 
 
@@ -35,6 +35,8 @@ class BinSpec:
     shoulder_r: float | None = None  # where a tall side starts to slope down
     step_r: float | None = None  # where it reaches front height
     hooks: bool = False
+    tilt: float = 0.0  # floor, falling towards the front
+    pad_on_floor: bool = False  # where the optional EVA goes; otherwise on the back wall
     peg_x: float | None = None  # floor holes for the deck pegs
 
 
@@ -54,6 +56,7 @@ def upper_spec(cfg: SorterConfig, angle: int) -> BinSpec:
         angle, cfg.drum_outer_radius, cfg.bin_back_apothem, cfg.bin_back_height,
         cfg.bin_side_height, cfg.bin_front_height, facet_max=45, slant=cfg.bin_front_slant,
         shoulder_r=cfg.side_shoulder_radius, step_r=cfg.side_step_radius, hooks=True,
+        tilt=cfg.bin_floor_tilt,
     )
 
 
@@ -61,7 +64,7 @@ def bottom_spec(cfg: SorterConfig) -> BinSpec:
     return BinSpec(
         cfg.bottom_bin_angle, cfg.bottom_ring_outer_radius, cfg.bottom_ring_back_apothem,
         cfg.bottom_wall_height, cfg.bottom_divider_height, cfg.bottom_wall_height,
-        facet_max=15, peg_x=cfg.bottom_ring_outer_radius - 36,
+        facet_max=15, pad_on_floor=True, peg_x=cfg.bottom_ring_outer_radius - 36,
     )
 
 
@@ -108,19 +111,41 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
         """Distance along the side wall where depth w meets a plane at distance d."""
         return (d - w * sin(half)) / cos(half)
 
+    # Floor. (x, q) is a point of the floor: x along the radius on its underside, q through its
+    # thickness. The underside is at z0 where it meets the front wall and rises inward.
+    z0 = cfg.bin_floor_z
+    tau = radians(spec.tilt)
+    d_floor = front_d((z0 - t * sin(beta)) / cos(beta), t) - fit  # inner front face at z0
+
+    def floor_x(x, q):
+        return x + q * sin(tau)
+
+    def floor_z(x, q):
+        return z0 + (d_floor - x) * tan(tau) + q * cos(tau)
+
     side_slots, panels = [], []
 
     # Side tabs of the front wall
-    front_tabs = [(13.0, 33.0)] if spec.front_h < 80 else [(20.0, 45.0), (70.0, 92.0)]
+    front_tabs = [(15.0, 45.0)] if spec.hooks else [(20.0, 45.0), (70.0, 92.0)]
     for v1, v2 in front_tabs:
         corners = product((v1 - fit, v2 + fit), (-fit, t + fit), (w_out, w_in))
         side_slots.append(_hull(
             (side_s(front_d(v, q), w, delta), front_z(v, q)) for v, q, w in corners))
 
     # Front facets
-    z0, z1 = cfg.bin_floor_z, cfg.bin_floor_z + t
-    slot_lo = (z0 - t * sin(beta)) / cos(beta) - fit
-    slot_hi = z1 / cos(beta) + fit
+
+    def front_slot(phi):
+        """Slot of one facet for the floor tab, as (across, up the slope) points."""
+        corners = []
+        for x, q, side in product((-10 - fit, 10 + fit), (0, t), (-1, 1)):
+            v = z0 / cos(beta)
+            for _ in range(4):  # the height of a tilted floor depends on where v puts us
+                radius = front_d(v, q) * cos(phi) - x * sin(phi)
+                height = z0 + (d_floor - radius) * tan(tau) + (t / cos(tau) if side > 0 else 0)
+                v = (height - q * sin(beta)) / cos(beta)
+            corners.append((x, v + side * fit))
+        return _hull(corners)
+
     for j, phi in enumerate(phis):
         e = Vector(cos(phi), sin(phi), 0)
         tangent = Vector(-sin(phi), cos(phi), 0)
@@ -143,8 +168,7 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
 
         right, left = edge(j == count - 1), edge(j == 0)
         outline = [(x, v) for v, x in right] + [(-x, v) for v, x in reversed(left)]
-        sketch = polygon(outline) - polygon(
-            [(-10 - fit, slot_lo), (10 + fit, slot_lo), (10 + fit, slot_hi), (-10 - fit, slot_hi)])
+        sketch = polygon(outline) - polygon(front_slot(phi))
         plane = Plane(origin=e * apothem_bot - normal * t, x_dir=tangent, z_dir=normal)
         assert (plane.y_dir - slope).length < 1e-6
         panels.append(Panel(f"front_{j + 1}", sketch.face(), plane, "ply_front"))
@@ -160,14 +184,14 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
             (side_s(d, w, h), z) for d, w, z in product(
                 (spec.back_x - fit, spec.back_x + t + fit), (w_out, w_in), (v1 - fit, v2 + fit))))
     edge_pts.append((half_body, spec.back_h))
+    lo, hi = floor_z(spec.back_x + t, 0) - fit, floor_z(spec.back_x, t) + fit
     back = polygon(edge_pts + [(-x, z) for x, z in reversed(edge_pts)]) - polygon(
-        [(-10 - fit, z0 - fit), (10 + fit, z0 - fit), (10 + fit, z1 + fit), (-10 - fit, z1 + fit)])
+        [(-10 - fit, lo), (10 + fit, lo), (10 + fit, hi), (-10 - fit, hi)])
     panels.append(Panel("back", back.face(), Plane(
         origin=(spec.back_x, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))))
 
-    # Floor
+    # Floor, drawn in plan and stretched along the slope at the end
     x_back = spec.back_x + t + fit
-    d_floor = front_d((z0 - t * sin(beta)) / cos(beta), t) - fit  # inner front face at floor level
 
     def y_side(x, w):
         return x * tan(h) - w / cos(h)
@@ -182,24 +206,31 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
         right += [(x1, y_side(x1, w_in + fit)), (x1, y_side(x1, w_out + fit)),
                   (x2, y_side(x2, w_out + fit)), (x2, y_side(x2, w_in + fit))]
         side_slots.append(_hull(
-            (side_s(x, w, h), z) for x, w, z in product(
-                (x1 - fit, x2 + fit), (w_out, w_in), (z0 - fit, z1 + fit))))
+            (side_s(floor_x(x, q), w, h), floor_z(x, q)) for x, w, q in product(
+                (x1 - fit, x2 + fit), (w_out, w_in), (-fit, t + fit))))
     right.append(corner)
     inner = []
     for j in range(count - 1, 0, -1):  # vertices between facets
         psi, r = -h + 2 * delta * j, d_floor / cos(delta)
         inner.append((r * cos(psi), r * sin(psi)))
-    floor = polygon(right + inner + [(x, -y) for x, y in reversed(right)])
-    floor += polygon([(x_back + 1, -10), (x_back + 1, 10), (spec.back_x + 0.1, 10),
-                      (spec.back_x + 0.1, -10)])
+
+    def flat(points):
+        return polygon([(d_floor + (x - d_floor) / cos(tau), y) for x, y in points])
+
+    floor = flat(right + inner + [(x, -y) for x, y in reversed(right)])
+    floor += flat([(x_back + 1, -10), (x_back + 1, 10), (spec.back_x + 0.1, 10),
+                   (spec.back_x + 0.1, -10)])
     d_tab = front_d(z0 / cos(beta), 0) - 0.1
-    front_tab = polygon([(d_floor - 1, -10), (d_tab, -10), (d_tab, 10), (d_floor - 1, 10)])
     for phi in phis:
-        floor += Rot(0, 0, degrees(phi)) * front_tab
+        floor += flat([(d * cos(phi) - y * sin(phi), d * sin(phi) + y * cos(phi)) for d, y in (
+            (d_floor - 1, -10), (d_tab, -10), (d_tab, 10), (d_floor - 1, 10))])
     if spec.peg_x:
         for y in (-35, 35):
             floor -= Pos(spec.peg_x, y) * Circle(3.6)
-    panels.append(Panel("floor", floor.face(), Plane.XY.offset(z0)))
+    slope = Vector(cos(tau), 0, -sin(tau))
+    panels.append(Panel("floor", floor.face(), Plane(
+        origin=Vector(d_floor, 0, z0) - slope * d_floor, x_dir=slope,
+        z_dir=(sin(tau), 0, cos(tau)))))
 
     # Side walls: the cantilever beams of the bin
     s_in = spec.back_x / cos(h) - 5.2
@@ -232,45 +263,65 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
 @lru_cache(maxsize=None)
 def bin_solids(cfg: SorterConfig, spec: BinSpec) -> tuple[Shape, ...]:
     solids = [p.solid(cfg.ply) for p in bin_panels(cfg, spec)]
-    h = radians(spec.angle / 2)
-    x0 = spec.back_x + cfg.ply + 0.1
-    half = x0 * tan(h) - (cfg.bin_gap / 2 + cfg.ply) / cos(h) - 0.4
-    pad = prism([(-half, cfg.bin_floor_z + cfg.ply + 0.2), (half, cfg.bin_floor_z + cfg.ply + 0.2),
-                 (half, spec.back_h - 4), (-half, spec.back_h - 4)],
-                Plane(origin=(x0, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)), cfg.eva_thickness)
-    return (*solids, part(pad, "eva_pad", "eva"))
+    eva = cfg.eva_thickness
+    if eva:
+        if spec.pad_on_floor:
+            z0 = cfg.bin_floor_z + cfg.ply + 0.1
+            pad = _interior(cfg, spec, 0.1) & box(-400, 400, -400, 400, z0, z0 + eva)
+        else:
+            x0 = spec.back_x + cfg.ply + 0.1
+            pad = _interior(cfg, spec, 0.1) & box(x0, x0 + eva, -400, 400, 0, spec.back_h - 4)
+        solids.append(part(pad, "eva_pad", "eva"))
+    return tuple(solids)
+
+
+def _interior(cfg: SorterConfig, spec: BinSpec, margin: float) -> Shape:
+    """Space between the panels of a bin, open upwards, `margin` clear of the plywood."""
+    t, h = cfg.ply, radians(spec.angle / 2)
+    count = ceil(spec.angle / spec.facet_max - 1e-9)
+    beta, delta = radians(spec.slant), h / count
+    x0, x1, top = spec.back_x + t + margin, spec.r_out + 20, 150.0
+    w = cfg.bin_gap / 2 + t + margin
+    y0, y1 = (x * tan(h) - w / cos(h) for x in (x0, x1))
+    space = prism([(x0, -y0), (x1, -y1), (x1, y1), (x0, y0)], Plane.XY, top)
+    apothem = (spec.r_out - cfg.slot_ligament) * cos(delta)
+
+    def inner(z):  # inner front face at height z
+        return apothem - (spec.front_h - z) * tan(beta) - (t + margin) / cos(beta)
+
+    for j in range(count):
+        phi = -h + delta * (2 * j + 1)
+        plane = Plane(origin=(0, 0, 0), x_dir=(cos(phi), sin(phi), 0),
+                      z_dir=(sin(phi), -cos(phi), 0))  # its y points up
+        space &= prism([(-300, 0), (inner(0), 0), (inner(top), top), (-300, top)], plane, 400,
+                       both=True)
+    floor = next(p for p in bin_panels(cfg, spec) if p.name == "floor").plane
+    origin = floor.origin + floor.z_dir * (t + margin)
+    above = Plane(origin=origin, x_dir=floor.x_dir, z_dir=floor.z_dir)
+    return space & above * box(-400, 400, -400, 400, 0, 300)
 
 
 @lru_cache(maxsize=None)
 def payload(cfg: SorterConfig, spec: BinSpec) -> Solid:
-    """Loose LEGO in a full bin: level at the front rim, rising inward at the repose angle."""
-    t = cfg.ply
-    floor = next(p for p in bin_panels(cfg, spec) if p.name == "floor")
-    h, count = radians(spec.angle / 2), ceil(spec.angle / spec.facet_max - 1e-9)
-    beta, delta = radians(spec.slant), h / count
-    x_front = floor.sketch.bounding_box().max.X
-    d = ((spec.r_out - cfg.slot_ligament) * cos(delta) - spec.front_h * tan(beta)) - t - 1
-    x0 = spec.back_x + t + cfg.eva_thickness + 0.5
-    w = cfg.bin_gap / 2 + t + 0.1
-
-    def y(x):
-        return x * tan(h) - w / cos(h)
-
-    s = (d - w * sin(delta)) / cos(delta)
-    corner = (s * cos(h) + w * sin(h), s * sin(h) - w * cos(h))
-    mids = [(d / cos(delta) * cos(-h + 2 * delta * j), d / cos(delta) * sin(-h + 2 * delta * j))
-            for j in range(count - 1, 0, -1)]
-    base = [(x0, y(x0)), corner, *mids, (corner[0], -corner[1]), (x0, -y(x0))]
-    z0 = cfg.bin_floor_z + t
+    """Loose LEGO in a full bin: 5 mm below the front rim, then rising inward at the repose
+    angle. The rise starts where it keeps the heap 2 mm below the side walls everywhere, so
+    nothing spills sideways."""
+    pad = cfg.eva_thickness
     rim = min(spec.front_h, spec.side_h) - 5
     cap = min(spec.side_h, spec.back_h) - 8
-    column = prism(base, Plane.XY.offset(z0), cap - z0)
     rise = tan(radians(cfg.repose_deg))
-    x_cap = x_front - (cap - rim) / rise
-    profile = [(0, z0 - 1), (x_front + 5, z0 - 1), (x_front + 5, rim), (x_front, rim)]
-    profile += [(x_cap, cap), (0, cap)] if x_cap > 0 else [(0, rim + x_front * rise)]
-    heap = prism(profile, Plane.XZ, 400, both=True)
-    return (column & heap).solids()[0]
+    start = spec.r_out
+    if spec.step_r:  # the heap may gain 3 mm by the radius where the side walls start to rise
+        start = spec.step_r * cos(radians(spec.angle / 2)) + 3 / rise
+    x_cap = start - (cap - rim) / rise
+    profile = [(0, 0), (400, 0), (400, rim), (start, rim)]
+    profile += [(x_cap, cap), (0, cap)] if x_cap > 0 else [(0, rim + start * rise)]
+    heap = _interior(cfg, spec, 0.3) & prism(profile, Plane.XZ, 400, both=True)
+    if pad and spec.pad_on_floor:
+        heap &= box(0, 400, -400, 400, cfg.bin_floor_z + cfg.ply + pad + 0.3, 300)
+    elif pad:
+        heap &= box(spec.back_x + cfg.ply + pad + 0.3, 400, -400, 400, 0, 300)
+    return heap.solids()[0]
 
 
 def bin_centers(angle: int) -> list[float]:
