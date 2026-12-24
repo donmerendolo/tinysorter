@@ -7,7 +7,7 @@ import struct
 from functools import lru_cache
 from importlib.resources import files
 from itertools import combinations
-from math import atan2, cos, degrees, hypot, radians, sin, tan
+from math import atan2, cos, degrees, hypot, pi, radians, sin, tan
 
 import ezdxf
 import pytest
@@ -17,19 +17,19 @@ from nanocct.OSD import OSD_ThreadPool
 from tinysorter_cad import analysis
 from tinysorter_cad.assembly import SUBASSEMBLIES, build_sorter, sub
 from tinysorter_cad.bins import (
-    bin_centers, bin_panels, bin_solids, bottom_spec, flat_sheet, forward_payload, payload,
+    bin_centers, bin_panels, bin_solids, bottom_spec, flat_sheet, forward_payload, nest, payload,
     upper_spec, write_dxf,
 )
 from tinysorter_cad.chute import (
     build_chute, hinge, hood_roof, hood_throat, joint_z, open_flap_face, set_flaps, sill_low,
 )
 from tinysorter_cad.core import MODULES, box, child, cyl, leaves
-from tinysorter_cad.drum import assembly_gauges, build_drum, deck_sketch, hub
+from tinysorter_cad.drum import assembly_gauges, build_drum, deck_sketch, hub, hub_ring_sketches
 from tinysorter_cad.export import (
     export_glb, export_step_file, laser_sheets, viewer_scene, write_viewer,
 )
 from tinysorter_cad.feeder import V2_CHANNELS, c2_frame, channel_center, tube_frame
-from tinysorter_cad.frame import build_drive
+from tinysorter_cad.frame import NEMA23_BOLT, beside, bracket_z, build_drive, tensioner_axis
 from tinysorter_cad.params import PRESETS, SorterConfig
 
 # pytest already runs one process per core; kernel threads on top of that only compete
@@ -726,8 +726,8 @@ def test_sensor_holder_registers_on_the_bearing_housing():
 
 def test_printed_walls_are_thick_enough():
     parts = {s.label: s for s in solids(build_sorter(CFG), "shaft_and_drive", "drum")}
-    for name, least in (("bearing_housing", 4.5), ("motor_bracket", 4.5), ("top_collar", 3.7),
-                        ("magnet_cap", 4.0)):
+    for name, least in (("bearing_housing", 4.5), ("motor_bracket", 5.0), ("tensioner_slide", 5.0),
+                        ("top_collar", 3.7), ("magnet_cap", 4.0)):
         wall, spot = analysis.min_wall(parts[name])
         assert wall >= least, (name, spot)
     # positive control: the 2 mm roof that v0.3 had over the bearing
@@ -740,20 +740,29 @@ def test_motor_slides_along_the_belt(shift):
     """The whole stroke of the slots, 9 mm each way, at both ends and in the middle."""
     assert 8 <= CFG.belt_slot_travel <= 10
     drive = list(leaves(build_drive(CFG.with_(motor_shift=shift))))
-    names = ("motor_body", "motor_shaft", "m5", "pulley_20t")
+    names = ("motor_body", "motor_shaft", "m5_nut", "m5_screw_", "pulley_20t", "tensioner_slide")
     motor = [s for s in drive if s.label.startswith(names)]
-    assert len(motor) == 2 + 8 + 1
+    assert len(motor) == 2 + 8 + 1 + 2  # the last two are the slide of the tensioner and its nut
     around = [s for s in drive if s not in motor] + solids(build_sorter(CFG), "frame", "drum")
-    assert {"motor_bracket", "base_board", "post_1"} <= {s.label for s in around}
-    assert analysis.interferences(motor, around) == []
+    assert {"motor_bracket", "base_board", "post_1", "m5_screw"} <= {s.label for s in around}
+    assert analysis.interferences(motor, around) == analysis.self_interferences(motor) == []
     body, bracket = by_label_in(drive, "motor_body"), by_label_in(drive, "motor_bracket")
     assert body.distance_to(bracket) < 1e-6  # lies flat on the plate
     axis = by_label_in(drive, "motor_shaft").center()
     assert hypot(axis.X, axis.Y) == pytest.approx(CFG.motor_offset * 2**0.5 + shift, abs=0.01)
     assert axis.X == pytest.approx(axis.Y)
-    # every bolt head and nut has the plate under it, right round
-    nuts = [s for s in motor if s.label.startswith("m5_nut")]
-    assert all(s.distance_to(bracket) < 1e-6 for s in nuts)
+    # two nuts lie on the plate, two in the slide, which lies on the plate, and all are on their bolts
+    slide = by_label_in(drive, "tensioner_slide")
+    assert slide.distance_to(bracket) < 1e-6
+    nuts = [s for s in motor if s.label.startswith("m5_nut_")]
+    assert sorted(min(s.distance_to(bracket), 1) < 1e-6 for s in nuts) == [False, False, True, True]
+    assert sum(s.distance_to(slide) < 1e-6 for s in nuts) == 2
+    for n in nuts:
+        bolt = min((s for s in motor if s.label.startswith("m5_screw_")), key=n.distance_to)
+        assert bolt.bounding_box().min.Z < n.bounding_box().min.Z  # through the whole nut
+    # the shaft holds the pulley over the full width of the belt
+    shaft, belt = by_label_in(drive, "motor_shaft"), by_label_in(drive, "gt2_belt")
+    assert shaft.bounding_box().min.Z < belt.center().Z - 3
 
 
 def test_motor_slots_end_where_they_should():
@@ -761,9 +770,135 @@ def test_motor_slots_end_where_they_should():
     bracket = by_label(build_sorter(CFG), "motor_bracket")
     for way in (-1, 1):
         motor = [s for s in leaves(build_drive(CFG.with_(motor_shift=11 * way)))
-                 if s.label.startswith(("motor_body", "m5_s"))]
+                 if s.label.startswith(("motor_body", "m5_screw_"))]
         hits = {a for a, _, _ in analysis.interferences(motor, [bracket])}
         assert "motor_body" in hits and sum(h.startswith("m5") for h in hits) == 4
+
+
+def test_motor_bracket_is_reinforced():
+    drive = build_drive(CFG)
+    bracket = by_label(drive, "motor_bracket")
+    low, top = bracket_z(CFG)
+    assert top - low == 9
+    m = -CFG.motor_offset
+    # 7 mm left under the pilot recess, and nothing cut into the plate from below
+    ray = Edge.make_line((m - 12, m + 12, top + 5), (m - 12, m + 12, low - 1))
+    met = [v.Z for v in (ray & bracket).vertices()]
+    assert max(met) == pytest.approx(top - 2) and min(met) == pytest.approx(low)
+    # two screws in each base beam, at least 50 mm apart, head seated on 6 mm of plastic
+    screws = [s.center() for s in leaves(child(drive, "bracket_screws"))]
+    for beam in ([s.Y for s in screws if s.X < -319], [s.X for s in screws if s.Y < -319]):
+        assert len(beam) == 2 and abs(beam[0] - beam[1]) >= 50
+    assert len(screws) == 4
+    # ribs: right under the plate they reach 60 mm out from the legs, at the foot only the legs are left
+    for name, there in (("on x", lambda d, z: (-310 + d, -216, z)), ("on y", lambda d, z: (-216, -310 + d, z)),
+                        ("middle", lambda d, z: (-260, -310 + d, z))):
+        far = 25 if name == "middle" else 60
+        assert bracket.is_inside(there(far, low - 1)) and bracket.is_inside(there(1, CFG.base_top + 2)), name
+        assert not bracket.is_inside(there(far, CFG.base_top + 2)), name
+
+
+@pytest.mark.parametrize("shift", [-9, 0, 9])
+def test_drive_corner_clears_the_drum_at_every_angle(shift):
+    """The whole volume that the bottom ring sweeps, not a few poses of it."""
+    drum = solids(build_sorter(CFG), "drum")
+    wide = [s for s in drum if max(hypot(v.X, v.Y) for v in s.vertices()) > 180.1]
+    boxes = [s.bounding_box() for s in wide]
+    r = CFG.bottom_ring_outer_radius
+    assert max(hypot(v.X, v.Y) for s in wide for v in s.vertices()) <= r + 1e-6
+    swept = cyl(r, min(b.min.Z for b in boxes), max(b.max.Z for b in boxes))
+    names = ("motor", "m5", "tensioner", "t_slot", "pulley")
+    corner = [s for s in leaves(build_drive(CFG.with_(motor_shift=shift)))
+              if s.label.startswith(names) and s.center().Z < 200]
+    assert {"motor_body", "motor_bracket", "tensioner_slide", "m5_screw"} <= {s.label for s in corner}
+    gaps = {s.label: s.distance_to(swept) for s in corner}
+    assert min(gaps.values()) >= 10 and gaps["tensioner_slide"] > 45 and gaps["m5_screw"] > 80
+
+
+@pytest.mark.parametrize("shift", [-9, 0, 9])
+def test_tensioner_pulls_along_the_belt_with_free_access(shift):
+    drive = build_drive(CFG.with_(motor_shift=shift))
+    parts = list(leaves(drive))
+    unit = child(drive, "belt_tensioner")
+    screw, nut_, slide = (by_label(unit, n) for n in ("m5_screw", "m5_nut", "tensioner_slide"))
+    bracket, axis = by_label_in(parts, "motor_bracket"), tensioner_axis(CFG)
+    assert tuple(axis.z_dir) == pytest.approx((-(0.5**0.5), -(0.5**0.5), 0))  # square to the drum axis
+    assert screw.distance_to(bracket) < 1e-6 and nut_.distance_to(slide) < 1e-6
+    # the nut is on the screw over its whole height, sits against the outer wall and cannot turn
+    along = [axis.to_local_coords(v.center()).Z for v in nut_.vertices()]
+    assert min(along) >= -40 and max(along) <= -5
+    assert analysis.common_volume(nut_.moved(Location(axis.z_dir * 0.5)), slide) > 1
+    turned = nut_.rotate(Axis(nut_.center(), axis.z_dir), 15)
+    assert analysis.common_volume(turned, slide) > 0.1
+    # the line of pull passes between the two motor bolts in the slide
+    y = (axis.origin + axis.z_dir * axis.to_local_coords(nut_.center()).Z).Y
+    m = -CFG.motor_offset - shift * 0.5**0.5
+    assert m - NEMA23_BOLT + 10 < y < m + NEMA23_BOLT - 10
+    # a straight 4 mm key, 6 mm wide with its play, and 150 mm of it
+    key = axis * cyl(3, 5.01, 155)
+    key.label = "key"
+    rest = parts + solids(build_sorter(CFG), "frame", "drum")
+    assert analysis.interferences([key], rest) == []
+    assert analysis.clearance([key], rest[len(parts):], 5) >= 2
+    # positive control: on the belt axis itself the corner post is in the way
+    blocked = beside(434, 584, -3, 3, 54, 60)
+    blocked.label = "key"
+    assert "post_1" in {b for _, b, _ in analysis.interferences([blocked], rest)}
+
+
+@pytest.mark.parametrize("shift", [-9, 0, 9])
+def test_bracket_screws_and_free_nuts_can_be_reached(shift):
+    """Keys on the four base screws from above, and a 14 mm socket on both open nuts from below."""
+    drive = build_drive(CFG.with_(motor_shift=shift))
+    parts = list(leaves(drive))
+    around = parts + solids(build_sorter(CFG), "frame")
+    tools = [cyl(2, 38.51, 180, s.center().X, s.center().Y) for s in leaves(child(drive, "bracket_screws"))]
+    low, m = bracket_z(CFG)[0], -CFG.motor_offset - shift * 0.5**0.5
+    for s in (-1, 1):
+        x, y = m + NEMA23_BOLT, m + s * NEMA23_BOLT
+        tools.append(cyl(7, low - 12, low - 0.01, x, y) - cyl(4.7, low - 13, low, x, y))
+    for t in tools:
+        t.label = "tool"
+    assert analysis.interferences(tools, around) == []
+
+
+def test_stock_belts_fit_the_slots():
+    """Pitch length against a direct sum: two tangents and two arcs, from the points of contact."""
+    for shift in (-9, 0, 9):
+        c = CFG.motor_offset * 2**0.5 + shift
+        big, small = 188 / pi, 20 / pi
+        tangent = (c**2 - (big - small) ** 2) ** 0.5
+        wrap = 2 * atan2(big - small, tangent)
+        by_hand = 2 * tangent + big * (pi + wrap) + small * (pi - wrap)
+        assert analysis.belt_pitch_length_mm(CFG, shift) == pytest.approx(by_hand, abs=1e-6)
+    fit = analysis.belt_fit(CFG)
+    assert fit["pitch_length_mm"] == pytest.approx({"-9": 938.97, "+0": 956.78, "+9": 974.60}, abs=0.01)
+    assert fit["motor_shift_for_stock_belt_mm"] == pytest.approx(
+        {"950-2GT-10": -3.43, "960-2GT-10": 1.63}, abs=0.01)
+
+
+def test_hub_rings_share_their_outline_with_the_dxf():
+    rings = hub_ring_sketches(CFG)
+    parts = {s.label: s for s in leaves(hub(CFG))}
+    plain = {f.label: f for f in nest(CFG, rings.items(), 298, kerf=0)}
+    cut = {f.label: f for f in laser_sheets(CFG)["hub_rings_3mm"]}
+    assert set(rings) == set(plain) == set(cut) == {"hub_ledge", "hub_step", "hub_hook_ring"}
+    assert len(rings["hub_hook_ring"].inner_wires()) == 1 + 48
+    for name, sketch in rings.items():
+        solid = parts[name]
+        low = solid.bounding_box().min.Z
+        # sketch and solid are the same: extruded in place, neither has anything the other lacks
+        again = extrude(Pos(0, 0, low) * sketch, amount=CFG.ply)
+        assert solid.volume == pytest.approx(sketch.area * CFG.ply, rel=1e-9)
+        assert analysis.common_volume(again, solid) == pytest.approx(solid.volume, rel=1e-9)
+        assert plain[name].area == pytest.approx(sketch.area, rel=1e-9)
+        # half the kerf: the rim grows, the bore and every slot shrink
+        assert cut[name].bounding_box().size.X == pytest.approx(sketch.bounding_box().size.X + CFG.kerf, abs=1e-6)
+        before = sorted(w.length for w in sketch.inner_wires())
+        after = sorted(w.length for w in cut[name].inner_wires())
+        assert [b - a for a, b in zip(after, before, strict=True)] == pytest.approx([4 * CFG.kerf] * len(before))
+        bore = max(cut[name].inner_wires(), key=lambda w: w.length).bounding_box().size
+        assert (bore.X, bore.Y) == pytest.approx((20.4 - CFG.kerf,) * 2, abs=1e-6)  # still square to the sheet
 
 
 def test_assembly_gauge_sets_the_hub_heights():
@@ -978,6 +1113,8 @@ def test_report(variant):
     assert max(r["bounding_box_mm"][:2]) <= 700  # the frame alone is 688 with its feet
     assert r["nema23_margin_loaded"]["180deg_2s"] >= 2
     assert r["belt_180deg_2s"]["margin"] >= 1.3
+    assert r["belt_fit"]["motor_shift_for_stock_belt_mm"]["960-2GT-10"] == 1.63
+    assert min(r["min_wall_mm"][n] for n in ("motor_bracket", "tensioner_slide")) >= 5
     assert r["drum_mass_loaded_kg"] < 22.7  # 200 mm Lazy Susan rating
     for case in ("tipping_empty", "tipping_worst_single_column"):
         assert r[case]["edge_margin_mm"] > 100
@@ -1115,7 +1252,7 @@ SHEETS = {  # parts on each sheet and the bed it needs
     "hood_3mm": (5, 400, 300), "hood_top_3mm": (5, 400, 300),
     "bottom_deck_locators_3mm": (6, 400, 300), "bottom_deck_6mm": (1, 600, 600),
     "deck_ribs_6mm": (12, 400, 300),
-    "hub_assembly_gauge_3mm": (2, 300, 300)}
+    "hub_rings_3mm": (3, 398, 298), "hub_assembly_gauge_3mm": (2, 300, 300)}
 
 
 def test_only_the_deck_needs_more_than_a_400_mm_bed():
@@ -1124,7 +1261,18 @@ def test_only_the_deck_needs_more_than_a_400_mm_bed():
         size = Compound(children=faces).bounding_box().size
         if max(size.X, size.Y) > 400 or min(size.X, size.Y) > 300:
             big.append(name)
-    assert big == ["bottom_deck_6mm"]
+    assert big == ["bottom_deck_6mm"] and len(laser_sheets(CFG)) == 11
+
+
+def test_every_plywood_part_has_a_dxf():
+    """Compared by area: each flat wooden part of drum and chute is on a sheet. The square base
+    board, the feeder plate and the yokes of the cradle are sawn, not laser-cut."""
+    drawn = [f.area for faces in laser_sheets(CFG.with_(kerf=1e-9)).values() for f in faces]
+    cut = [s for s in solids(build_sorter(CFG), "drum", "chute") if s.mat in ("ply", "ply_front", "board")]
+    assert len(cut) == 195
+    lost = {s.label for s in cut
+            if not any(abs(s.volume / t - a) < 0.001 * a for t in (3, 6) for a in drawn)}
+    assert lost == set()
 
 
 def test_every_laser_sheet_is_exported(tmp_path):
@@ -1233,9 +1381,10 @@ TREE = {
     "frame/aluminum_frame": {"posts", "base_beams", "top_beams", "gantry_beam", "corner_brackets"},
     "frame/plywood_panels": {"base_board", "feeder_plate"},
     "shaft_and_drive": {
-        "nema23", "motor_bolts", "motor_bracket", "bracket_screws", "pulley_20t", "gt2_belt",
+        "nema23", "motor_bolts", "motor_bracket", "bracket_screws", "belt_tensioner", "pulley_20t", "gt2_belt",
         "lazy_susan_lower", "bearing_6807", "bearing_housing", "as5600_module", "as5600_holder",
         "head_screws", "index_sensor"},
+    "shaft_and_drive/belt_tensioner": {"tensioner_slide", "m5_screw", "m5_nut"},
     "drum": {"shaft_rotor", "level_1", "level_2", "bottom_ring"},
     "drum/shaft_rotor": {
         "shaft_2020", "top_collar", "magnet_cap", "encoder_magnet", "m3_grub_screw",

@@ -4,7 +4,8 @@ from copy import copy
 from math import cos, pi, radians, sin, tan
 
 from build123d import (
-    Axis, Compound, Face, Location, Plane, Pos, RegularPolygon, RigidJoint, Rot, extrude,
+    Axis, Circle, Compound, Face, Location, Plane, Pos, Rectangle, RegularPolygon, RigidJoint, Rot,
+    extrude,
 )
 
 from .bins import (
@@ -12,7 +13,7 @@ from .bins import (
     upper_spec,
 )
 from .core import (
-    box, cyl, extrusion, group, part, polygon, shaft_bore, square_hole, t_slot_screw, tube,
+    box, cyl, extrusion, group, part, polygon, shaft_bore, t_slot_screw, tube,
 )
 from .params import GRID_ORIGIN_DEG, SLOT_DEG, SorterConfig
 
@@ -223,29 +224,32 @@ def assembly_gauges(cfg: SorterConfig) -> dict[str, Face]:
             "first_level_spacer": polygon([(50, 0), (90, 0), (90, height), (50, height)])}
 
 
-def hub(cfg: SorterConfig) -> Compound:
-    """Hub of one level, z = 0 at the underside of its bins: three plywood rings on two small
-    collars. The shaft itself is the structure between them."""
-    t = cfg.ply
-    ring_low, ring_top = hook_ring_z(cfg)
-    ring = cyl(cfg.hook_ring_radius, ring_low, ring_top)
-    ring -= square_hole(20.4, ring_low - 1, ring_top + 1)
-    w0, w1 = cfg.bin_gap / 2 - 0.3, cfg.bin_gap / 2 + t + 0.3
-    cutters = []
+def hub_ring_sketches(cfg: SorterConfig) -> dict[str, Face]:
+    """The three plywood rings of one level in plan, with a square bore aligned to the grid."""
+    bore = Rot(0, 0, GRID_ORIGIN_DEG) * Rectangle(20.4, 20.4)
+    rings = {name: (Circle(radius) - bore).face() for name, radius in (
+        ("hub_ledge", cfg.hub_ledge_radius), ("hub_step", cfg.hub_step_radius),
+        ("hub_hook_ring", cfg.hook_ring_radius))}
+    w0, w1 = cfg.bin_gap / 2 - 0.3, cfg.bin_gap / 2 + cfg.ply + 0.3
+    slots = []
     for k in range(round(360 / SLOT_DEG)):
         # The left wall of one bin and the right wall of the next meet at every grid line.
         for (r1, r2), (y1, y2) in zip(cfg.hook_radii, ((-w1, -w0), (w0, w1))):
-            slot = box(r1 - 0.3, r2 + 0.3, y1, y2, ring_low - 1, ring_top + 1)
-            cutters.append(slot.rotate(Axis.Z, GRID_ORIGIN_DEG + k * SLOT_DEG))
-    ring = ring.cut(*[c.solids()[0] for c in cutters])
-    ledge = cyl(cfg.hub_ledge_radius, -t, 0) - square_hole(20.4, -t - 1, 1)
-    step = cyl(cfg.hub_step_radius, 0, t) - square_hole(20.4, -1, t + 1)
+            slots.append(_turned([(r1 - 0.3, y1), (r2 + 0.3, y1), (r2 + 0.3, y2), (r1 - 0.3, y2)],
+                                 GRID_ORIGIN_DEG + k * SLOT_DEG))
+    rings["hub_hook_ring"] = rings["hub_hook_ring"].cut(*slots).face()
+    return rings
+
+
+def hub(cfg: SorterConfig) -> Compound:
+    """Hub of one level, z = 0 at the underside of its bins: three plywood rings on two small
+    collars. The shaft itself is the structure between them."""
+    low = {"hub_ledge": -cfg.ply, "hub_step": 0.0, "hub_hook_ring": hook_ring_z(cfg)[0]}
     return group("hub", [
-        part(ledge, "hub_ledge", "ply"),
-        part(step, "hub_step", "ply"),
-        part(ring, "hub_hook_ring", "ply"),
-        *_collar(cfg, -t),
-        *_collar(cfg, ring_low),
+        *(part(Pos(0, 0, low[name]) * extrude(sketch, amount=cfg.ply), name, "ply")
+          for name, sketch in hub_ring_sketches(cfg).items()),
+        *_collar(cfg, low["hub_ledge"]),
+        *_collar(cfg, low["hub_hook_ring"]),
     ])
 
 

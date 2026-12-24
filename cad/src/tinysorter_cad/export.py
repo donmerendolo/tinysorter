@@ -17,7 +17,9 @@ from .assembly import SUBASSEMBLIES, build_sorter, sub
 from .bins import bottom_spec, flat_sheet, nest, upper_spec, write_dxf
 from .chute import chute_panels, crank_pin, hinge, hood_panels, servo_axis
 from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
-from .drum import assembly_gauges, deck_sides, deck_sketch, locator_rings, rib_sketch
+from .drum import (
+    assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
+)
 from .params import PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
@@ -61,6 +63,9 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
     # Three walls of 96 x 396 mm do not fit one bed, so the upper outer wall goes with the cuff
     upper = [p for p in chute_panels(cfg) if p.name.startswith("chute_upper_side")]
     lower = [p for p in chute_panels(cfg) if p not in upper]
+    # The small rings stacked beside the ledge: nested upright on 298 mm, then laid along the bed
+    hub_rings = [f.moved(Location((0, 298, 0), (0, 0, -90)))
+                 for f in panels(*hub_ring_sketches(cfg).items(), width=298)]
     return {
         "bin_45deg_3mm": flat_sheet(cfg, upper_spec(cfg, 45)),
         f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": flat_sheet(cfg, bottom_spec(cfg)),
@@ -71,6 +76,7 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         "bottom_deck_locators_3mm": panels(*rings, width=398),
         "bottom_deck_6mm": panels(("bottom_deck", deck), width=610),
         "deck_ribs_6mm": panels(*ribs, width=398),
+        "hub_rings_3mm": hub_rings,
         "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), width=298),
     }
 

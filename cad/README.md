@@ -10,7 +10,7 @@ Requires `uv`. It installs Python 3.12 and the exact locked packages.
 
 ```bash
 cd cad
-uv run tinysorter-cad build          # GLB, ten laser DXFs and viewer.html
+uv run tinysorter-cad build          # GLB, eleven laser DXFs and viewer.html
 uv run tinysorter-cad build --step   # the same plus STEP AP242, for SolidWorks and others
 uv run tinysorter-cad render         # four PNG review sheets
 uv run tinysorter-cad report         # masses, inertia, motor and tipping margins (JSON)
@@ -94,24 +94,19 @@ It adds one `level_pitch` of 194 mm to every height above the lowest level (plat
 and changes nothing below it. The tests build it for both feeders and check interference, the Ø48 mm ball at every
 mouth and the engineering report. The long upper walls of the chute then grow to 590 mm and no longer fit a 400 mm bed.
 
-## What changed in v0.5
+## What changed in v0.6
 
-| | v0.4 | v0.5 |
+| | v0.5 | v0.6 |
 |---|---|---|
-| Upper levels, bins | 3+1, 36 bins | 2+1, 28 bins (3+1 still tested) |
-| Level pitch | 184 mm | 194 mm |
-| Throat of the upper mouths | 50.2 mm | 55.2 mm |
-| Feeder plate height | 832 mm | 658 mm |
-| Loading height, `c1_c4` / `helical` | 1337 / 841 mm | 1163 / 667 mm |
-| Shaft and dividers | Shaft turned 22.5° from the grid | Four dividers square to the four shaft faces |
-| Drum angle for upper / bottom bins | 0° / −7.5° | −22.5° / −15° |
-| Chute | Four walls, 645 mm long | Upper chute of 396 mm and a lower cuff of 75 mm |
-| Sheets larger than 400 × 300 mm | Chute, deck with ribs | Deck only, 580 × 580 mm |
-| Thinnest wall of the magnet cap | 3.0 mm | 4.2 mm |
-| Laser files | 8 | 10 |
+| Laser files | 10; the hub rings had none | 11, with `hub_rings_3mm.dxf` |
+| Motor plate | 7 mm, 5 mm under the pilot recess | 9 mm, 7 mm under the pilot recess |
+| Screws in the base beams | 2 | 4, two in each beam, 60 and 76 mm apart |
+| Under the motor plate | Nothing | Three triangular ribs, 8 mm thick, down to the foot of the legs |
+| Mass of the motor bracket (at 60 % solid) | 108 g | 198 g |
+| Belt tension | Pull the motor by hand while tightening | M5 × 40 screw, from outside the frame |
+| Belt | Length not given | `960-2GT-10`, or `950-2GT-10` |
 
-The throat grew by raising the pitch 10 mm and ending the roof 7 mm further from the lip. The slopes of lip (40°)
-and flap (41.6°) and the 3 mm overlap between them are the same.
+Drum, bins, chute, frame and feeders keep their v0.5 dimensions.
 
 ## Layout
 
@@ -121,7 +116,7 @@ and flap (41.6°) and the 3 mm overlap between them are the same.
 | `core.py` | Materials, 2020 profile, nominal fasteners, small solid helpers |
 | `bins.py` | Laser-cut bins: one flat sketch per panel feeds both the solid and the DXF |
 | `drum.py` | Shaft with magnet cap, drive wheel, ribbed deck with locating rings, plywood hubs, bins, assembly gauge |
-| `frame.py` | 2020 frame, bearing housing, sensor holder, NEMA 23 on its slotted bracket, belt, index sensor |
+| `frame.py` | 2020 frame, bearing housing, sensor holder, NEMA 23 on its slotted bracket, belt and its tensioner, index sensor |
 | `chute.py` | Laser-cut 90 × 90 mm chute in two parts, mouths, flaps, pivots and servo linkages |
 | `feeder.py` | Envelopes of the V2 channels, helical cartridge, roller cradle and discharge guide |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
@@ -159,6 +154,7 @@ that design would need a ramp.
 | `bottom_deck_locators_3mm.dxf` | 3 inner and 3 outer ring segments | 289 × 291 mm | twice |
 | `deck_ribs_6mm.dxf` | 12 ribs with their tabs | 309 × 270 mm | once |
 | `bottom_deck_6mm.dxf` | Deck with its key slots | 580 × 580 mm | once |
+| `hub_rings_3mm.dxf` | Ledge Ø200, step Ø143.4 and hook ring Ø143 of one upper level | 349 × 292 mm | twice (three times for 3+1) |
 | `hub_assembly_gauge_3mm.dxf` | Two assembly tools | 106 × 227 mm | once |
 
 All are in millimetres, on the layer `CUT`, and the outlines already include half the kerf. Before
@@ -166,7 +162,11 @@ cutting a full set, measure your sheet and your laser's kerf, set `ply`, `kerf` 
 `params.py`, and cut one bin. Only the deck needs a bed of 600 mm; everything else fits 400 × 300 mm, and a test
 checks it. The outer wall of the upper chute shares a sheet with the cuff because three walls of 96 × 396 mm do not
 fit one bed. The holes for M3 screws are cut as Ø3.2; countersink those that face the inside of the chute.
-The plywood rings of the hubs are in the 3D model but have no DXF yet.
+
+The laser cut pack is now **100 % complete**: 11 files, and every plywood part of drum, hubs, bins, deck, chute and
+mouths in the 3D model has a matching DXF, drawn from the same sketch as the solid. A test compares them. Three kinds of
+board are not laser-cut and have no file, because they are sawn from thicker or larger stock: the 240 × 240 × 6 mm base
+board, the 9 mm feeder plate with its chute opening, and the yokes of the helical cradle.
 
 To remove an upper bin, lift it 11 mm and pull; one hand is enough. Its bottom corner rests on the hub
 ledge and two hooks drop 10 mm into the ring above. A bottom bin lifts straight off.
@@ -241,9 +241,45 @@ The magnet cap embraces the end of the 2020 shaft and seats on it. Its walls are
 register in the bearing housing, which fixes both its centre and the 1.5 mm gap to the magnet (the AS5600 asks
 for 0.5 to 3 mm). Its four screws undone, it lifts over the magnet and comes out through the side window.
 
-The motor slides ±9 mm along the belt before its four M5 bolts are tightened. The boss of the motor face moves in
+The motor slides ±9 mm along the belt before its four M5 bolts are tightened (two M5 × 20 and, through the slide of the
+tensioner, two M5 × 25). The boss of the motor face moves in
 a 2 mm deep recess and not in a through slot: two bolts lie on the belt axis, and a Ø38.1 slot of that length
 would cut away the plate under them.
+
+### Motor bracket
+
+- **Material: print `motor_bracket`, `tensioner_slide` and `bearing_housing` in PETG, ABS or ASA, not in PLA.** A NEMA 23
+  reaches 50 to 65 °C, and PLA creeps at that temperature under the constant pull of the belt. Use at least five walls
+  and 40 % infill, and print the bracket with the motor plate on the bed: it then needs no support under the plate.
+- **Four M5 screws** hold it to T-nuts in the two base beams, two in each. All are reached from above through the legs.
+- **Ribs.** One at the outer edge of each leg and one in the middle of the second leg tie the plate to the foot of the
+  legs. The boss of the tensioner does the same job on the first leg. All stay clear of belt, pulley, nuts and a
+  14 mm socket over the whole stroke. No wall is under 5 mm.
+
+### Belt and tensioner
+
+The pitch length of the belt, for 188 and 20 teeth with 2 mm pitch, follows from the distance between the axes:
+
+| Motor in its slots | Pitch length |
+|---|---|
+| −9 mm, towards the drum | 938.97 mm |
+| 0 | 956.78 mm |
+| +9 mm, away from the drum | 974.60 mm |
+
+A standard **`960-2GT-10`** closed belt (480 teeth, 10 mm wide) is taut at **+1.6 mm**, near the middle of the slots. A
+**`950-2GT-10`** (475 teeth) is taut at −3.4 mm.
+
+An M5 × 40 cap screw pulls the motor away from the drum, parallel to the belt axis. Its head bears on a boss of the bracket.
+Its nut sits in a small printed slide under the motor plate, which also holds the nuts of the two outer motor bolts, so
+nothing can turn. The nut has to be in the slide and not in the bracket, because a screw that pulls needs its nut in the
+part that moves. The screw runs 20 mm beside the belt axis: on the axis itself the corner post would block the key.
+
+1. Drop an M5 nut into the slide from above and press two into its underside. Hold the slide under the plate and start
+   its two M5 × 25 bolts through the motor flange, then the other two motor bolts.
+2. Slide the motor towards the drum and put on the belt. Leave the four bolts just loose enough to slide.
+3. From outside the corner, put a straight 4 mm hex key into the tensioner screw, beside the post. Clockwise tightens the belt.
+4. Count the turns from the point where the belt stops sagging, 0.8 mm each, or pluck the belt and note its pitch, so that you can
+   repeat the setting. Then tighten the four motor bolts. They carry the load; the tensioner only sets it.
 
 ## Rule: no helical threads
 
@@ -257,7 +293,7 @@ feeding tube is a working surface, not a thread.
 Each layer catches what the previous one cannot. Run all four after any change.
 
 1. **Exact geometry** (`uv run pytest`): solid-to-solid interference over several drum angles and
-   flap positions, the whole stroke of the linkage and of the motor slots, clearances, wall thickness, bin
+   flap positions, the whole stroke of the linkage, of the motor slots and of the belt tensioner, clearances, wall thickness, bin
    retention, export round trips. Balls of Ø48 mm (upper bins) and
    Ø80 mm (bottom ring, cartridge to C2) are moved along the piece's path and must touch nothing.
    Positive controls prove that the interference and ball checks can fail.
@@ -297,6 +333,10 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
   load, 17.4 mm brim-full with a flat top, 15.8 mm with half a load packed forward and 14.8 mm with a quarter.
 - **A stall can overload the belt.** Turning the full drum 180° in 2 s pulls about 26 N, but the motor at its
   assumed torque limit pulls 94 N, above the 44 N rating. Limit the motor current and acceleration.
+- **The tensioner can overload the belt.** An M5 screw pulls far harder than the 44 N rating. Stop as soon as the belt is taut.
+- **The motor bracket is not calculated for creep.** Its shape is stiffer than in v0.5, but no load or temperature was
+  simulated. Check the belt tension again after the first day of warm running.
+- **The motor shaft reaches 13 mm into the pulley,** past the middle of the belt, with a 24 mm shaft. Measure yours.
 - **The rings hold a bottom bin only 3 mm deep.** They locate it; they do not lock it.
 - **The flap is screwed to nothing but its rod.** Two spring pins and glue hold it there. Check for slip and play
   after some thousands of strokes, and the 0.5 mm side gap after a humid week: plywood moves.

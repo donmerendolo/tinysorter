@@ -7,7 +7,7 @@ from functools import lru_cache
 
 from build123d import (
     Align, Axis, Box, Circle, Color, Compound, Cone, Cylinder, Face, Location, Plane, Polyline,
-    Pos, Rectangle, RectangleRounded, RegularPolygon, Shape, Solid, Vector, extrude, make_face,
+    Pos, RectangleRounded, RegularPolygon, Shape, Solid, Vector, extrude, make_face,
 )
 
 MIN = Align.MIN
@@ -138,10 +138,6 @@ def extrusion(start, axis: str, length: float, label: str) -> Solid:
     x_dir = (0, 1, 0) if axis == "x" else (1, 0, 0)
     plane = Plane(origin=start, x_dir=x_dir, z_dir=normal)
     return part(extrude(plane * PROFILE_2020, amount=length), label, "aluminium")
-
-
-def square_hole(size: float, z0: float, z1: float) -> Solid:
-    return Pos(0, 0, z0) * extrude(Rectangle(size, size), amount=z1 - z0)
 
 
 # Fasteners. Never model helical threads: smooth nominal cylinders and hex prisms only.

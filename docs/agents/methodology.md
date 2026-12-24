@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-24, CAD v0.5 (Session 3 complete).
+Living document. Last updated: 2026-12-24, CAD v0.6 (Session 3 complete).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -37,11 +37,11 @@ Once physical tests exist we will add `[M]` (measured on a prototype), which ove
 
 ## Verification gates
 
-| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.5) |
+| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.6) |
 |---|---|---|---|---|---|
-| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) | Passed (caveat: scaled GT2 rating & 2020 `I`) |
-| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`, 127 `pytest` checks, 0 warnings, buckling) |
-| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections | Passed (GT2 margin pushed back; 22° slant kept; 2 mm recess; 590 mm `3+1` chute note) |
+| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) | Passed (caveat: scaled GT2 rating, 2020 `I`, unsimulated creep) |
+| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`, 140 `pytest` checks, 0 warnings, buckling, exact belt length) |
+| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections | Passed (GT2 margin; 22° slant; 2 mm recess; pull-type off-axis tensioner + `tensioner_slide`) |
 | G4 · Hygiene | Zero local paths, usernames, private files or broken links | Automated regex + link/anchor script before commit | Passed | Passed | Passed |
 | G5 · Reference intact | Third-party material untouched and gitignored | Repo `git status --short` and file counts | Passed | Passed | Passed (6 repos clean; `private/` & `step/` untouched) |
 | G6 · Audit | Independent review before publishing | Orchestrator audit + automated checks | Passed (2 fixes before push) | Passed (vendor/commit/privacy/link audit + 3 fixes before push) | Passed (`pytest` re-run independently, leak scan, 4 PNGs reviewed) |
@@ -182,7 +182,7 @@ Midway through translating the repository to English, Claude Opus 5.6 hit its 5-
 
 ## Session 3: parametric CAD (v0.1 to v0.3)
 
-*(Extended through `v0.4` manufacturable detail in [Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md) and `v0.5` `2+1` baseline + split chute in [Devlog 005](../devlog/005-cad-v05-two-plus-one-and-split-chute.md); metrics below cover `v0.1–v0.5`.)*
+*(Extended through `v0.4` in [Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md), `v0.5` in [Devlog 005](../devlog/005-cad-v05-two-plus-one-and-split-chute.md), and `v0.6` in [Devlog 006](../devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md); metrics below cover `v0.1–v0.6`.)*
 
 ### The four-layer CAD feedback loop
 
@@ -227,6 +227,9 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Viewer `?flap=3` on 2-level machine (`v0.5`) | Headless Edge check | Fallback to `"None"` |
 | Pre-existing hub-ring DXF gap noted (`v0.5`) | DXF inventory audit | Documented openly for follow-up |
 | Deprecated `find_intersection_points` warnings (`v0.5`) | `pytest` output | Replaced calls; `0` warnings (now fatal) |
+| `16 mm` motor bolts too short for `9 mm` plate (`v0.6`) | Fastener check | Changed to two M5 × 20 + two M5 × 25 |
+| Tensioner nut orientation & screw bottoming at `+9 mm` (`v0.6`) | Geometry & stroke check | Re-oriented pocket & extended clearance |
+| Render labels covering base screw & belt (`v0.6`) | Visual PNG inspection | Repositioned labels + added 3 views |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -247,11 +250,11 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
-| Corrections to the brief | 9 | 8 | 1 |
-| Executor errors caught pre-commit | 7 | 7 | 20 |
+| Corrections to the brief | 9 | 8 | 2 |
+| Executor errors caught pre-commit | 7 | 7 | 23 |
 | Orchestrator G6 catches fixed pre-push | 2 | 3 | 1 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 6 |
+| Human-only interventions | 2 | 5 | 7 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

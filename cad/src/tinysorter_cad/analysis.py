@@ -1,7 +1,7 @@
 """Engineering numbers measured on the solids themselves."""
 
 from dataclasses import dataclass
-from math import acos, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
+from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
 
 from build123d import Compound, Location, Plane, Pos, Shape, Solid, Vector, Vertex
 from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt
@@ -17,6 +17,7 @@ from .core import MATERIALS, box, child, leaves
 from .drum import deck_sides, hub, top_collar
 from .export import laser_sheets
 from .feeder import c2_frame, channel_center, tube_frame
+from .frame import motor_axis
 from .params import PRESETS, SorterConfig
 
 G = 9.81
@@ -325,6 +326,36 @@ def belt(cfg: SorterConfig, inertia: float, seconds: float) -> dict:
             "margin": round(rated / pull, 2), "tension_at_motor_limit_n": round(motor, 1)}
 
 
+def belt_pitch_length_mm(cfg: SorterConfig, shift: float | None = None) -> float:
+    """Exact pitch length of the open belt, with the motor moved `shift` mm along its slots."""
+    if shift is not None:
+        cfg = cfg.with_(motor_shift=shift)
+    centres = hypot(motor_axis(cfg), motor_axis(cfg))
+    big, small = cfg.wheel_teeth / pi, cfg.pulley_teeth / pi  # pitch radii of 2 mm teeth
+    lean = asin((big - small) / centres)
+    return 2 * centres * cos(lean) + pi * (big + small) + 2 * lean * (big - small)
+
+
+def belt_shift_mm(cfg: SorterConfig, length: float) -> float:
+    """Where the motor sits, along its slots, when a belt of this pitch length is taut."""
+    low, high = -50.0, 50.0
+    for _ in range(50):
+        middle = (low + high) / 2
+        low, high = (middle, high) if belt_pitch_length_mm(cfg, middle) < length else (low, middle)
+    return low
+
+
+STOCK_BELTS = {f"{length}-2GT-10": length for length in (950, 960)}
+
+
+def belt_fit(cfg: SorterConfig) -> dict:
+    t = cfg.belt_slot_travel
+    return {"pitch_length_mm": {f"{s:+.0f}": round(belt_pitch_length_mm(cfg, s), 2)
+                                for s in (-t, 0.0, t)},
+            "motor_shift_for_stock_belt_mm": {name: round(belt_shift_mm(cfg, length), 2)
+                                              for name, length in STOCK_BELTS.items()}}
+
+
 # A full bin on a table -----------------------------------------------------------
 
 # How a bin on a table can be loaded; see `forward_payload` for the last three
@@ -493,7 +524,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
     spec = upper_spec(cfg, 45)
     sheets = laser_sheets(cfg)
     printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))
-               if s.label in ("bearing_housing", "motor_bracket", "top_collar", "magnet_cap")}
+               if s.label in ("bearing_housing", "motor_bracket", "tensioner_slide", "top_collar", "magnet_cap")}
     fdm = fdm_parts(sorter)
 
     def margins(inertia):
@@ -516,6 +547,8 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "drum_inertia_loaded_kg_m2": round(loaded.inertia_z, 3),
         "belt_reduction": round(cfg.reduction, 2),
         "nema23_margin_loaded": margins(loaded.inertia_z),
+        "belt_fit": belt_fit(cfg),
+        "motor_bracket_g": round(printed["motor_bracket"].volume * MATERIALS["print"].density * 1e-6),
         "belt_180deg_2s": belt(cfg, loaded.inertia_z, 2),
         "45deg_bin_on_a_table": bin_on_a_table(cfg, spec),
         "45deg_bin_hook_load_n": round(hook_load(cfg, spec), 2),

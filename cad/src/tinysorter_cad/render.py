@@ -18,10 +18,11 @@ from .analysis import (
 from .assembly import build_sorter, sub
 from .bins import bin_solids, payload, upper_spec
 from .chute import hinge, hood_roof, hood_throat, joint_z
-from .core import MATERIALS, box, child, leaves, part
+from .core import MATERIALS, box, child, cyl, leaves, part
 from .drum import assembly_gauges, bearing_z, deck_sides, hub, magnet_top
 from .export import edge_segments, laser_sheets
 from .feeder import c2_frame, channel_center, tube_frame
+from .frame import SCREW_SIDE, beside, bracket_z, tensioner_axis
 from .params import GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
 
 INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
@@ -392,18 +393,7 @@ def detail_bin(path: Path) -> Path:
     callout(x, v8, (12, -46, zb + 37), "ears for the gantry beam", (240, 930))
     callout(x, v8, (16.7, 19.9, zb + 13), "round register", (1040, 700))
 
-    # Belt tensioning slots, motor lifted off
-    m = -cfg.motor_offset
-    base = [s for n in ("motor_bracket", "gt2_belt", "pulley_20t", "bracket_screws") for s in leaves(drive[n])]
-    base += [s for s in leaves(sub(sorter, "frame")) if s.label.startswith(("post", "base_beam"))]
-    keep = box(-345, -190, -345, -190, 5, 95)
-    v9 = View((m - 2, m - 2, 70), -90, 90, 150)
-    y = shoot(_cut(base, keep), [v9])[0]
-    d = 33.3 / 2**0.5
-    callout(y, v9, (m + d, m - d, 73), f"M5 slot, \u00b1{cfg.belt_slot_travel:.0f} along the belt", (880, 930))
-    callout(y, v9, (m - 13, m + 13, 72), "pilot recess, \u00d838.1 + 0.6", (300, 90))
-    callout(y, v9, (m + 5, m + 5, 66), "shaft slot", (900, 90))
-    callout(y, v9, (-320, m + 9, 40), "screw into the base beam", (260, 930))
+    motor_tiles = _motor_tiles(cfg, sorter, drive)
 
     # Gauge on the shaft
     comb = extrude(Plane.XZ * assembly_gauges(cfg)["level_gauge"], amount=cfg.ply / 2, both=True)
@@ -428,7 +418,7 @@ def detail_bin(path: Path) -> Path:
     callout(q, v13, (125, 0, top), "upper and bottom dividers and a deck rib\nin one plane with the slot", (800, 780))
     callout(q, v13, polar3(130, 45, top), "every other upper divider\nlies between two ribs", (330, 330))
 
-    return sheet("Hub on the bare 2020 shaft, laser-cut bins, shaft head and motor slots  (mm)", [
+    return sheet("Hub on the bare 2020 shaft, laser-cut bins, shaft head and motor bracket  (mm)", [
         ("Hub level with four of eight bins", a),
         ("The hub alone: plywood rings on two small collars", h),
         ("Section along a side wall: hook, ledge and tabs", b),
@@ -437,12 +427,65 @@ def detail_bin(path: Path) -> Path:
         ("Worst cases on a flat table: LEGO packed against the front", tables[1]),
         ("Section through the shaft head", e),
         ("Sensor holder lifted off its register", x),
-        ("Motor bracket from above, motor removed", y),
+        *motor_tiles,
         ("Assembly gauge between two levels", g),
         _sheet_tile(cfg, "bin_45deg_3mm", "DXF, upper 45\u00b0 bin", (300, 300)),
         _sheet_tile(cfg, "bin_30deg_bottom_3mm", "DXF, bottom 30\u00b0 bin", (400, 300)),
         ("Drum in plan, one quarter: dividers, ribs and shaft share a grid", q),
-        _sheet_tile(cfg, "deck_ribs_6mm", "DXF, deck ribs", (400, 300))], path)
+        _sheet_tile(cfg, "deck_ribs_6mm", "DXF, deck ribs", (400, 300)),
+        _sheet_tile(cfg, "hub_rings_3mm", "DXF, rings of one hub", (400, 300))], path)
+
+
+def _motor_tiles(cfg: SorterConfig, sorter, drive):
+    """The motor bracket and its belt tensioner: from above, from below, from outside and cut."""
+    m, (low, top) = -cfg.motor_offset, bracket_z(cfg)
+    names = ("motor_bracket", "gt2_belt", "pulley_20t", "bracket_screws", "belt_tensioner")
+    base = [s for n in names for s in leaves(drive[n])]
+    beams = [s for s in leaves(sub(sorter, "frame")) if s.label.startswith(("post", "base_beam"))]
+    motor = [s for n in ("nema23", "motor_bolts") for s in leaves(drive[n])]
+    corner = box(-345, -165, -345, -165, 5, 150)
+
+    def at(u, v, z):
+        """Point `u` mm from the drum axis along the belt axis and `v` mm beside it."""
+        return -(u + v) * 0.5**0.5, -(u - v) * 0.5**0.5, z
+
+    centre = -m * 2**0.5
+    v1 = View((-255, -255, 70), -90, 90, 200)
+    a = shoot(_cut(base + beams, corner), [v1])[0]
+    callout(a, v1, at(centre, -33.3, top), f"M5 slot, \u00b1{cfg.belt_slot_travel:.0f} along the belt", (860, 930))
+    callout(a, v1, at(centre, 19, top - 2), "pilot recess, \u00d838.1 + 0.6,\n7 mm left under it", (960, 560))
+    callout(a, v1, at(centre - 12, 0, low), "shaft slot", (560, 90))
+    for x, y in ((-320, -196), (-320, -256)):
+        callout(a, v1, (x, y, 40), "four M5 screws,\ntwo in each beam", (130, 350))
+
+    v2 = View((-262, -262, 62), 28, -38, 195)
+    b = shoot(_cut(base, corner) + motor, [v2])[0]
+    callout(b, v2, (-275, -212, 52), "edge rib, one on each leg", (930, 930))
+    callout(b, v2, (-256, -300, 46), "middle rib", (190, 90))
+    callout(b, v2, (-275.6, -245, 52), "slide: holds the nuts of two motor\nbolts and of the tensioner", (330, 930))
+
+    # from outside, with a 4 mm key in the screw
+    seat = tensioner_axis(cfg)
+    key = part(seat * cyl(2.3, 5, 90), "key", "print_flap")
+    outside = [s for s in leaves(sub(sorter, "frame"))
+               if s.label.startswith(("post", "base_beam", "corner_bracket"))]
+    v3 = View((-290, -290, 68), -146, 20, 190)
+    c = shoot(_cut(base + outside, corner) + motor + [key], [v3])[0]
+    callout(c, v3, (seat * Pos(0, 0, 70)).position, "4 mm key goes straight in,\npast the corner post", (300, 930))
+    callout(c, v3, (-320, -196, 38), "base screw, reached\nfrom above", (170, 330))
+
+    # cut along the screw, seen square to the belt axis
+    v4 = View(at(405, SCREW_SIDE, 60), 135, 0, 100)
+    d = shoot(_cut(base + motor + outside, beside(300, 470, -60, SCREW_SIDE, 5, 130)) + [key], [v4])[0]
+    z = seat.origin.Z
+    callout(d, v4, at(423, SCREW_SIDE, z - 6), "boss of the bracket", (900, 760))
+    callout(d, v4, at(400.3, SCREW_SIDE, z - 3.5), "M5 nut in the slide", (560, 900))
+    callout(d, v4, at(431, SCREW_SIDE, z + 2), "head of the M5 \u00d7 40 screw:\ntightening it pulls the motor out", (900, 90))
+    callout(d, v4, at(389, SCREW_SIDE, z), "room for the end", (190, 800))
+    return [("Motor bracket from above, motor removed", a),
+            ("Motor bracket from below: ribs and belt tensioner", b),
+            ("Belt tensioner from outside the frame, key in place", c),
+            ("Section along the tensioner screw", d)]
 
 
 def shaft_whole(sorter):
