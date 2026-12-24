@@ -1,0 +1,102 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cad/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+
+      - name: Install locked CAD dependencies
+        working-directory: cad
+        run: uv sync --locked --no-dev
+
+      - name: Build 3D viewer, DXFs and BOM
+        working-directory: cad
+        run: uv run tinysorter-cad build
+
+      - name: Assemble site
+        run: |
+          mkdir -p _site
+          cp cad/out/viewer.html _site/
+          cp cad/out/*.dxf _site/
+          for f in index.html bom.html bom.json; do
+            if [ -f "cad/out/$f" ]; then
+              cp "cad/out/$f" _site/
+            fi
+          done
+          if [ ! -f _site/index.html ]; then
+            {
+              cat <<'EOF'
+          <!DOCTYPE html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>tinysorter 3D viewer & DXFs</title>
+            <style>
+              body { font: 16px/1.5 system-ui, sans-serif; margin: 0; padding: 24px; background: #eef1f4; color: #1d2733; }
+              main { max-width: 680px; margin: 0 auto; background: #fff; padding: 20px 24px; border-radius: 12px; }
+              h1 { margin-top: 0; font-size: 24px; }
+              .cta { display: inline-block; padding: 12px 18px; background: #14606b; color: #fff; text-decoration: none; border-radius: 8px; font-weight: 600; margin: 6px 0 18px; }
+              ul { padding-left: 20px; }
+              li { margin: 6px 0; }
+              a { color: #14606b; }
+            </style>
+          </head>
+          <body>
+            <main>
+              <h1>tinysorter</h1>
+              <p>Interactive 3D viewer and laser-cut DXF pack (2+1 baseline).</p>
+              <a class="cta" href="viewer.html">Open 3D Viewer</a>
+              <h2>Laser-cut DXFs</h2>
+              <ul>
+          EOF
+              for d in _site/*.dxf; do
+                name=$(basename "$d")
+                echo "                <li><a href=\"$name\" download>$name</a></li>"
+              done
+              cat <<'EOF'
+              </ul>
+            </main>
+          </body>
+          </html>
+          EOF
+            } > _site/index.html
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
