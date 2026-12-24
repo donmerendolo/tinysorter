@@ -29,7 +29,7 @@ jobs:
 
       - name: Install locked CAD dependencies
         working-directory: cad
-        run: uv sync --locked --no-dev
+        run: uv sync --frozen --no-dev
 
       - name: Build 3D viewer, DXFs and BOM
         working-directory: cad
