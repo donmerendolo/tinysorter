@@ -82,6 +82,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 
 | If you want to… | Read |
 |---|---|
+| Run the `v0.6` bench tests, kerf calibration and `2+1` cut list | [Prototyping 01 · Bench tests & first cuts](docs/prototyping/01-v06-bench-tests-and-first-cuts.md) |
 | Explore the parametric CAD, DXFs and offline viewer | [`cad/README.md`](cad/README.md) |
 | See the proposed architecture and remaining open items | [ADR 0002 · Inverted drum architecture](docs/adr/0002-inverted-drum-architecture.md) |
 | Understand the physics, bulk loaders, electronics and real BOM | [03 · Inverted drum: architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
@@ -103,6 +104,7 @@ tinysorter/
 │   ├── concepts/       original hand-drawn concept sketch (PDF + PNG)
 │   ├── research/       V2 audit, 7 principles, inverted drum, part distributions
 │   ├── adr/            architecture decision records
+│   ├── prototyping/    v0.6 physical bench tests, kerf calibration and cut list
 │   ├── devlog/         session logs
 │   └── agents/         multi-agent methodology and verification gates
 ├── reference/          local only (gitignored): basicallysource repos, CAD & CSV scripts
