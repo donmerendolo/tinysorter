@@ -493,7 +493,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
     spec = upper_spec(cfg, 45)
     sheets = laser_sheets(cfg)
     printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))
-               if s.label in ("bearing_housing", "motor_bracket", "top_collar")}
+               if s.label in ("bearing_housing", "motor_bracket", "top_collar", "magnet_cap")}
     fdm = fdm_parts(sorter)
 
     def margins(inertia):

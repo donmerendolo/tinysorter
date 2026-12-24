@@ -2,7 +2,7 @@
 
 **A smaller, lower-cost LEGO sorting machine for educational robotics, school clubs and hobbyists.**
 
-> **Status: parametric CAD v0.4 (pre-prototype)** (December 2026). No machine has been built or physically tested yet. This repository holds the engineering analysis, real-data part study, cost breakdown, and a parametric `build123d` model (`c1_c4` + `helical`) with **8 laser DXFs**, STEP AP242, an offline WebGL 2 viewer, and **120 automated checks**.
+> **Status: parametric CAD v0.5 (pre-prototype)** (December 2026). No machine has been built or physically tested yet. This repository holds the engineering analysis, real-data part study, cost breakdown, and a parametric `build123d` model (`2+1` baseline, `c1_c4` + `helical`) with **10 laser DXFs** (9 fit `400 × 300 mm`), STEP AP242, an offline WebGL 2 viewer, and **127 automated checks (0 warnings)**.
 
 ## What it is
 
@@ -28,7 +28,7 @@ In Sorter V2, an active chute spins inside a static tower carrying servos, PCBs 
 3. One fixed-servo flap opens for that level and guides the piece into its bin.
 4. If no flap opens, the piece drops into the rotating multi-sector bottom level for larger `49–80 mm` parts (and fallback discards).
 
-The current baseline is **3 upper small-part levels + 1 rotating bottom level (`3+1`)** with a **24-slot (15°) combinable bin grid**, modeled in CAD `v0.4` as **`3 × (8 × 45°)` upper levels + `1 × (12 × 30°)` `Ø600` bottom ring = 36 laser-cut 3 mm birch plywood bins**. See the [one-page sketch PDF](docs/concepts/idea-tinysorter.pdf), the [CAD README](cad/README.md), the [physics and cost analysis](docs/research/03-inverted-drum-architecture-and-cost.md) and [ADR 0002](docs/adr/0002-inverted-drum-architecture.md).
+The current baseline is **2 upper small-part levels + 1 rotating bottom level (`2+1`)** with a **24-slot (15°) combinable bin grid**, modeled in CAD `v0.5` as **`2 × (8 × 45°)` upper levels + `1 × (12 × 30°)` `Ø600` bottom ring = 28 laser-cut 3 mm birch plywood bins** (with `3+1` = 36 bins still parametrically supported and tested). See the [one-page sketch PDF](docs/concepts/idea-tinysorter.pdf), the [CAD README](cad/README.md), the [physics and cost analysis](docs/research/03-inverted-drum-architecture-and-cost.md) and [ADR 0002](docs/adr/0002-inverted-drum-architecture.md).
 
 ## Real-data validation
 
@@ -49,8 +49,8 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | Target use | High-volume sorting | Team sets, attachments and hobby collections |
 | What rotates | Active chute with servo, PCB and ribbon per layer | Passive bin drum on a rotating 2020 shaft (nothing electrical) |
 | Rotation | 350° max, hard stop | Continuous 360°, shortest path |
-| Levels & bins | 12 or 18 per layer, up to 10 layers | **3+1 levels**, **36** modular bins (`3 × 8×45° + 12×30°` at `Ø600`) |
-| Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.34 m** with C1 (**0.84 m** seat with lift-off helical cartridge) |
+| Levels & bins | 12 or 18 per layer, up to 10 layers | **2+1 levels**, **28** modular bins (`2 × 8×45° + 12×30°` at `Ø600`; `3+1` tested) |
+| Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.16 m** with C1 (**0.67 m** seat with lift-off helical cartridge) |
 | Computer | Dedicated Orange Pi 5 | Existing laptop |
 
 ## The seven design principles
@@ -88,7 +88,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | Check real LEGO part sizes, colors and bin sizing | [04 · Real part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
 | Understand Sorter V2 under the hood | [01 · Technical and cost audit of Sorter V2](docs/research/01-sorter-v2-audit.md) |
 | Read the earlier 1-layer proposal | [ADR 0001](docs/adr/0001-fll-scope-and-design-principles.md) and [02 · Design principles and cost impact](docs/research/02-design-principles-and-cost-impact.md) |
-| Follow session-by-session progress | [Devlog 001 · Kickoff](docs/devlog/001-kickoff-and-research.md), [Devlog 002 · Inverted drum](docs/devlog/002-inverted-drum-concept-and-redesign.md), [Devlog 003 · CAD v0.1–v0.3](docs/devlog/003-parametric-cad-v01-to-v03.md) and [Devlog 004 · CAD v0.4](docs/devlog/004-cad-v04-manufacturable-detail.md) |
+| Follow session-by-session progress | [Devlog 001](docs/devlog/001-kickoff-and-research.md), [002](docs/devlog/002-inverted-drum-concept-and-redesign.md), [003](docs/devlog/003-parametric-cad-v01-to-v03.md), [004](docs/devlog/004-cad-v04-manufacturable-detail.md) and [005 · CAD v0.5](docs/devlog/005-cad-v05-two-plus-one-and-split-chute.md) |
 | Track the multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Check licenses, credits and commercial limits | [ATTRIBUTION.md](ATTRIBUTION.md) |
 

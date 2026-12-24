@@ -11,7 +11,7 @@ from .core import (
     box, cap_screw, countersink, cyl, extrusion, group, nut, part, prism, t_slot_screw, tube,
 )
 from .chute import plate_holes
-from .drum import bearing_z, magnet_top
+from .drum import CAP_ROOF, bearing_z, magnet_top, shaft_z
 from .params import SorterConfig
 
 NEMA23_BOLT = 47.14 / 2  # half the side of the bolt square
@@ -191,7 +191,8 @@ def _sensor_head(cfg: SorterConfig) -> list:
     board = chip + 1.5  # underside of the board, which lies on the holder
     holder = cyl(REGISTER - 0.1, seat, board + 3)
     holder += box(-37.5, 37.5, -28, 28, seat + LIFT, seat + LIFT + 5)
-    holder -= cyl(cfg.bearing_id / 2 + 3, seat - 1, seat + LIFT + 5) + cyl(9.4, seat, board + 4)
+    cavity = shaft_z(cfg)[1] + CAP_ROOF + 0.8  # over the shoulder of the magnet cap
+    holder -= cyl(cfg.bearing_id / 2 + 3, seat - 1, cavity) + cyl(9.4, seat, board + 4)
     holder -= box(-11.7, 11.7, -11.7, 11.7, board, board + 4)
     hardware = []
     flange = seat + LIFT + 5

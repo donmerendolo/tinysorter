@@ -53,7 +53,7 @@
   <p id="hint"></p>
   <h2>Feeder</h2><div class="row" id="variants"></div>
   <h2>View</h2><div class="row" id="views"></div>
-  <h2>Drum angle: <span id="angleText">0</span>°</h2>
+  <h2>Drum angle: <span id="angleText"></span></h2>
   <input type="range" id="angle" min="-180" max="180" step="0.5" value="0" aria-label="Drum angle">
   <div class="row" id="snaps"></div>
   <h2>Open flap</h2><div class="row" id="flaps"></div>
@@ -140,19 +140,21 @@ const q = new URLSearchParams(location.search), rad = d => d * Math.PI / 180;
 let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4";
 let proj = q.get("proj") === "persp" ? "persp" : "ortho";
 let nav = q.get("nav") === "standard" ? "standard" : "catia";
-let flap = +q.get("flap") || 0, spin = +q.get("angle") || 0, edges = true;
+const {levels, upperIndex, bottomIndex} = SCENES[variant];
+let flap = +q.get("flap") <= levels ? +q.get("flap") : 0, edges = true;
+let spin = q.has("angle") ? +q.get("angle") || 0 : upperIndex;  // the drum opens with an upper bin at the chute
 const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
 // `at` is the point in the middle of the view and the pivot of every rotation; right, up and
 // back are the camera axes in the world. Free axes, not angles, so there is no gimbal lock.
-const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: 3300, at: [0, 0, 600]};
+const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: 2900, at: [0, 0, 560]};
 const HALF = Math.tan(rad(14));  // both projections show 2 * HALF * dist mm at the target
 
 function frameAll() {
   const person = !hidden.has(HUMAN);
-  cam.dist = person ? 4700 : 3300;
-  cam.at = [10, person ? 200 : 0, person ? 760 : 600]; draw();
+  cam.dist = person ? 4700 : 2900;
+  cam.at = [10, person ? 200 : 0, person ? 760 : 560]; draw();
 }
 function setView(name) {
   const [y, t] = VIEWS[name].map(rad);
@@ -372,16 +374,16 @@ function choices(host, options, isOn, choose) {
 }
 const sync = () => {
   document.querySelectorAll("button").forEach(b => b.sync && b.sync());
-  $("hint").textContent = HINTS[nav]; $("angle").value = spin; $("angleText").textContent = spin;
+  $("hint").textContent = HINTS[nav]; $("angle").value = spin; $("angleText").textContent = degrees(spin);
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
 choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
 choices($("variants"), [["c1_c4", "C1–C4"], ["helical", "Helical"]], k => k === variant, k => { variant = k; buildTree(); });
 choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
 choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
-const bottom = SCENES.c1_c4.bottomIndex;
-choices($("snaps"), [[0, "Upper bins 0°"], [bottom, `Bottom bins ${bottom}°`.replace("-", "−")]], k => k === spin, k => spin = k);
-choices($("flaps"), [[0, "None"], ...Array.from({length: SCENES.c1_c4.levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
+const degrees = v => `${v}°`.replace("-", "−");
+choices($("snaps"), [[upperIndex, "Upper bins " + degrees(upperIndex)], [bottomIndex, "Bottom bins " + degrees(bottomIndex)]], k => k === spin, k => spin = k);
+choices($("flaps"), [[0, "None"], ...Array.from({length: levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
 $("angle").oninput = e => { spin = +e.target.value; sync(); draw(); };
 
 // Cursors ----------------------------------------------------------------

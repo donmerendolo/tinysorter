@@ -7,11 +7,11 @@ import struct
 from functools import lru_cache
 from importlib.resources import files
 from itertools import combinations
-from math import cos, hypot, radians, sin, tan
+from math import atan2, cos, degrees, hypot, radians, sin, tan
 
 import ezdxf
 import pytest
-from build123d import Axis, Box, Edge, GeomType, Location, Plane, Pos, Vector, Vertex, extrude, import_step
+from build123d import Axis, Box, Compound, Edge, GeomType, Location, Plane, Pos, Vector, Vertex, extrude, import_step
 from nanocct.OSD import OSD_ThreadPool
 
 from tinysorter_cad import analysis
@@ -21,7 +21,7 @@ from tinysorter_cad.bins import (
     upper_spec, write_dxf,
 )
 from tinysorter_cad.chute import (
-    build_chute, hinge, hood_roof, hood_throat, open_flap_face, set_flaps,
+    build_chute, hinge, hood_roof, hood_throat, joint_z, open_flap_face, set_flaps, sill_low,
 )
 from tinysorter_cad.core import MODULES, box, child, cyl, leaves
 from tinysorter_cad.drum import assembly_gauges, build_drum, deck_sketch, hub
@@ -38,6 +38,10 @@ OSD_ThreadPool.DefaultPool_s().Init(1)
 CFG = PRESETS["c1_c4"]
 HELICAL = PRESETS["helical"]
 STATIONARY = [n for n in SUBASSEMBLIES if n != "drum"]
+
+
+TALL = CFG.with_(upper_bin_angles=(45, 45, 45))  # the 3+1 machine
+LEVELS = (1, 2)
 
 
 def solids(sorter, *names):
@@ -67,14 +71,14 @@ def variant(request):
 
 # Interference ------------------------------------------------------------
 
-@pytest.mark.parametrize("angle", [-7.5, 0, 7.5, 15, 22.5, 30, 45])
+@pytest.mark.parametrize("angle", [-30, -22.5, -15, -7.5, 0, 7.5, 22.5])
 def test_drum_never_touches_the_fixed_machine(angle):
     """Every flap closed, then each one open. An open flap is the only part that moves, so it
     alone is checked again."""
     sorter = build_sorter(CFG, angle)
     drum = solids(sorter, "drum")
     assert analysis.interferences(drum, solids(sorter, *STATIONARY)) == []
-    for level in (1, 2, 3):
+    for level in LEVELS:
         chute = sub(build_sorter(CFG, angle, level), "chute")
         flap = [s for n in ("flap", "linkage") for s in leaves(child(chute, f"{n}_{level}"),
                                                               chute.location)]
@@ -83,8 +87,8 @@ def test_drum_never_touches_the_fixed_machine(angle):
 
 
 def test_interference_check_detects_a_real_clash():
-    """Positive control. At 22.5 deg the bin walls point at the hoods, 4.2 mm away."""
-    sorter = build_sorter(CFG, 22.5)
+    """Positive control. At 0 deg the bin walls point at the hoods, 4.2 mm away."""
+    sorter = build_sorter(CFG, 0)
 
     def hits(shift):
         chute = [s.moved(Location((-shift, 0, 0))) for s in solids(sorter, "chute")]
@@ -229,11 +233,11 @@ def test_drop_column_clears_the_30_deg_dividers():
     assert upper < 0
 
 
-@pytest.mark.parametrize("level", [1, 2, 3])
+@pytest.mark.parametrize("level", LEVELS)
 def test_open_flap_rests_on_the_outer_wall(level):
     chute = posed_chute(level)
     flaps = {c.label: next(leaves(c)) for c in chute.children if c.label.startswith("flap")}
-    wall = by_label(chute, "chute_outer_wall")
+    wall = by_label(chute, "chute_upper_outer_wall")
     gaps = {name: f.distance_to(wall) for name, f in flaps.items()}
     assert 0 < gaps.pop(f"flap_{level}") < 0.5
     assert all(gap > 85 for gap in gaps.values())
@@ -248,7 +252,7 @@ def test_open_flap_rests_on_the_outer_wall(level):
 
 
 def test_reposing_is_repeatable():
-    for flap in (1, 3, None):
+    for flap in (1, 2, None):
         chute = sub(build_sorter(CFG, 10, flap), "chute")
         assert chute.bounding_box().min.Z == pytest.approx(CFG.chute_bottom_z, abs=0.01)
         assert chute.location.position.X == pytest.approx(CFG.chute_x)
@@ -273,8 +277,7 @@ def test_shingle_lip_hides_the_gap():
     assert box_.max.X - nose >= 2.5, "the flap does not reach over the lip"
 
     def top(solid, x):
-        hits = solid.find_intersection_points(Axis((x, 0, 2000), (0, 0, -1)))
-        return max(p.Z for p, _ in hits)
+        return max(v.Z for v in solid.intersect(Axis((x, 0, 2000), (0, 0, -1))).vertices())
 
     assert 2 < top(flap, nose + 0.05) - top(lip, nose + 0.05) < 7
     heights = [max(top(s, x) for s in (flap, lip) if s.bounding_box().min.X < x < s.bounding_box().max.X)
@@ -286,7 +289,7 @@ def test_shingle_lip_hides_the_gap():
     assert 10 <= rim - sub(sorter, "chute").bounding_box().min.Z <= 15
 
 
-@pytest.mark.parametrize("level", [1, 2, 3])
+@pytest.mark.parametrize("level", LEVELS)
 def test_hood_encloses_the_window(level):
     """From any point over the lip, straight up and both ways sideways end in the hood.
     The feeder plate closes the top of the first one."""
@@ -310,9 +313,9 @@ def test_hood_encloses_the_window(level):
     # The roof is one straight board that leaves the chute wall and ends over the lip
     roof, under = hood_roof(CFG)
     assert len(roof) == 2 and roof[-1][0] < CFG.lip_tip_x
-    assert hood_throat(CFG) >= 48 + 2
+    assert 48 + 6 <= hood_throat(CFG) <= 48 + 8
     # the sill of each mouth reaches down to the closed flap below: no recess to catch a piece
-    if level < 3:
+    if level < CFG.upper_levels:
         below = next(leaves(child(chute, f"flap_{level + 1}"), chute.location)).bounding_box()
         sill = by_label(child(chute, f"hood_{level}"), "hood_sill").bounding_box()
         assert 0 < sill.min.Z - below.max.Z < 1.5
@@ -343,10 +346,10 @@ def _machine(cfg, angle, flap, *names):
 
 
 @pytest.mark.parametrize("flight", [0.0, 1.5], ids=["rolls over the lip", "flies off the lip"])
-@pytest.mark.parametrize("level", [1, 2, 3])
+@pytest.mark.parametrize("level", LEVELS)
 def test_sphere_passability_upper_levels(level, flight):
     """48 mm: down the chute, over the open flap, through the closed mouth, onto the bin floor."""
-    machine = _machine(CFG, 0, level, "frame", "shaft_and_drive", "drum", "chute")
+    machine = _machine(CFG, CFG.upper_index_deg, level, "frame", "shaft_and_drive", "drum", "chute")
     path = analysis.ball_path_upper(CFG, level, 48, flight=flight)
     hits, gap = analysis.ball_passage(path, 48, machine)
     assert hits == [] and gap > 0.05
@@ -357,15 +360,15 @@ def test_sphere_passability_upper_levels(level, flight):
 
 
 def test_sphere_passability_detects_a_blocked_mouth():
-    """Positive controls: a 56 mm ball is wider than the mouth, and a 48 mm ball meets a brick that
+    """Positive controls: a 60 mm ball is wider than the mouth, and a 48 mm ball meets a brick that
     is stuck on the lip or a flap that did not open."""
-    machine = [s for s in _machine(CFG, 0, 2, "chute") if s.label.startswith("hood")]
-    assert analysis.ball_passage(analysis.ball_path_upper(CFG, 2, 56), 56, machine)[0]
+    machine = [s for s in _machine(CFG, CFG.upper_index_deg, 2, "chute") if s.label.startswith("hood")]
+    assert analysis.ball_passage(analysis.ball_path_upper(CFG, 2, 60), 60, machine)[0]
     path, x = analysis.ball_path_upper(CFG, 2, 48), CFG.lip_tip_x + 10
     brick = box(x, x + 8, -8, 8, CFG.level_z(2) + CFG.lip_tip_z, CFG.level_z(2) + CFG.lip_tip_z + 18)
     brick.label = "brick"
     assert analysis.ball_passage(path, 48, [brick])[0]
-    shut = [s for s in _machine(CFG, 0, None, "chute") if s.label == "flap_panel"]
+    shut = [s for s in _machine(CFG, CFG.upper_index_deg, None, "chute") if s.label == "flap_panel"]
     assert analysis.ball_passage(path, 48, shut)[0]
 
 
@@ -408,20 +411,23 @@ def test_chute_panels_lock_together():
     """Every joint: the tabs lie in their slots with no more play than the fit, never in contact."""
     chute = posed_chute()
     walls = {s.label: s for s in leaves(child(chute, "chute_walls"))}
-    pairs = [(walls[a], walls[b]) for a in ("chute_side_left", "chute_side_right")
-             for b in ("chute_outer_wall", "chute_inner_wall")]
-    for level in (1, 2, 3):
+    pairs = [(walls[f"chute_{half}_side_{side}"], walls[f"chute_{half}_{wall}"])
+             for half, wall in (("upper", "outer_wall"), ("lower", "outer_wall"), ("lower", "inner_wall"))
+             for side in ("left", "right")]
+    for level in LEVELS:
         hood = {s.label: s for s in leaves(child(chute, f"hood_{level}"))}
         cheeks = hood["hood_cheek_left"], hood["hood_cheek_right"]
         pairs += [(c, hood[p]) for c in cheeks for p in ("hood_roof", "hood_lip", "hood_sill")]
-        pairs += [(w, hood["hood_sill"]) for w in (walls["chute_side_left"], walls["chute_side_right"])]
+        pairs += [(w, hood["hood_sill"]) for w in (walls["chute_upper_side_left"], walls["chute_upper_side_right"])]
     for a, b in pairs:
         assert analysis.common_volume(a, b) < 1e-3
         assert a.distance_to(b) <= CFG.joint_fit + 0.02, (a.label, b.label)
         # a tab really is inside: pulling the parts 2 mm apart along the tab does not free it,
         # moving them across it does clash
         assert analysis.common_volume(a, b.moved(Location((0, 0, 1)))) > 1, (a.label, b.label)
-    for s in leaves(child(chute, "chute_walls")):
+    for s in walls.values():
+        if s.label.startswith("m3"):
+            continue
         assert min(s.bounding_box().size) >= 3 - 1e-6
 
 
@@ -430,7 +436,7 @@ def test_chute_is_bolted_to_the_plate_and_to_the_post():
     chute = sub(sorter, "chute")
     mounts = list(leaves(child(chute, "chute_mounts"), chute.location))
     plate, post = by_label(sorter, "feeder_plate"), by_label(sorter, "chute_post")
-    walls = list(leaves(child(chute, "chute_walls"), chute.location))
+    walls = [s for s in leaves(child(chute, "chute_walls"), chute.location) if s.label.startswith("chute")]
     screws = [s for s in mounts if s.label.startswith("m3_screw")]
     for name in ("chute_flange_left", "chute_flange_right"):
         flange = by_label_in(mounts, name)
@@ -438,15 +444,15 @@ def test_chute_is_bolted_to_the_plate_and_to_the_post():
         both = [s for s in screws if s.distance_to(flange) < 0.2]
         assert sum(s.distance_to(plate) < 0.2 for s in both) == 2
         assert sum(min(s.distance_to(w) for w in walls) < 0.2 for s in both) == 2
-    for name in ("chute_bracket_1", "chute_bracket_2"):
+    for name, count in (("chute_bracket_1", 4), ("chute_bracket_2", 2)):  # the first clamps the joint
         bracket = by_label_in(mounts, name)
         assert bracket.distance_to(post) < 0.3
-        assert sum(s.distance_to(bracket) < 0.2 for s in screws) == 2
+        assert sum(s.distance_to(bracket) < 0.2 for s in screws) == count
     assert sum(s.label.startswith("t_slot") and s.distance_to(post) < 0.5 for s in mounts) == 2
 
 
 def test_chute_comes_out_without_loosening_the_frame():
-    """Bins off, screws out: down below the top beams, sideways past the post, in and out."""
+    """Bins off, mounting screws out, joint left alone: down below the top beams, sideways past the post, in and out."""
     sorter = build_sorter(CFG)
     loose = ("m3", "t_slot")
     chute = [s for s in solids(sorter, "chute") if not s.label.startswith(loose)]
@@ -458,13 +464,72 @@ def test_chute_comes_out_without_loosening_the_frame():
         assert analysis.interferences([s.moved(Location(step)) for s in chute], fixed) == [], step
 
 
-@pytest.mark.parametrize("level", [3, 2, 1])
+def test_the_cuff_comes_off_alone():
+    """The six lower screws of the joint out, with the bottom bins off: down 30 mm, then sideways.
+    Upper chute, mouths, splice plates, brackets and upper bins stay where they are."""
+    sorter = build_sorter(CFG)
+    chute = [s for s in solids(sorter, "chute") if not s.label.startswith("m3")]
+    cuff = [s for s in chute if s.label.startswith("chute_lower")]
+    assert len(cuff) == 4
+    drum = sub(sorter, "drum")
+    rest = [s for c in child(drum, "bottom_ring").children if c.label.startswith("bin")
+            for s in leaves(c, drum.location)]
+    assert analysis.interferences([s.moved(Location((0, 0, -30))) for s in cuff], rest) != []  # so: bins off
+    below = CFG.deck_top + CFG.bottom_wall_height + 1
+    fixed = [s for s in chute if s not in cuff] + solids(sorter, "frame", "shaft_and_drive")
+    fixed += [s for s in solids(sorter, "drum")
+              if s.bounding_box().min.Z > below - 1 or s.label.startswith(("shaft", "deck", "bottom", "locator"))]
+    path = [(0, 0, -3), (0, 0, -8), (0, 0, -15), (0, 0, -30), *((0, y, -30) for y in range(20, 520, 40))]
+    for step in path:
+        assert analysis.interferences([s.moved(Location(step)) for s in cuff], fixed) == [], step
+
+
+def test_chute_joint_is_flush_and_positively_held():
+    """Upper chute and cuff butt together, and inside they are one straight 90 x 90 mm bore."""
+    walls = {s.label: s for s in leaves(child(posed_chute(), "chute_walls"))}
+    joint = joint_z(CFG)
+    rim, lowest = CFG.deck_top + CFG.bottom_wall_height, CFG.lowest_upper_z + sill_low(CFG)
+    assert rim + 20 < joint < lowest
+    for name in ("side_left", "side_right", "outer_wall"):
+        upper, lower = walls[f"chute_upper_{name}"], walls[f"chute_lower_{name}"]
+        assert upper.bounding_box().min.Z == pytest.approx(joint, abs=1e-6)
+        assert upper.distance_to(lower) < 1e-6 and analysis.common_volume(upper, lower) < 1e-3
+    # no step: one plank as wide as the bore touches both halves all along and enters neither
+    h = CFG.chute_inner / 2
+    bore = box(-h, h, -h, h, joint - 15, joint + 8)
+    for s in walls.values():
+        assert analysis.common_volume(bore, s) < 1e-3, s.label
+    for z in (joint - 0.5, joint + 0.5):
+        half = "upper" if z > joint else "lower"
+        for name in (f"{half}_side_left", f"{half}_side_right", f"{half}_outer_wall", "lower_inner_wall"):
+            slice_ = box(-h, h, -h, h, z - 0.1, z + 0.1)
+            gap = slice_.distance_to(walls[f"chute_{name}"])
+            assert gap < 1e-6, (name, z)
+    # positive hold: a splice plate over each side, four bolts in it, two in either half
+    for side in ("left", "right"):
+        plate = walls[f"chute_splice_{side}"]
+        screws = [s for s in leaves(child(posed_chute(), "chute_walls")) if s.label.startswith("m3_screw")
+                  and s.distance_to(plate) < 0.2]
+        assert len(screws) == 4
+        for half in ("upper", "lower"):
+            wall = walls[f"chute_{half}_side_{side}"]
+            assert plate.distance_to(wall) < 1e-6
+            assert sum(s.distance_to(wall) < 0.2 for s in screws) == 2
+    # the cuff passes the rim of the bottom bins with the section it always had
+    cut = [walls[f"chute_lower_{n}"].intersect(box(-60, 60, -60, 60, rim - 1, rim))[0].bounding_box()
+           for n in ("side_left", "side_right", "outer_wall", "inner_wall")]
+    assert max(b.max.Y for b in cut) == pytest.approx(48) and min(b.min.Y for b in cut) == pytest.approx(-48)
+    assert max(b.max.X for b in cut) == pytest.approx(48)
+    assert hypot(CFG.chute_x + 48, 48) + CFG.chute_ring_clearance <= CFG.bottom_ring_outer_radius
+
+
+@pytest.mark.parametrize("level", LEVELS[::-1])
 def test_a_mouth_slides_off_towards_the_drum(level):
     """Four nuts off and the flap open, it comes away past the bushings, the rod and the crank. From
     the bottom up, because each roof covers the joint with the sill above."""
     chute = posed_chute(level)
     hood = [s for s in leaves(child(chute, f"hood_{level}")) if s.label.startswith("hood")]
-    off = [f"hood_{k}" for k in range(level, 4)]
+    off = [f"hood_{k}" for k in range(level, CFG.upper_levels + 1)]
     rest = [s for c in chute.children if c.label not in off for s in leaves(c)]
     for out in (1, 3, 6, 10, 15, 25, 40, 60):
         assert analysis.interferences([s.moved(Location((-out, 0, 0))) for s in hood], rest) == [], out
@@ -490,7 +555,7 @@ def test_pivot_is_a_3_mm_rod_in_7_mm_seats():
     rod = by_label(child(chute, "flap_2"), "pivot_rod")
     assert rod.bounding_box().size.X == pytest.approx(3) and rod.bounding_box().size.Y > 96 + 10
     x, z = hinge(CFG, 2)
-    for name in ("chute_side_left", "chute_side_right"):
+    for name in ("chute_upper_side_left", "chute_upper_side_right"):
         side = by_label(chute, name)
         bore = [f for f in side.faces().filter_by(GeomType.CYLINDER)
                 if hypot(f.axis_of_rotation.position.X - x, f.axis_of_rotation.position.Z - z) < 0.01]
@@ -498,7 +563,7 @@ def test_pivot_is_a_3_mm_rod_in_7_mm_seats():
         # a 683ZZ bearing, 3 x 7 x 3 mm, drops into the same seat
         bearing = Plane(origin=(x, side.bounding_box().min.Y, z), z_dir=(0, 1, 0)) * cyl(3.5, 0, 3)
         assert analysis.common_volume(bearing, side) < 1e-3
-    assert len(list(leaves(child(chute, "bushings")))) == 6
+    assert len(list(leaves(child(chute, "bushings")))) == 2 * CFG.upper_levels
 
 
 def test_flap_edge_cannot_wedge_a_thin_panel():
@@ -507,12 +572,12 @@ def test_flap_edge_cannot_wedge_a_thin_panel():
     chute = posed_chute()
     flap = by_label(child(chute, "flap_2"), "flap_panel")
     x, z = hinge(CFG, 2)
-    for name in ("chute_side_left", "chute_side_right"):
+    for name in ("chute_upper_side_left", "chute_upper_side_right"):
         assert flap.distance_to(by_label(chute, name)) == pytest.approx(0.5, abs=0.01)
 
     def half_width(px):
         ray = Axis((px, 200, z + 60), (0, -1, 0))
-        return max(p.Y for p, _ in flap.find_intersection_points(ray))
+        return max(v.Y for v in flap.intersect(ray).vertices())
 
     faces = flap.intersect(Plane.XY.offset(z + 60))[0].bounding_box()
     middle = (faces.min.X + faces.max.X) / 2
@@ -532,6 +597,61 @@ def test_2020_shaft_passes_through_the_6807_bearing():
     assert shaft.bounding_box().max.Z > bearing.bounding_box().max.Z
     assert by_label(sorter, "top_collar").distance_to(bearing) == pytest.approx(0.05, abs=0.01)
     assert analysis.collar_min_wall(CFG) >= 3.7
+
+
+def _angles_of_walls(parts):
+    """Direction, modulo 180 deg, of the large upright faces of flat radial parts."""
+    out = []
+    for s in parts:
+        normal = s.faces().sort_by(lambda f: f.area)[-1].normal_at()
+        assert abs(normal.Z) < 1e-9
+        out.append((degrees(atan2(normal.Y, normal.X)) + 90) % 180)
+    return out
+
+
+def test_shaft_slots_lie_on_the_shared_grid_lines():
+    """The four T-slots of the shaft, four upper and four bottom dividers and four deck ribs share
+    their planes, in the frame of the drum and at every drum angle."""
+    for turn in (0, CFG.upper_index_deg, CFG.bottom_index_deg):
+        sorter = build_sorter(CFG, turn)
+        drum = sub(sorter, "drum")
+        shaft = by_label(sorter, "shaft_2020")
+        # a slot is open from the surface to 4.3 mm from the axis, but only on its own axis
+        for k in range(4):
+            a = radians(turn + 90 * k)
+
+            def rod(off, r0):
+                p, q = Vector(cos(a), sin(a)), Vector(-sin(a), cos(a)) * off
+                return Edge.make_line(p * r0 + q + Vector(0, 0, 300), p * 12 + q + Vector(0, 0, 300))
+
+            assert rod(0, 4.5).distance_to(shaft) > 0.1 and rod(0, 4).distance_to(shaft) < 1e-6
+            assert rod(3, 8.5).distance_to(shaft) == pytest.approx(rod(-3, 8.5).distance_to(shaft), abs=1e-6)
+            assert rod(3, 8.5).distance_to(shaft) < 0.11
+        ribs = list(leaves(child(drum, "bottom_ring", "deck_ribs"), drum.location))
+        upper, bottom = ([s for s in leaves(drum) if s.label.startswith("side")
+                          and (s.center().Z > CFG.lowest_upper_z) == high] for high in (True, False))
+        for parts, each in ((ribs, 1), (upper, 2 * CFG.upper_levels), (bottom, 2)):
+            found = _angles_of_walls(parts)
+            for line in (0, 90):
+                error = [abs((f - turn - line + 90) % 180 - 90) for f in found]
+                # both ends of a line through the axis, with one rib or two neighbouring walls each
+                assert sum(e < 1e-6 for e in error) == 2 * each, (line, each)
+
+
+def test_square_bores_are_aligned_with_the_shaft():
+    """Four equal flats at 0, 90, 180 and 270 deg in the frame of the drum, on every part."""
+    parts = {s.label: s for s in solids(build_sorter(CFG, 0), "drum")}
+    names = ["hub_ledge", "hub_step", "hub_hook_ring", "shaft_collar_1", "shaft_collar_2", "bottom_deck",
+             "drive_wheel_188t", "shaft_coupler", "top_collar", "magnet_cap"]
+    for name in names:
+        flats = {}
+        for f in parts[name].faces().filter_by(GeomType.PLANE):
+            n, c = f.normal_at(), f.center()
+            if abs(n.Z) < 1e-9 and hypot(c.X, c.Y) < 10.5:
+                flats.setdefault(round(degrees(atan2(-n.Y, -n.X))) % 360, []).append(-n.dot(c))
+        assert set(flats) == {0, 90, 180, 270}, name
+        reach = [r for group in flats.values() for r in group]
+        assert 10 < min(reach) and max(reach) - min(reach) < 1e-6 and max(reach) <= 10.21, name
 
 
 def test_hook_ring_bridges_are_strong_enough():
@@ -600,13 +720,14 @@ def test_sensor_holder_registers_on_the_bearing_housing():
     moving = [s for s in drive if s.label.startswith("as5600")]
     still = [s for s in drive if s not in moving and not s.label.startswith(("m3", "m2"))]
     still += solids(sorter, "drum", "frame")
-    for step in [(0, 0, 5), (0, 0, 10.3), *((x, 0, 10.3) for x in (15, 40, 70, 110))]:
+    for step in [(0, 0, 5), (0, 0, 11.3), *((x, 0, 11.3) for x in (15, 40, 70, 110))]:
         assert analysis.interferences([s.moved(Location(step)) for s in moving], still) == [], step
 
 
 def test_printed_walls_are_thick_enough():
     parts = {s.label: s for s in solids(build_sorter(CFG), "shaft_and_drive", "drum")}
-    for name, least in (("bearing_housing", 4.5), ("motor_bracket", 4.5), ("top_collar", 3.7)):
+    for name, least in (("bearing_housing", 4.5), ("motor_bracket", 4.5), ("top_collar", 3.7),
+                        ("magnet_cap", 4.0)):
         wall, spot = analysis.min_wall(parts[name])
         assert wall >= least, (name, spot)
     # positive control: the 2 mm roof that v0.3 had over the bearing
@@ -678,12 +799,13 @@ def test_fasteners_have_no_helical_threads():
 # Configuration -----------------------------------------------------------
 
 def test_bin_grid():
-    assert CFG.bin_count == 36
+    assert CFG.bin_count == HELICAL.bin_count == 28 and TALL.bin_count == 36
     assert CFG.with_(upper_bin_angles=(45, 60, 90)).bin_count == 8 + 6 + 4 + 12
     for angle in (30, 45, 60, 90):
         walls = [c + angle / 2 for c in bin_centers(angle)]
-        assert all((w - 22.5) % 15 == pytest.approx(0) for w in walls)
-    assert 0 in bin_centers(45)
+        assert all(w % 15 == pytest.approx(0) for w in walls)
+    assert 22.5 in bin_centers(45) and 15 in bin_centers(30)
+    assert (CFG.upper_index_deg, CFG.bottom_index_deg) == (-22.5, -15)
     with pytest.raises(ValueError):
         SorterConfig(upper_bin_angles=(30, 45, 45))
     with pytest.raises(ValueError):
@@ -699,7 +821,7 @@ def test_bin_grid():
 def test_smaller_bottom_ring_still_builds_without_direct_drop():
     small = CFG.with_(bottom_ring_outer_radius=240)
     assert CFG.direct_drop and not small.direct_drop
-    sorter = build_sorter(small, open_flap=3)
+    sorter = build_sorter(small, open_flap=2)
     assert analysis.interferences(solids(sorter, "drum"), solids(sorter, *STATIONARY)) == []
 
 
@@ -710,7 +832,7 @@ def test_minimal_hub_without_big_spool():
     assert [s.label for s in printed] == ["shaft_collar_1", "shaft_collar_2"]
     assert all(s.bounding_box().size.Z <= 12 for s in printed)
     assert analysis.hub_print_mass(CFG) < 0.025
-    shaft = by_label(build_sorter(CFG), "shaft_2020").moved(Location((0, 0, -CFG.level_z(2))))
+    shaft = by_label(build_sorter(CFG, 0), "shaft_2020").moved(Location((0, 0, -CFG.level_z(2))))
     for i, s in enumerate(parts):  # the screws grip the T-slots, nothing cuts into the shaft
         assert analysis.interferences([s], [*parts[i + 1:], shaft]) == []
 
@@ -851,7 +973,8 @@ def test_payload_stays_inside_the_bin():
 def test_report(variant):
     r = analysis.report(variant)
     assert r["loading_mouth_height_mm"] == pytest.approx(
-        {"c1_c4": 1337, "helical": 841}[variant], abs=5)
+        {"c1_c4": 1163, "helical": 667}[variant], abs=2)
+    assert r["bins"] == 28 and r["feeder_plate_height_mm"] == 658
     assert max(r["bounding_box_mm"][:2]) <= 700  # the frame alone is 688 with its feet
     assert r["nema23_margin_loaded"]["180deg_2s"] >= 2
     assert r["belt_180deg_2s"]["margin"] >= 1.3
@@ -863,6 +986,38 @@ def test_report(variant):
         assert r["friction_drive"]["slip_margin"] >= 2
         assert r["friction_drive"]["nema17_margin"] >= 1.5
         assert r["friction_drive_dusty_rubber"]["slip_margin"] >= 1.2
+
+
+@pytest.mark.parametrize("name", PRESETS)
+def test_three_upper_levels_still_build(name):
+    """The 3+1 machine: one more level_pitch, and nothing else changes."""
+    cfg = PRESETS[name].with_(upper_bin_angles=(45, 45, 45))
+    assert cfg.bin_count == 36 and cfg.feeder_plate_top == PRESETS[name].feeder_plate_top + cfg.level_pitch
+    assert cfg.chute_bottom_z == CFG.chute_bottom_z and joint_z(cfg) == joint_z(CFG)
+    assert hood_throat(cfg) == pytest.approx(hood_throat(CFG))
+    for angle, flap in ((cfg.upper_index_deg, 3), (cfg.bottom_index_deg, None), (0, 1)):
+        sorter = build_sorter(cfg, angle, flap)
+        drum = solids(sorter, "drum")
+        fixed = {n: _fixed_parts(sorter, cfg, n) for n in STATIONARY}
+        assert analysis.interferences(drum, [s for v in fixed.values() for s in v]) == []
+        assert analysis.self_interferences(fixed["chute"]) == []
+        assert analysis.interferences(fixed["chute"], fixed["frame"] + fixed["shaft_and_drive"]) == []
+
+
+@pytest.mark.parametrize("level", [1, 2, 3])
+def test_sphere_passes_every_mouth_of_three_levels(level):
+    machine = _machine(TALL, TALL.upper_index_deg, level, "drum", "chute")
+    hits, gap = analysis.ball_passage(analysis.ball_path_upper(TALL, level, 48), 48, machine)
+    assert hits == [] and gap > 0.05
+
+
+def test_report_of_three_levels():
+    r = analysis.report("c1_c4", TALL)
+    assert (r["bins"], r["feeder_plate_height_mm"]) == (36, 852)
+    assert r["loading_mouth_height_mm"] == pytest.approx(1357, abs=2)
+    assert r["drum_mass_loaded_kg"] < 22.7 and r["nema23_margin_loaded"]["180deg_2s"] >= 2
+    assert r["belt_180deg_2s"]["margin"] >= 1.3 and r["bottom_stream_to_divider"]["measured_mm"] == 1.95
+    assert r["tipping_worst_single_column"]["edge_margin_mm"] > 100
 
 
 # Helical cartridge -------------------------------------------------------
@@ -956,9 +1111,20 @@ def test_cartridge_stands_on_its_flat_closed_cap():
 
 SHEETS = {  # parts on each sheet and the bed it needs
     "bin_45deg_3mm": (5, 300, 300), "bin_30deg_bottom_3mm": (6, 400, 300),
-    "chute_3mm": (4, 450, 650), "hood_3mm": (5, 400, 300), "hood_top_3mm": (5, 400, 300),
-    "bottom_deck_locators_3mm": (6, 400, 300), "bottom_deck_6mm": (13, 610, 900),
+    "chute_upper_3mm": (2, 398, 298), "chute_lower_3mm": (7, 398, 298),
+    "hood_3mm": (5, 400, 300), "hood_top_3mm": (5, 400, 300),
+    "bottom_deck_locators_3mm": (6, 400, 300), "bottom_deck_6mm": (1, 600, 600),
+    "deck_ribs_6mm": (12, 400, 300),
     "hub_assembly_gauge_3mm": (2, 300, 300)}
+
+
+def test_only_the_deck_needs_more_than_a_400_mm_bed():
+    big = []
+    for name, faces in laser_sheets(CFG).items():
+        size = Compound(children=faces).bounding_box().size
+        if max(size.X, size.Y) > 400 or min(size.X, size.Y) > 300:
+            big.append(name)
+    assert big == ["bottom_deck_6mm"]
 
 
 def test_every_laser_sheet_is_exported(tmp_path):
@@ -1021,7 +1187,7 @@ def test_glb_keeps_names_and_colours(tmp_path):
     assert set(SUBASSEMBLIES) <= {n.get("name") for n in nodes}
     drum = below("drum", every)
     assert {nodes[i]["name"] for i in drum} == {
-        "shaft_rotor", "level_1", "level_2", "level_3", "bottom_ring"}
+        "shaft_rotor", "level_1", "level_2", "bottom_ring"}
     assert below("side_left", below("bin_L1_1", below("level_1", drum))) is not None
     assert len(below("bottom_ring", drum)) == 15
     assert len(gltf["materials"]) >= 10
@@ -1041,6 +1207,13 @@ def test_viewer_defaults_to_orthographic_and_catia():
     for event in ("mousedown", "auxclick", "contextmenu"):
         handler = PAGE[PAGE.index(f'addEventListener("{event}"'):][:260]
         assert "preventDefault()" in handler, event
+
+
+def test_viewer_opens_on_an_upper_bin():
+    scene = viewer_scene(CFG, [])
+    assert (scene["upperIndex"], scene["bottomIndex"], scene["levels"]) == (-22.5, -15, 2)
+    assert 'q.has("angle") ? +q.get("angle") || 0 : upperIndex' in PAGE
+    assert "[[upperIndex, " in PAGE and "[bottomIndex, " in PAGE
 
 
 def test_viewer_has_catia_cursors_and_rotation_circle():
@@ -1063,7 +1236,7 @@ TREE = {
         "nema23", "motor_bolts", "motor_bracket", "bracket_screws", "pulley_20t", "gt2_belt",
         "lazy_susan_lower", "bearing_6807", "bearing_housing", "as5600_module", "as5600_holder",
         "head_screws", "index_sensor"},
-    "drum": {"shaft_rotor", "level_1", "level_2", "level_3", "bottom_ring"},
+    "drum": {"shaft_rotor", "level_1", "level_2", "bottom_ring"},
     "drum/shaft_rotor": {
         "shaft_2020", "top_collar", "magnet_cap", "encoder_magnet", "m3_grub_screw",
         "drive_wheel_188t", "index_flag", "turntable_upper", "shaft_coupler"},
@@ -1073,10 +1246,12 @@ TREE = {
     "drum/level_2/hub": {"hub_ledge", "hub_step", "hub_hook_ring", "shaft_collar_1", "shaft_collar_2",
                          *(f"t_slot_screw_{i}" for i in range(1, 5))},
     "chute": {"chute_walls", "chute_mounts", "bushings",
-              *(f"{n}_{k}" for n in ("hood", "flap", "linkage") for k in (1, 2, 3))},
-    "chute/chute_walls": {"chute_side_left", "chute_side_right", "chute_outer_wall",
-                          "chute_inner_wall"},
-    "chute/hood_1": MOUTH, "chute/hood_3": MOUTH, "chute/flap_2": FLAP,
+              *(f"{n}_{k}" for n in ("hood", "flap", "linkage") for k in LEVELS)},
+    "chute/chute_walls": {
+        "chute_upper_side_left", "chute_upper_side_right", "chute_upper_outer_wall",
+        "chute_lower_side_left", "chute_lower_side_right", "chute_lower_outer_wall",
+        "chute_lower_inner_wall", "chute_splice_left", "chute_splice_right", "fasteners"},
+    "chute/hood_1": MOUTH, "chute/hood_2": MOUTH, "chute/flap_2": FLAP,
     "chute/linkage_2": {"servo_2", *LINKAGE},
 }
 CRADLE = {"wood_yokes", "aluminum_rails", "roller_shafts", "roller_bearings", "rollers",
@@ -1102,8 +1277,8 @@ def test_viewer_tree_is_the_assembly_tree(variant, tmp_path):
         expected["feeder/roller_cradle"] = CRADLE
     for path, names in expected.items():
         assert {c["n"] for c in at(path)["c"]} == names, path
-    # 24 equal bins share the meshes of their five panels
-    panels = {p["m"] for k in (1, 2, 3) for b in at(f"drum/level_{k}")["c"] if b["n"] != "hub"
+    # 16 equal bins share the meshes of their five panels
+    panels = {p["m"] for k in LEVELS for b in at(f"drum/level_{k}")["c"] if b["n"] != "hub"
               for p in b["c"]}
     assert len(panels) == 5
     path = tmp_path / "viewer.html"
@@ -1182,7 +1357,7 @@ def test_viewer_moves_the_whole_linkage():
 def test_viewer_draws_every_part_where_the_cad_has_it(variant):
     meshes = []
     tree = viewer_scene(PRESETS[variant], meshes)["tree"]
-    sorter = build_sorter(PRESETS[variant])
+    sorter = build_sorter(PRESETS[variant], 0)  # the page turns the drum itself
 
     def bounds(points):
         return [f(axis) for axis in zip(*points, strict=True) for f in (min, max)]

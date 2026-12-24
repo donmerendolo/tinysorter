@@ -6,7 +6,8 @@ defined, and moved to the chute frame at the end.
 """
 
 from functools import lru_cache
-from math import cos, hypot, radians, sin, sqrt, tan
+from itertools import product
+from math import cos, floor, hypot, radians, sin, sqrt, tan
 
 from build123d import (
     Axis, Compound, Edge, Face, Location, Plane, Pos, RevoluteJoint, RigidJoint, Rot, Solid, Vector,
@@ -333,11 +334,25 @@ def _wall_tabs(low: float, high: float, count: int) -> list[tuple[float, float]]
     return [(low + step * (k + 0.5) - 10, low + step * (k + 0.5) + 10) for k in range(count)]
 
 
+SPLICE = 12.0  # screws of the joint, above and below it
+
+
+def joint_z(cfg: SorterConfig) -> float:
+    """Height of the butt joint between the upper chute and the lower cuff: over the rim of the
+    bottom bins, where there is room outside the walls, and under the lowest mouth."""
+    return floor(cfg.lowest_upper_z + sill_low(cfg)) - cfg.chute_joint_drop
+
+
 def _mounts(cfg: SorterConfig) -> tuple[list, list]:
     """Screw positions on the sides (radius, height) and on the outer wall (y, height)."""
-    z = cfg.under_plate - 18
+    z, (low, high) = cfg.under_plate - 18, bracket_heights(cfg)
     return ([(cfg.chute_x + dx, z) for dx in (-5, 35)],
-            [(y, z) for z in bracket_heights(cfg) for y in (-22, 22)])
+            [(y, z) for z in (low - SPLICE, low + SPLICE, high) for y in (-22, 22)])
+
+
+def _splice_bolts(cfg: SorterConfig) -> list[tuple[float, float]]:
+    """Radius and height of the four bolts through each splice plate."""
+    return [(cfg.chute_x + dx, joint_z(cfg) + dz) for dx in (-18, 32) for dz in (-SPLICE, SPLICE)]
 
 
 def plate_holes(cfg: SorterConfig) -> list[tuple[float, float]]:
@@ -347,24 +362,29 @@ def plate_holes(cfg: SorterConfig) -> list[tuple[float, float]]:
 
 
 def bracket_heights(cfg: SorterConfig) -> tuple[float, float]:
-    return cfg.chute_bottom_z + 60, cfg.under_plate - 70
+    """The lower bracket clamps the joint of the outer wall."""
+    return joint_z(cfg), cfg.under_plate - 70
 
 
 @lru_cache(maxsize=None)
 def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
-    """The four flat walls: two sides with closed slots, the outer wall and the lower part of the
-    inner wall. All drawn in true height; the sides over the radius, the others over y."""
+    """The flat walls, all drawn in true height; the sides over the radius, the others over y.
+
+    Upper chute: two sides with closed slots and the outer wall. The mouths are its fourth side.
+    Lower cuff: the same three walls and the inner wall, which runs on past the joint up to the
+    lowest sill and so centres the cuff between the upper sides. The walls butt at one height,
+    and a plate outside each side bridges them. Inside, every pair of walls is one plane."""
     t, fit = cfg.chute_wall, cfg.joint_fit
     inner, outer = cfg.chute_inner / 2, cfg.chute_outer / 2
     front, back = cfg.chute_x - outer, cfg.chute_x + outer
-    z0, z1 = cfg.chute_bottom_z, cfg.feeder_plate_top
+    z0, joint, z1 = cfg.chute_bottom_z, joint_z(cfg), cfg.feeder_plate_top
     rim = cfg.deck_top + cfg.bottom_wall_height + 6  # above it there is room outside the wall
     lower = cfg.lowest_upper_z + sill_low(cfg) - 0.3  # top of the inner wall
     side_bolts, back_bolts = _mounts(cfg)
-    back_tabs = _wall_tabs(rim, cfg.under_plate, 5)
-    front_tabs = _wall_tabs(z0, lower, 2)
+    back_tabs = _wall_tabs(rim, joint, 1) + _wall_tabs(joint, cfg.under_plate, 4)
+    front_tabs = _wall_tabs(z0, joint, 2)
 
-    side = _rect(front, back, z0, z1) + _rect(front - 4, front + 1, z0, lower)
+    side = _rect(front, back, z0, z1) + _rect(front - 4, front + 1, z0, joint)
     side += _rect(back - 1, back + 4.5, rim, cfg.under_plate - 1)
     for a, b in back_tabs:
         side -= _rect(back - t - fit, back + fit, a - fit, b + fit)
@@ -378,15 +398,14 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
         side -= _rect(front - 1, front + t + fit, z + SILL_TAB[0] - fit, z + SILL_TAB[1] + fit)
         for dx, dz in _hood_bolts(cfg):
             side -= _disc(1.6, dx, base + dz)
+    for x, z in side_bolts + _splice_bolts(cfg):
+        side -= _disc(1.6, x, z)
     left = side
     for level in range(1, cfg.upper_levels + 1):
         x, z = servo_axis(cfg, level)
         for dz in (-13.9, 34.6):
             for dx in (-5, 5):
                 left -= _disc(1.6, x + cfg.chute_x + dx, z + dz)
-    for x, z in side_bolts:
-        side -= _disc(1.6, x, z)
-        left -= _disc(1.6, x, z)
 
     def across(low, high, tabs):
         wall = _rect(fit - inner, inner - fit, low, high)
@@ -401,38 +420,53 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
     def facing(x):
         return Plane(origin=(x, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
 
-    return (Panel("chute_side_left", left.face(), _upright(outer), "chute"),
-            Panel("chute_side_right", side.face(), _upright(-inner), "chute"),
-            Panel("chute_outer_wall", rear.face(), facing(back - t), "chute"),
-            Panel("chute_inner_wall", across(z0, lower, front_tabs).face(), facing(front), "chute"))
+    walls = (("side_left", left, _upright(outer)), ("side_right", side, _upright(-inner)),
+             ("outer_wall", rear, facing(back - t)))
+    panels = [Panel(f"chute_{half}_{name}", (sketch & _rect(-500, 500, low, high)).face(), plane, "chute")
+              for half, low, high in (("upper", joint, z1), ("lower", z0, joint))
+              for name, sketch, plane in walls]
+    panels.append(Panel("chute_lower_inner_wall", across(z0, lower, front_tabs).face(),
+                        facing(front), "chute"))
+    plate = _rect(cfg.chute_x - 28, cfg.chute_x + 42, joint - 22, joint + 22)
+    for x, z in _splice_bolts(cfg):
+        plate -= _disc(1.6, x, z)
+    for name, y in (("left", outer + t), ("right", -outer)):
+        panels.append(Panel(f"chute_splice_{name}", plate.face(), _upright(y), "ply"))
+    return tuple(panels)
 
 
 def _walls(cfg: SorterConfig) -> list:
     """The panels as solids, with countersinks for the screw heads that face the pieces."""
-    where = Location((-cfg.chute_x, 0, 0))
-    solids = {p.name: p.solid(cfg.chute_wall).moved(where) for p in chute_panels(cfg)}
+    where, joint = Location((-cfg.chute_x, 0, 0)), joint_z(cfg)
     inner = cfg.chute_inner / 2
     side_bolts, back_bolts = _mounts(cfg)
-    both = [(x - cfg.chute_x, z) for x, z in side_bolts]
+    both = [(x - cfg.chute_x, z) for x, z in side_bolts + _splice_bolts(cfg)]
     left = []
     for level in range(1, cfg.upper_levels + 1):
         both += [(x - cfg.chute_x, z + cfg.level_z(level)) for x, z in _hood_bolts(cfg)]
         x, z = servo_axis(cfg, level)
         left += [(x + dx, z + dz) for dx in (-5, 5) for dz in (-13.9, 34.6)]
     cutters = {
-        "chute_side_left": [((x, inner, z), Y) for x, z in both + left],
-        "chute_side_right": [((x, -inner, z), -Y) for x, z in both],
-        "chute_outer_wall": [((inner, y, z), Vector(1, 0, 0)) for y, z in back_bolts],
+        "side_left": [((x, inner, z), Y) for x, z in both + left],
+        "side_right": [((x, -inner, z), -Y) for x, z in both],
+        "outer_wall": [((inner, y, z), Vector(1, 0, 0)) for y, z in back_bolts],
     }
-    for name, holes in cutters.items():
-        cut = solids[name].cut(*[countersink(at, way).solids()[0] for at, way in holes])
-        solids[name] = part(cut, name, "chute")
-    return list(solids.values())
+    out = []
+    for panel in chute_panels(cfg):
+        solid = panel.solid(cfg.chute_wall).moved(where)
+        _, half, name = panel.name.split("_", 2)
+        holes = [countersink(at, way).solids()[0] for at, way in cutters.get(name, ())
+                 if (at[2] > joint) == (half == "upper")]
+        out.append(part(solid.cut(*holes), panel.name, panel.material) if holes else solid)
+    bolts = [_csk_and_nut((x - cfg.chute_x, side * inner, z), Y * side, 2 * cfg.chute_wall)
+             for side in (LEFT, RIGHT) for x, z in _splice_bolts(cfg)]
+    return [*out, group("fasteners", [s for pair in bolts for s in pair])]
 
 
 def _mount_parts(cfg: SorterConfig) -> list:
-    """What holds the chute: two printed angles under the feeder plate and two on the chute post.
-    Undo their screws, not the frame, and the chute comes out sideways."""
+    """What holds the chute: two printed angles under the feeder plate and two on the chute post, of
+    which the lower one clamps the joint of the outer wall. Undo their screws, not the frame, and
+    the chute comes out sideways."""
     inner, outer, top = cfg.chute_inner / 2, cfg.chute_outer / 2, cfg.under_plate
     side_bolts, back_bolts = _mounts(cfg)
     out, hardware, w = [], [], 5.0
@@ -454,14 +488,14 @@ def _mount_parts(cfg: SorterConfig) -> list:
         out.append(part(angle, name, "print"))
 
     post = cfg.frame_half - cfg.chute_x
-    for z in bracket_heights(cfg):
-        angle = box(outer, outer + w, -30, 30, z - 12, z + 12)
+    for z, rows, half in zip(bracket_heights(cfg), ((-SPLICE, SPLICE), (0,)), (20, 12)):
+        angle = box(outer, outer + w, -30, 30, z - half, z + half)
         angle += box(outer, post + 8, 10.2, 16.2, z - 12, z + 12)
         angle -= _y_cyl(2.7, post, z, 9, 18)
-        for y in (-22, 22):
+        for y, dz in product((-22, 22), rows):
             way = Vector(1, 0, 0)
-            angle -= Plane(origin=(outer - 1, y, z), z_dir=way) * cyl(1.6, 0, w + 2)
-            hardware += _csk_and_nut((inner, y, z), way, cfg.chute_wall + w)
+            angle -= Plane(origin=(outer - 1, y, z + dz), z_dir=way) * cyl(1.6, 0, w + 2)
+            hardware += _csk_and_nut((inner, y, z + dz), way, cfg.chute_wall + w)
         hardware.append(t_slot_screw((post, 0, z), Y, (0, 0, 1), 16.2))
         out.append(part(angle, "chute_bracket", "print"))
     return [*out, group("fasteners", hardware)]

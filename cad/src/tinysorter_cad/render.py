@@ -17,7 +17,7 @@ from .analysis import (
 )
 from .assembly import build_sorter, sub
 from .bins import bin_solids, payload, upper_spec
-from .chute import hinge, hood_roof, hood_throat
+from .chute import hinge, hood_roof, hood_throat, joint_z
 from .core import MATERIALS, box, child, leaves, part
 from .drum import assembly_gauges, bearing_z, deck_sides, hub, magnet_top
 from .export import edge_segments, laser_sheets
@@ -159,7 +159,8 @@ def balls(path, diameter, count):
 def overview(name: str, path: Path) -> Path:
     cfg = PRESETS[name]
     helical = name == "helical"
-    sorter = build_sorter(cfg, open_flap=2)
+    level = cfg.upper_levels
+    sorter = build_sorter(cfg, open_flap=level)
     solids = list(leaves(sorter))
     bb = sorter.bounding_box()
     cx, cz, tall = (bb.min.X + bb.max.X) / 2, bb.max.Z / 2, max(bb.max.Z, 1100) * 1.28
@@ -171,7 +172,7 @@ def overview(name: str, path: Path) -> Path:
     v = views[1]
     left = bb.min.X
     dimension(front, v, (left, 0, 0), (left, 0, mouth),
-              f"{mouth:.0f} cartridge seat" if helical else f"{mouth:.0f} loading", (-95, 0))
+              f"{mouth:.0f} cartridge seat" if helical else f"{mouth:.0f} loading", (-125, 0))
     dimension(front, v, (half + 22, 0, 0), (half + 22, 0, cfg.feeder_plate_top),
               f"{cfg.feeder_plate_top:.0f} plate", (100, 0))
     dimension(front, v, (left, 0, 0), (bb.max.X, 0, 0), f"{bb.size.X:.0f} overall", (0, 75))
@@ -180,18 +181,18 @@ def overview(name: str, path: Path) -> Path:
     v = views[2]
     dimension(side, v, (0, -half, 0), (0, half, 0), f"{2 * half:.0f} frame", (0, 45))
     dimension(side, v, (0, -half, 0), (0, -half, cfg.level_z(1) + cfg.bin_side_height),
-              f"{cfg.level_z(1) + cfg.bin_side_height:.0f} top of bins", (-90, 0))
+              f"{cfg.level_z(1) + cfg.bin_side_height:.0f} top of bins", (-110, 0))
     v = views[3]
     dimension(top, v, (left, bb.min.Y, 0), (bb.max.X, bb.min.Y, 0), f"{bb.size.X:.0f}", (0, 50))
     dimension(top, v, (bb.max.X, bb.min.Y, 0), (bb.max.X, bb.max.Y, 0), f"{bb.size.Y:.0f}",
               (60, 0))
     titles = {"c1_c4": "V2 C1\u2013C4 feeder", "helical": "lift-off helical cartridge replacing C1"}
-    tiles = [("Isometric, flap 2 open", iso),
+    tiles = [(f"Isometric, flap {level} open", iso),
              ("Front (from \u2212Y): drum left, chute right", front),
              ("Side (from +X): chute side", side), ("Top", top)]
     if helical:
         tiles += _cartridge_tiles(cfg, sorter)
-    return sheet(f"tinysorter 3+1, {cfg.bin_count} bins, {titles[name]}  (mm)", tiles, path)
+    return sheet(f"tinysorter {level}+1, {cfg.bin_count} bins, {titles[name]}  (mm)", tiles, path)
 
 
 def _cartridge_tiles(cfg: SorterConfig, sorter):
@@ -305,7 +306,7 @@ def detail_bin(path: Path) -> Path:
     cfg: SorterConfig = PRESETS["c1_c4"]
     spec = upper_spec(cfg, 45)
     solids = bin_solids(cfg, spec)
-    sorter = build_sorter(cfg)
+    sorter = build_sorter(cfg, 0.0)  # shaft square to the view
     front, side = cfg.bin_front_height, cfg.bin_side_height
     ring = side - cfg.hook_arm_height - cfg.hook_lift_play
     shaft = next(s for s in leaves(sub(sorter, "drum")) if s.label == "shaft_2020")
@@ -318,7 +319,8 @@ def detail_bin(path: Path) -> Path:
         return [s.moved(turn) for s in solids]
 
     v1 = View((35, -30, 66), -38, 32, 410)
-    scene = hub_parts + placed(90) + placed(135) + placed(45) + placed(0, 70, 11)
+    square = Location((0, 0, 0), (0, 0, cfg.upper_index_deg))
+    scene = [s.moved(square) for s in hub_parts] + placed(90) + placed(135) + placed(45) + placed(0, 70, 11)
     a = shoot(scene, [v1])[0]
     callout(a, v1, (225, 20, front), "bin lifted 11 mm and pulled out", (860, 930))
     callout(a, v1, (0, -100, 0), "plywood ledge \u00d8200", (330, 930))
@@ -334,11 +336,10 @@ def detail_bin(path: Path) -> Path:
     callout(h, v0, (-40, -58, ring - 3), f"hook ring \u00d8143, 48 slots,\nbridges \u2265 {hook_ring_ligament(cfg):.1f}",
             (230, 130))
 
-    # Section along the left side wall of the bin at 0 deg, seen square on
-    turn = Location((0, 0, 0), (0, 0, -22.5))  # wall plane becomes XZ
+    # Section along the left side wall of a bin on the grid line at 0 deg, square to the shaft
     wall_y = -(cfg.bin_gap / 2 + cfg.ply / 2)
     keep = box(-60, 200, wall_y, 200, -20, 160)
-    section = _cut([s.moved(turn) for s in hub_parts + placed(0) + placed(45)], keep)
+    section = _cut(hub_parts + placed(-22.5) + placed(22.5), keep)
     v2 = View((85, 0, 62), -90, 0, 200)
     b = shoot(section, [v2])[0]
     r1, r2 = cfg.hook_radii[0]
@@ -406,7 +407,7 @@ def detail_bin(path: Path) -> Path:
 
     # Gauge on the shaft
     comb = extrude(Plane.XZ * assembly_gauges(cfg)["level_gauge"], amount=cfg.ply / 2, both=True)
-    comb = part(comb.rotate(Axis.Z, -45), "gauge", "print_flap")
+    comb = part(comb.rotate(Axis.Z, -37.5), "gauge", "print_flap")
     second = [s.moved(Location((0, 0, cfg.level_pitch))) for s in leaves(hub(cfg))]
     long = part((shaft_whole(sorter) & box(-20, 20, -20, 20, cfg.level_z(2) - 40, cfg.level_z(2) + 330)).moved(
         Location((0, 0, -cfg.level_z(2)))), "shaft_2020", "aluminium")
@@ -415,6 +416,17 @@ def detail_bin(path: Path) -> Path:
     callout(g, v10, (75, -75, 60), "3 mm plywood gauge, a tool:\nslide it off when the screws are tight", (850, 560))
     dimension(g, v10, (-100, 0, 0), (-100, 0, cfg.level_pitch), f"{cfg.level_pitch:.0f} pitch", (-90, 0))
     dimension(g, v10, (-71, 0, 0), (-71, 0, ring), f"{ring:.1f}", (-60, 0))
+
+    # One quarter of the drum in plan: the grid lines at 0 and 90 deg are square to the shaft
+    drum = list(leaves(sub(sorter, "drum")))
+    top = cfg.level_z(cfg.upper_levels) + 60
+    walls = [s for s in drum if s.label.startswith(("side", "deck_rib")) and s.center().Z < top + 40]
+    plan = _cut([*walls, shaft_whole(sorter)], box(-10.3, 305, -10.3, 305, 0, top))
+    v13 = View((130, 130, 0), -90, 90, 345)
+    q = shoot(plan, [v13])[0]
+    callout(q, v13, (9, 0, top), "T-slot on the grid line", (420, 960))
+    callout(q, v13, (125, 0, top), "upper and bottom dividers and a deck rib\nin one plane with the slot", (800, 780))
+    callout(q, v13, polar3(130, 45, top), "every other upper divider\nlies between two ribs", (330, 330))
 
     return sheet("Hub on the bare 2020 shaft, laser-cut bins, shaft head and motor slots  (mm)", [
         ("Hub level with four of eight bins", a),
@@ -428,7 +440,9 @@ def detail_bin(path: Path) -> Path:
         ("Motor bracket from above, motor removed", y),
         ("Assembly gauge between two levels", g),
         _sheet_tile(cfg, "bin_45deg_3mm", "DXF, upper 45\u00b0 bin", (300, 300)),
-        _sheet_tile(cfg, "bin_30deg_bottom_3mm", "DXF, bottom 30\u00b0 bin", (400, 300))], path)
+        _sheet_tile(cfg, "bin_30deg_bottom_3mm", "DXF, bottom 30\u00b0 bin", (400, 300)),
+        ("Drum in plan, one quarter: dividers, ribs and shaft share a grid", q),
+        _sheet_tile(cfg, "deck_ribs_6mm", "DXF, deck ribs", (400, 300))], path)
 
 
 def shaft_whole(sorter):
@@ -485,7 +499,7 @@ def detail_chute(path: Path) -> Path:
     lo, hi = cfg.chute_x - cfg.chute_inner / 2, cfg.chute_x + cfg.chute_inner / 2
     dimension(a, v1, (lo, 0, 500), (hi, 0, 500), "90 clear", (0, 0))
     callout(a, v1, (x + 60, 0, z + 55), "flap open against outer wall", (980, 560))
-    callout(a, v1, (90, 0, zl + 6), "bin, level 3", (300, 620))
+    callout(a, v1, (90, 0, zl + 6), f"bin, level {level}", (150, 620))
     callout(a, v1, (165, 0, zl + 212), "straight roof", (330, 300))
     callout(a, v1, (200, 0, cfg.deck_top - 12), "deck ribs", (330, 960))
 
@@ -515,15 +529,15 @@ def detail_chute(path: Path) -> Path:
     ring = child(sub(bottom, "drum"), "bottom_ring")
     base = sub(bottom, "drum").location
     keep = [s for c_ in ring.children if c_.label in (
-        "bottom_deck", "deck_ribs", "deck_locators", *(f"bin_B_{i}" for i in (1, 2, 3)))
+        "bottom_deck", "deck_ribs", "deck_locators", *(f"bin_B_{i}" for i in (2, 3, 4)))
             for s in leaves(c_, base)]
-    lifted = [s.moved(Location((0, 0, 110))) for s in leaves(child(ring, "bin_B_4"), base)]
+    lifted = [s.moved(Location((0, 0, 110))) for s in leaves(child(ring, "bin_B_5"), base)]
     v7 = View((25, 90, 100), -45, 52, 640)
     k = shoot(keep + lifted, [v7])[0]
     callout(k, v7, polar3(166, 165, cfg.deck_top + 3), "locating rings, 3 high, hold\na bin from under its raised floor", (205, 60))
     callout(k, v7, polar3(229, 38, cfg.deck_top + 7), "floors without holes", (960, 90))
     turn = cfg.bottom_index_deg + GRID_ORIGIN_DEG
-    callout(k, v7, polar3(284, turn - 30, cfg.deck_top + 3), "rib tabs key the rings\nto the deck", (1010, 900))
+    callout(k, v7, polar3(284, turn, cfg.deck_top + 3), "rib tabs key the rings\nto the deck", (1010, 900))
 
     # Ball of 80 mm in the bottom bin
     near = [s for n in names for s in leaves(sub(bottom, n))]
@@ -537,7 +551,7 @@ def detail_chute(path: Path) -> Path:
     under += [s for s in near if s.label == "shaft_2020"]
     v5 = View((0, 0, 60), 60, -40, 640)
     e = shoot([s for s in under if not s.label.startswith(("foot", "corner_bracket"))], [v5])[0]
-    callout(e, v5, polar3(230, GRID_ORIGIN_DEG + 60 + cfg.bottom_index_deg, cfg.deck_top - 12),
+    callout(e, v5, polar3(230, GRID_ORIGIN_DEG + 90 + cfg.bottom_index_deg, cfg.deck_top - 12),
             f"{deck_sides(cfg)} ribs, one under every bin wall", (300, 90))
     callout(e, v5, (-138, -177, cfg.wheel_z + 4), f"GT2 belt, {cfg.belt_width:.0f} wide", (300, 930))
 
@@ -551,7 +565,7 @@ def detail_chute(path: Path) -> Path:
     callout(d, v4, (lo, 46.5, zc), f"divider {gap:.2f} mm outside the 90 mm stream", (420, 120))
 
     # A bin wall passing under the lip, nothing cut away
-    turned = build_sorter(cfg, 22.5)
+    turned = build_sorter(cfg, 0.0)
     drum = [s for s in leaves(sub(turned, "drum")) if s.center().Z > cfg.lowest_upper_z]
     v6 = View((165, -30, zl + 130), -62, 22, 400)
     g = shoot(drum + list(leaves(sub(turned, "chute"))), [v6])[0]
@@ -581,27 +595,45 @@ def detail_chute(path: Path) -> Path:
     s3 = shoot(apart, [v11])[0]
     callout(s3, v11, (186, -48, z - 20), "sill tabs drop into notches", (930, 900))
     callout(s3, v11, (x - 75, -51, z), "slot round the pivot", (260, 930))
+    chute_leaves = [s for v in parts.values() for s in v]
     everything = [s for n in ("frame", "chute") for s in leaves(sub(sorter, n))]
     v12 = View((250, 0, cfg.under_plate - 45), 48, -24, 230)
     s4 = shoot([s for s in everything if not s.label.startswith("feeder")], [v12],
                [s for s in everything if s.label == "feeder_plate"])[0]
     callout(s4, v12, (250, 65, cfg.under_plate - 5), "flange, screwed to the feeder plate\n(translucent)", (860, 90))
     callout(s4, v12, (300, 16, cfg.under_plate - 70), "bracket on the chute post", (900, 930))
+    # The joint, from outside, with the cuff taken down
+    def cuff(s):
+        return s.label.startswith("chute_lower")
+
+    zj = joint_z(cfg)
+    low = [s.moved(Location((0, 0, -75))) if cuff(s) else s for s in chute_leaves
+           if cuff(s) or s.label.startswith(("chute_splice", "chute_bracket_1"))]
+    low += _cut([s for s in chute_leaves if s.label.startswith("chute_upper")],
+                box(0, 400, -100, 100, 0, zj + 60))
+    v14 = View((236, 0, zj - 45), 38, 30, 270)
+    s5 = shoot(low, [v14])[0]
+    callout(s5, v14, (230, 51, zj - 10), "splice plate, one a side,\nstays on the upper chute", (1010, 130))
+    callout(s5, v14, (287, -20, zj + 5), "lower bracket clamps\nthe outer wall", (170, 480))
+    callout(s5, v14, (250, 48, zj - 125), "cuff, 96 \u00d7 96 outside", (980, 880))
+    callout(s5, v14, (189, 38, zj - 67), "inner wall runs on past\nthe joint and centres it", (1020, 480))
     return sheet("Laser-cut 90 \u00d7 90 chute, closed mouths, linkage and direct drop  (mm)", [
         (f"Section, flap {level} open, \u00d848 ball on its way", a),
         (f"Mouths seen from the drum side, flap {level} open", b),
         (f"Mouth of level {level} with the \u00d848 ball", c),
-        ("Mouths in place, drum at 22.5\u00b0", g),
+        ("Mouths in place, a divider pointing at the chute", g),
         (f"Servo linkage of level {level}, flap open", s1),
         (f"Plan section through the pivot of level {level}", s2),
         (f"Mouth of level {level} taken off, flap open: four nuts", s3),
         ("Fastening to the plate and to the post, from below", s4),
         ("Bottom ring: one bin lifted off, eight hidden", k),
         ("Direct drop of an \u00d880 ball into the bottom ring", m),
-        (f"Plan at the chute exit, drum at \u2212{-cfg.bottom_index_deg}\u00b0", d),
+        (f"Plan at the chute exit, drum at \u2212{-cfg.bottom_index_deg:.0f}\u00b0", d),
         ("Bottom ring from below, base hidden", e),
-        _sheet_tile(cfg, "chute_3mm", "DXF, chute", (450, 650)),
-        _sheet_tile(cfg, "hood_3mm", "DXF, one mouth (cut twice)", (400, 300)),
+        (f"Joint of the chute at {zj:.0f} mm, cuff lowered, screws hidden", s5),
+        _sheet_tile(cfg, "chute_upper_3mm", "DXF, upper chute sides", (400, 300)),
+        _sheet_tile(cfg, "chute_lower_3mm", "DXF, cuff, splices, upper outer wall", (400, 300)),
+        _sheet_tile(cfg, "hood_3mm", "DXF, mouth of a lower level", (400, 300)),
         _sheet_tile(cfg, "bottom_deck_locators_3mm", "DXF, half a set of rings (cut twice)", (400, 300)),
         _sheet_tile(cfg, "hub_assembly_gauge_3mm", "DXF, assembly gauge", (300, 300))], path)
 

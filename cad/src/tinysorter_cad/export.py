@@ -57,14 +57,20 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
     rings = [(n, s.rotate(Axis.Z, half)) for n, s in locator_rings(cfg).items()
              for _ in range(180 // (cfg.bottom_bin_angle * cfg.locator_bins))]
     ribs = [("deck_rib", rib_sketch(cfg))] * deck_sides(cfg)
+    deck = deck_sketch(cfg).rotate(Axis.Z, 180 / deck_sides(cfg))  # flat sides along the sheet
+    # Three walls of 96 x 396 mm do not fit one bed, so the upper outer wall goes with the cuff
+    upper = [p for p in chute_panels(cfg) if p.name.startswith("chute_upper_side")]
+    lower = [p for p in chute_panels(cfg) if p not in upper]
     return {
         "bin_45deg_3mm": flat_sheet(cfg, upper_spec(cfg, 45)),
         f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": flat_sheet(cfg, bottom_spec(cfg)),
-        "chute_3mm": panels(*named(chute_panels(cfg)), width=450),
+        "chute_upper_3mm": panels(*named(upper), width=398),
+        "chute_lower_3mm": panels(*named(lower), width=398),
         "hood_3mm": panels(*named(hood_panels(cfg)), width=398),
         "hood_top_3mm": panels(*named(hood_panels(cfg, True)), width=398),
         "bottom_deck_locators_3mm": panels(*rings, width=398),
-        "bottom_deck_6mm": panels(("bottom_deck", deck_sketch(cfg)), *ribs, width=610),
+        "bottom_deck_6mm": panels(("bottom_deck", deck), width=610),
+        "deck_ribs_6mm": panels(*ribs, width=398),
         "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), width=298),
     }
 
@@ -117,7 +123,7 @@ def _pack(solids) -> dict:
 
 
 def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
-    """The assembly tree with the drum at 0 deg and every flap closed.
+    """The assembly tree with the drum at 0 deg, to be turned by the page, and every flap closed.
 
     Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
     in the frame of its parent and appended to `meshes`; only the units in `MODULES`, which nobody
@@ -141,7 +147,7 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
                   for c in range(1, 5) for r in range(1, 5)]
         return {"n": node.label, "m": mesh(list(leaves(node))), "x": matrix}
 
-    sorter = build_sorter(cfg)
+    sorter = build_sorter(cfg, 0.0)
     tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES]
     by_name = {node["n"]: node for node in tree}
     by_name["drum"]["spin"] = 1
@@ -158,7 +164,7 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     figure.location = FIGURE_SPOT
     tree.append(walk(figure, Location()))
     return {"tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
-            "bottomIndex": cfg.bottom_index_deg}
+            "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg}
 
 
 def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> None:

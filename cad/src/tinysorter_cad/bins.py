@@ -402,13 +402,14 @@ def flat_sheet(cfg: SorterConfig, spec: BinSpec, kerf: float | None = None) -> l
 
 def nest(cfg: SorterConfig, sketches, width: float, kerf: float | None = None,
          gap: float = 5.0) -> list[Face]:
-    """Named sketches on one sheet, outlines grown by half the kerf. They are stood upright and
-    placed on shelves, tallest first."""
+    """Named sketches on one sheet, outlines grown by half the kerf. They are stood upright, or laid
+    down when too long for the 300 mm side of a bed, and placed on shelves, tallest first."""
     kerf = cfg.kerf if kerf is None else kerf
     upright = []
     for name, sketch in sketches:
         face = _grow(sketch, kerf / 2) if kerf else sketch
-        if face.bounding_box().size.X > face.bounding_box().size.Y:
+        size = face.bounding_box().size
+        if (size.Y >= size.X) == (max(size) > 298):
             face = face.rotate(Axis.Z, 90)
         face.label = name
         upright.append(face)

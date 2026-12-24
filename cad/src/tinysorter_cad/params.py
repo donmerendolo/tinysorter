@@ -8,7 +8,7 @@ from dataclasses import dataclass, replace
 from math import asin, atan2, ceil, cos, degrees, hypot, radians, sin, tan
 
 SLOT_DEG = 15.0  # 24-slot modular grid
-GRID_ORIGIN_DEG = 22.5  # a grid line; puts the centre of one 45 deg bin on the chute axis
+GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face of the 2020 shaft
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
@@ -24,9 +24,9 @@ class SorterConfig:
     kerf: float = 0.15  # laser kerf width, compensated in the DXF only
 
     # Levels and bins
-    upper_bin_angles: tuple[int, ...] = (45, 45, 45)  # one entry per upper level, top first
+    upper_bin_angles: tuple[int, ...] = (45, 45)  # one entry per upper level, top first; 3 also fit
     bottom_bin_angle: int = 30
-    level_pitch: float = 184.0
+    level_pitch: float = 194.0
     lowest_upper_z: float = 206.0  # underside of the bins on the lowest upper level
     drum_outer_radius: float = 180.0
     bin_gap: float = 1.0  # between neighbouring bins
@@ -80,6 +80,9 @@ class SorterConfig:
     chute_wall: float = 3.0
     chute_drum_clearance: float = 6.0
     chute_bottom_overlap: float = 12.0
+    # Butt joint between the upper chute and its lower cuff, below the lowest sill. High enough
+    # for the upper walls of two levels to fit a 400 mm bed
+    chute_joint_drop: float = 9.0
     chute_ring_clearance: float = 3.0  # least gap between chute corners and bottom front wall
     lip_overlap: float = 10.5
     lip_clearance: float = 5.2  # vertical gap between the lip and the bin rim
@@ -93,7 +96,7 @@ class SorterConfig:
     crank_radius: float = 16.0  # servo horn and crank arm alike: a parallelogram linkage
     servo_offset: float = 45.0  # from the hinge to the servo axis; also the pushrod length
     hood_clearance: float = 5.0  # to the bins of the level above
-    hood_mouth: float = 58.0  # from the lip tip to the end of the roof
+    hood_mouth: float = 65.0  # from the lip tip to the end of the roof
     hood_reach_radius: float = 130.0  # the cheeks shelter the bin mouth down to here
 
     # Frame, shaft and drive
@@ -215,13 +218,19 @@ class SorterConfig:
     def deck_top(self) -> float:
         return self.wheel_top + self.deck_rib_height + self.bottom_deck_thickness
 
+    # Drum angles that put a bin square under the chute. At 0 deg a wall points at the chute, on
+    # every level, and so does a face of the shaft: bin number 1 is served by turning back by
+    # half its angle, and each bin after it by turning back a whole angle more.
+
+    @property
+    def upper_index_deg(self) -> float:
+        """For the bins of the top level: -22.5 with 45 deg bins."""
+        return -GRID_ORIGIN_DEG - self.upper_bin_angles[0] / 2
+
     @property
     def bottom_index_deg(self) -> float:
-        """Drum angle that puts a bottom bin square under the chute. Upper 45 deg bins are
-        served at multiples of 45 deg; 30 deg bins sit half a slot off that on the grid."""
-        angle = self.bottom_bin_angle
-        centre = (GRID_ORIGIN_DEG + angle / 2) % angle
-        return angle - centre if centre > angle / 2 else -centre
+        """For the bins of the bottom ring: -15 with 30 deg bins."""
+        return -GRID_ORIGIN_DEG - self.bottom_bin_angle / 2
 
     # base stack: feet, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 7 mm)
     @property

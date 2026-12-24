@@ -10,7 +10,7 @@ Requires `uv`. It installs Python 3.12 and the exact locked packages.
 
 ```bash
 cd cad
-uv run tinysorter-cad build          # GLB, eight laser DXFs and viewer.html
+uv run tinysorter-cad build          # GLB, ten laser DXFs and viewer.html
 uv run tinysorter-cad build --step   # the same plus STEP AP242, for SolidWorks and others
 uv run tinysorter-cad render         # four PNG review sheets
 uv run tinysorter-cad report         # masses, inertia, motor and tipping margins (JSON)
@@ -53,9 +53,10 @@ takes apart, such as the NEMA 23 with its shaft, are one leaf in two colours. Op
 visible, so you can hide one bin, a level, a hood or a feeder channel. Hovering or clicking a name
 highlights the part; clicking a part in the view finds it in the tree.
 
-`Bottom bins −7.5°` turns the drum to the position where a bottom bin is square under the chute. For
+The page opens with an upper bin square to the chute, at a drum angle of −22.5°. `Bottom bins −15°` turns the
+drum to the position where a bottom bin is square under the chute, and `Upper bins −22.5°` turns it back. For
 scripted screenshots the page accepts
-`?variant=helical&proj=persp&nav=standard&view=Front&angle=-7.5&flap=2&human=1`.
+`?variant=helical&proj=persp&nav=standard&view=Front&angle=-15&flap=2&human=1`.
 
 The `.glb` files keep part names, hierarchy and colours and open in Blender, Windows 3D Viewer or
 any glTF viewer.
@@ -66,7 +67,7 @@ any glTF viewer.
 |---|---|---|
 | Feeder | Sorter V2 channels C1–C4 | Lift-off helical cartridge in place of C1, then C2–C4 |
 | Overall plan | 686 × 668 mm | 693 × 692 mm (v0.1: 988 × 668) |
-| Loading | Pour in at 1.34 m | Fill the cartridge on a table, then set it down at 0.84 m |
+| Loading | Pour in at 1.16 m | Fill the cartridge on a table, then set it down at 0.67 m |
 
 Frame, drum, chute and bins are the same in both. The helical variant swings C2, C3 and C4 along the
 back edge of the plate. Their 80 mm drops and centre distances are those of V2, but the angles between
@@ -80,40 +81,48 @@ A fixed guide bridges the mouth and C2, 3.2 mm clear of the tube. It hangs from 
 cartridge, so the tube still lifts straight off. Its curved flank closes the side of C2's exit, and the
 left-handed helix carries the load to the other side, so pieces land where they still have to go round C2.
 
-## What changed in v0.4
+## Levels: 2+1, and 3+1
 
-| | v0.3 | v0.4 |
+Both presets have two upper levels of 8 × 45° bins and a bottom ring of 12 × 30° bins: 28 bins. A third upper
+level is one more entry in the configuration:
+
+```python
+cfg = PRESETS["c1_c4"].with_(upper_bin_angles=(45, 45, 45))   # 36 bins
+```
+
+It adds one `level_pitch` of 194 mm to every height above the lowest level (plate at 852 mm, loading at 1.36 m)
+and changes nothing below it. The tests build it for both feeders and check interference, the Ø48 mm ball at every
+mouth and the engineering report. The long upper walls of the chute then grow to 590 mm and no longer fit a 400 mm bed.
+
+## What changed in v0.5
+
+| | v0.4 | v0.5 |
 |---|---|---|
-| Lip of the upper mouths | 30°, printed, 1.8 mm | 40°, 3 mm plywood; the open flap laps over it |
-| Throat of the upper mouths | 50.4 mm | 50.2 mm |
-| Level pitch | 165 mm | 184 mm |
-| Feeder plate height | 783 mm | 832 mm |
-| Mouths | One FDM print each | Five flat 3 mm panels each, held by four bolts |
-| Chute | Plain walls, brackets not fastened | Tab-and-slot walls, screwed to the plate and to the post |
-| Flap pivot | Printed Ø2.4 pin | Ø3 steel rod in flanged bushings, Ø7 seats |
-| Servo | On the pivot | On the side, with horn, pushrod and crank arm |
-| AS5600 magnet | Ø6, spigot in the core hole | Ø8 × 2.5, in a cap round the shaft end |
-| AS5600 holder | Block under the beam | Registers on the bearing housing |
-| Thinnest wall: housing, motor bracket | 2 mm | 5 mm |
-| Belt tension | Fixed holes | Slots, ±9 mm along the belt |
-| Bottom bins held by | 24 loose glued cleats | 12 ring segments keyed by tabs of the deck ribs |
-| Laser files | 2 | 8 |
+| Upper levels, bins | 3+1, 36 bins | 2+1, 28 bins (3+1 still tested) |
+| Level pitch | 184 mm | 194 mm |
+| Throat of the upper mouths | 50.2 mm | 55.2 mm |
+| Feeder plate height | 832 mm | 658 mm |
+| Loading height, `c1_c4` / `helical` | 1337 / 841 mm | 1163 / 667 mm |
+| Shaft and dividers | Shaft turned 22.5° from the grid | Four dividers square to the four shaft faces |
+| Drum angle for upper / bottom bins | 0° / −7.5° | −22.5° / −15° |
+| Chute | Four walls, 645 mm long | Upper chute of 396 mm and a lower cuff of 75 mm |
+| Sheets larger than 400 × 300 mm | Chute, deck with ribs | Deck only, 580 × 580 mm |
+| Thinnest wall of the magnet cap | 3.0 mm | 4.2 mm |
+| Laser files | 8 | 10 |
 
-The pitch grew for the mouths. The steeper lip lifts the hinge by 9 mm, and the roof is now 3 mm board and
-has to clear a ball that rides over the nose of the flap. The bins keep their 22° slant: it is not the slant
-that limits stability (see below), and at 20° the bins above would lean into the mouths and cost another
-13 mm of pitch per level.
+The throat grew by raising the pitch 10 mm and ending the roof 7 mm further from the lip. The slopes of lip (40°)
+and flap (41.6°) and the 3 mm overlap between them are the same.
 
 ## Layout
 
 | File in `src/tinysorter_cad/` | Contents |
 |---|---|
-| `params.py` | `SorterConfig`: every dimension, plus the two presets |
+| `params.py` | `SorterConfig`: every dimension, plus the two presets and the drum angles that serve a bin |
 | `core.py` | Materials, 2020 profile, nominal fasteners, small solid helpers |
 | `bins.py` | Laser-cut bins: one flat sketch per panel feeds both the solid and the DXF |
 | `drum.py` | Shaft with magnet cap, drive wheel, ribbed deck with locating rings, plywood hubs, bins, assembly gauge |
 | `frame.py` | 2020 frame, bearing housing, sensor holder, NEMA 23 on its slotted bracket, belt, index sensor |
-| `chute.py` | Laser-cut 90 × 90 mm chute and mouths, three flaps, pivots and servo linkages |
+| `chute.py` | Laser-cut 90 × 90 mm chute in two parts, mouths, flaps, pivots and servo linkages |
 | `feeder.py` | Envelopes of the V2 channels, helical cartridge, roller cradle and discharge guide |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
 | `analysis.py` | Interference, clearance, mass, inertia, motor, belt, friction drive, tipping and ball paths |
@@ -126,7 +135,7 @@ To try a change, build a new configuration:
 from tinysorter_cad.analysis import report
 from tinysorter_cad.params import PRESETS
 
-cfg = PRESETS["c1_c4"].with_(upper_bin_angles=(45, 60, 90))
+cfg = PRESETS["c1_c4"].with_(upper_bin_angles=(45, 90))
 print(report("c1_c4", cfg))
 ```
 
@@ -141,19 +150,23 @@ that design would need a ramp.
 
 | File in `cad/out/` | Contents | Size | Cut |
 |---|---|---|---|
-| `bin_45deg_3mm.dxf` | 5 panels, one upper bin | 262 × 270 mm | 24 times |
+| `bin_45deg_3mm.dxf` | 5 panels, one upper bin | 262 × 270 mm | 16 times |
 | `bin_30deg_bottom_3mm.dxf` | 6 panels, one bottom bin | 355 × 273 mm | 12 times |
-| `chute_3mm.dxf` | 4 walls | 421 × 645 mm | once |
-| `hood_3mm.dxf` | 5 panels, mouth of level 2 or 3 | 374 × 200 mm | twice |
-| `hood_top_3mm.dxf` | 5 panels, mouth of level 1 | 368 × 173 mm | once |
+| `chute_upper_3mm.dxf` | The two sides of the upper chute | 396 × 221 mm | once |
+| `chute_lower_3mm.dxf` | 4 walls of the cuff, 2 splice plates, and the outer wall of the upper chute | 396 × 281 mm | once |
+| `hood_3mm.dxf` | 5 panels, mouth of level 2 | 384 × 220 mm | once |
+| `hood_top_3mm.dxf` | 5 panels, mouth of level 1 | 370 × 183 mm | once |
 | `bottom_deck_locators_3mm.dxf` | 3 inner and 3 outer ring segments | 289 × 291 mm | twice |
-| `bottom_deck_6mm.dxf` | Deck with its key slots, 12 ribs with their tabs | 595 × 870 mm | once |
-| `hub_assembly_gauge_3mm.dxf` | Two assembly tools | 106 × 217 mm | once |
+| `deck_ribs_6mm.dxf` | 12 ribs with their tabs | 309 × 270 mm | once |
+| `bottom_deck_6mm.dxf` | Deck with its key slots | 580 × 580 mm | once |
+| `hub_assembly_gauge_3mm.dxf` | Two assembly tools | 106 × 227 mm | once |
 
 All are in millimetres, on the layer `CUT`, and the outlines already include half the kerf. Before
 cutting a full set, measure your sheet and your laser's kerf, set `ply`, `kerf` and `joint_fit` in
-`params.py`, and cut one bin. The chute needs a bed of 650 mm and the deck one of 600 mm; everything else fits
-400 × 300 mm. The holes for M3 screws are cut as Ø3.2; countersink those that face the inside of the chute.
+`params.py`, and cut one bin. Only the deck needs a bed of 600 mm; everything else fits 400 × 300 mm, and a test
+checks it. The outer wall of the upper chute shares a sheet with the cuff because three walls of 96 × 396 mm do not
+fit one bed. The holes for M3 screws are cut as Ø3.2; countersink those that face the inside of the chute.
+The plywood rings of the hubs are in the 3D model but have no DXF yet.
 
 To remove an upper bin, lift it 11 mm and pull; one hand is enough. Its bottom corner rests on the hub
 ledge and two hooks drop 10 mm into the ring above. A bottom bin lifts straight off.
@@ -171,9 +184,13 @@ and sets the lowest ledge. Both come off again and add nothing to the drum.
 
 - **Material.** The walls and mouths are 3 mm birch plywood. Cast acrylic or polycarbonate of the same thickness
   uses the same files; do not laser-cut polycarbonate, mill it. No part of a mouth is printed.
+- **Two parts.** The walls butt at a height of 262 mm, above the rim of the bottom bins and below the lowest
+  mouth. Inside, the two parts are one straight 90 × 90 mm bore without a step. Outside, a 3 mm splice plate with four
+  M3 bolts bridges each side, and the lower bracket clamps the outer wall with four more. The inner wall of the
+  cuff runs on 9 mm past the joint and centres the cuff between the upper sides. The cuff keeps the 96 × 96 mm section
+  that the whole chute had at the rim.
 - **Fastening.** Two printed angles hang the chute from the feeder plate and two brackets hold it to the chute
-  post. With the bins off, undo those screws, lower the chute 32 mm and take it out sideways past the post.
-  The frame stays as it is.
+  post.
 - **Mouths.** Cheeks lap the outside of the chute and the sill sits in notches of its edge. Open the flap, take
   off four nuts, and the mouth slides towards the drum, past the pivot and the crank. Each roof covers the joint with the sill
   above it, so take the mouths off from the bottom up.
@@ -188,9 +205,39 @@ and sets the lowest ledge. Both come off again and add nothing to the drum.
 - **Linkage.** Horn and crank arm are both 16 mm long and the pushrod is as long as the distance between their
   axes, so the flap turns exactly as far as the servo: 47°.
 
+### Taking the chute out
+
+Neither way loosens the frame, and a test moves the parts along both paths.
+
+The cuff alone, for cleaning or to clear a jam at the bottom:
+
+1. Lift off the bottom bins. The upper bins and the mouths can stay.
+2. Take out the lower screws of the joint: two in each splice plate and two in the lower bracket.
+3. Lower the cuff 30 mm and slide it out sideways, away from the arms of the brackets (+Y, the servo side). The splice plates
+   stay on the upper chute.
+
+The whole chute, with its mouths, flaps and servos:
+
+1. Unplug the servos and lift off all bins.
+2. Undo the four screws through the feeder plate and the T-slot screw of each bracket.
+3. Lower the chute 32 mm, move it 45 mm sideways (+Y) past the post, then 25 mm towards the drum, and
+   slide it out along +Y.
+
+## Shaft and grid
+
+The bin walls stand on a grid of 15° that starts at a face of the 2020 shaft. At 0°, 90°, 180° and 270° an upper
+divider, a bottom divider and a deck rib lie in one plane with a T-slot, so a straight edge laid on the
+shaft shows whether a hub or the deck sits square. All bores in the drum are square to the same faces.
+
+At a drum angle of 0° a divider points at the chute. `upper_index_deg` (−22.5°) and `bottom_index_deg` (−15°)
+bring bin number 1 of either kind square to it; each further bin is 45° or 30° more in the same direction. A
+level with bins of another size needs its own angle: half the bin angle, turned back. The
+CAD model, the GLB and STEP files and the viewer all start at `upper_index_deg`.
+
 ## Shaft head and motor
 
-The magnet cap embraces the end of the 2020 shaft and seats on it. The sensor holder drops 2 mm into a round
+The magnet cap embraces the end of the 2020 shaft and seats on it. Its walls are at least 4.2 mm thick, and it turns
+1.5 mm clear of the bearing housing. The sensor holder drops 2 mm into a round
 register in the bearing housing, which fixes both its centre and the 1.5 mm gap to the magnet (the AS5600 asks
 for 0.5 to 3 mm). Its four screws undone, it lifts over the magnet and comes out through the side window.
 
@@ -241,12 +288,14 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
 - **Bottom bins need accurate indexing.** At the innermost edge of the 90 mm stream the 30° dividers are
   only 1.95 mm away, so the drum must stop within about ±0.6°. The AS5600 resolves 0.09°.
 - **Upper and bottom bins are served at different drum angles**, because both follow the same 15° grid: at
-  multiples of 45° above, and 7.5° before multiples of 30° below. Software must turn the drum for each.
-- **The mouths of the upper bins are 50 mm high.** A Ø48 ball passes with only about 2 mm to spare. Longer pieces
-  pass lying along the slide, but anything over 48 mm in all three directions must go to the bottom ring.
+  −22.5° and every 45° from there above, at −15° and every 30° below. Software must turn the drum for each.
+- **The mouths of the upper bins are 55 mm high.** A Ø48 ball passes with about 7 mm to spare. Longer pieces
+  pass lying along the slide, but anything over about 50 mm in all three directions must go to the bottom ring.
+- **The joint of the chute is only as flush as the plywood.** The model has no step, but sheets vary in thickness and
+  warp. Break the upper inside edges of the cuff lightly with sandpaper, and feel for a lip after assembly.
 - **Slant, stability and pitch.** At 22° an upper bin on a table keeps 18.8 mm of tipping margin with a normal full
   load, 17.4 mm brim-full with a flat top, 15.8 mm with half a load packed forward and 14.8 mm with a quarter.
-- **A stall can overload the belt.** Turning the full drum 180° in 2 s pulls about 27 N, but the motor at its
+- **A stall can overload the belt.** Turning the full drum 180° in 2 s pulls about 26 N, but the motor at its
   assumed torque limit pulls 94 N, above the 44 N rating. Limit the motor current and acceleration.
 - **The rings hold a bottom bin only 3 mm deep.** They locate it; they do not lock it.
 - **The flap is screwed to nothing but its rod.** Two spring pins and glue hold it there. Check for slip and play

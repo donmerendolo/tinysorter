@@ -23,13 +23,13 @@ def shaft_z(cfg: SorterConfig) -> tuple[float, float]:
 
 
 def bearing_z(cfg: SorterConfig) -> float:
-    """Underside of the 6807 bearing, hung below the gantry beam. The 40 mm leave room to lift
+    """Underside of the 6807 bearing, hung below the gantry beam. The 42 mm leave room to lift
     the sensor holder over the magnet cap and slide it out sideways."""
-    return cfg.under_plate - cfg.ext - 40
+    return cfg.under_plate - cfg.ext - 42
 
 
 def magnet_top(cfg: SorterConfig) -> float:
-    return shaft_z(cfg)[1] + 7
+    return shaft_z(cfg)[1] + 8
 
 
 def top_collar(cfg: SorterConfig):
@@ -40,15 +40,19 @@ def top_collar(cfg: SorterConfig):
     return part(collar - shaft_bore(20.2, zb - 7, zb + 20), "top_collar", "print")
 
 
+CAP_ROOF = 4.2  # over the end of the shaft, under the boss that holds the magnet
+
+
 def _magnet_cap(cfg: SorterConfig) -> list:
     """Cup over the shaft end, whose square socket centres an 8 x 2.5 mm diametric magnet. It
-    seats on the end of the shaft, so the height of the magnet needs no measuring either."""
+    seats on the end of the shaft, so the height of the magnet needs no measuring either. No wall
+    under 4 mm: it stands above the bearing, so it may be wider than the bore."""
     zb, z1, top = bearing_z(cfg), shaft_z(cfg)[1], magnet_top(cfg)
     r = cfg.magnet_diameter / 2
     low = zb + cfg.bearing_width + 0.5
-    cap = cyl(cfg.bearing_id / 2 - 0.1, low, z1 + 3) + cyl(r + 4, z1 + 3, top)
+    cap = cyl(18, low, z1 + CAP_ROOF) + cyl(r + 4.3, z1 + CAP_ROOF, top)
     cap -= shaft_bore(20.2, low - 1, z1) + cyl(r + 0.05, top - cfg.magnet_height, top + 1)
-    grub = Plane(origin=(0, 0, low + 5), z_dir=(1, 0, 0))
+    grub = Plane(origin=(0, 0, low + 5.8), z_dir=(1, 0, 0))
     cap -= grub * cyl(1.6, 5, 20)
     return [part(cap, "magnet_cap", "print"),
             part(cyl(r, top - cfg.magnet_height, top), "encoder_magnet", "magnet"),

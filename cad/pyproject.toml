@@ -1,6 +1,6 @@
 [project]
 name = "tinysorter-cad"
-version = "0.4.0"
+version = "0.5.0"
 description = "Parametric build123d CAD for the tinysorter inverted-drum sorter"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,4 +25,5 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n 4"
+addopts = "-n 4 --dist worksteal"
+filterwarnings = ["error::DeprecationWarning"]
