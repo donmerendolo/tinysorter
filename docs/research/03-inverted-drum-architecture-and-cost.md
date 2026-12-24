@@ -1,756 +1,758 @@
-# 03 · Tambor invertido: arquitectura, física y coste
+# 03 · Inverted drum: architecture, physics and cost
 
-Fecha: 2026-12-24. Analiza el [boceto `idea-tinysorter`](../concepts/idea-tinysorter.pdf). Parte de la [auditoría de V2](01-sorter-v2-audit.md) y del [análisis de los siete principios](02-design-principles-and-cost-impact.md). Donde contradice a este último, vale lo que se dice aquí: los cambios están en la [sección 16](#16-correcciones-a-la-sesión-1).
+Date: 2026-12-24. Analyzes the [concept sketch `idea-tinysorter`](../concepts/idea-tinysorter.pdf). Built on the [Sorter V2 audit](01-sorter-v2-audit.md) and the [seven-principle analysis](02-design-principles-and-cost-impact.md). Where it contradicts the latter, what is written here applies: changes are listed in [section 16](#16-corrections-to-session-1). For real LEGO part counts, color contrast and bin sizing, see [document 04](04-part-distributions-and-bin-sizing.md).
 
-**Etiquetas de evidencia**
+**Evidence tags**
 
-- `[F]`: leído directamente en un archivo o una página.
-- `[C]`: calculado por nosotros a partir de esos datos.
-- `[E]`: estimación de ingeniería. Se indican los supuestos.
+- `[F]`: read directly in a file or on a page.
+- `[C]`: calculated by us from that data.
+- `[E]`: engineering estimate. Assumptions are stated.
 
-Los importes en USD no llevan impuestos y los importes en EUR incluyen un 21 % de IVA. El cambio es el de la sesión 1: 1 EUR = 1,0678 USD.
+USD amounts exclude tax; EUR amounts include 21% VAT. Exchange rate from Session 1: 1 EUR = 1.0678 USD.
 
-## 1. Resultado
+## 1. Result
 
-La idea central aguanta los números. En V2 gira la tolva, cargada de servos, placas y cables. Aquí **gira el tambor de cajas, que es pasivo, y todo lo demás está quieto**. Así se consiguen a la vez dos cosas que la sesión 1 dio por incompatibles: varios niveles y nada móvil sobre algo móvil.
+The core idea survives the math. In V2, the chute rotates—loaded with servos, PCBs and ribbon cables. Here **the passive bin drum rotates and everything else stays fixed**. That achieves two goals Session 1 treated as incompatible: multiple levels and zero moving parts mounted on moving parts.
 
-| Pregunta | Respuesta corta | Detalle |
+| Question | Short answer | Detail |
 |---|---|---|
-| ¿Funciona la cinemática? | Sí, sobre el papel: 30 o 40 cajas, ningún cable que gire y giro continuo de 360° | [Sección 3](#3-la-arquitectura) |
-| ¿Qué motor hace falta? | Un NEMA 17 con correa. Con 5 kg de LEGO da media vuelta en 3 s y le sobra par: entre 2,8 y 3,4 veces el necesario | [Sección 4](#4-el-tambor-masa-inercia-y-motor) |
-| ¿Rebotarán las piezas? | Sí, si no se hace nada. Al cuarto nivel llegan a 3,2 m/s. Hacen falta forros blandos y un labio en cada caja | [Sección 5](#5-la-bajante-caída-aletas-y-rebote) |
-| ¿Rechaza el tubo helicoidal las piezas grandes? | **Solo las anchas.** Una viga larga se tumba a lo ancho, cabe en el surco y sube | [Sección 9](#9-el-tubo-giratorio-con-tornillo-de-arquímedes-inverso) |
-| ¿Cuánto cuesta? | **647 USD** todo nuevo y **437 USD** reutilizando lo habitual | [Sección 12](#12-cuánto-cuesta-y-por-qué) |
-| ¿Y por caja? | **21,6 y 14,6 USD.** Todo nuevo, la V2 de 1 capa sale a 87 como poco, la de 3 capas a 35 y la propuesta de la sesión 1 a 50 | [Sección 12](#coste-por-caja) |
+| Does the kinematics work? | Yes on paper: 32 or 40 bins on `3+1` levels (30–48 on `4+1`), zero rotating cables and continuous 360° rotation | [Section 3](#3-the-architecture) |
+| Which motor is needed? | A NEMA 17 suffices for 3–4 levels, yet the baseline picks a **NEMA 23** (~+15 USD / +15 EUR) for vertical-scaling headroom (≥2.4× margin up to 8 full levels) | [Section 4](#4-the-drum-mass-inertia-and-motor) |
+| Will pieces bounce out? | Yes without damping. On `3+1`, pieces reach 2.7 m/s at level 3 and 3.3 m/s at the bottom (3.2 and 3.7 m/s on `4+1`). Soft liners and a lip are mandatory | [Section 5](#5-the-drop-chute-fall-flaps-and-bounce) |
+| Does the helical tube reject oversize parts? | **Only wide ones.** A long beam lies flat across the groove and rides up | [Section 9](#9-the-rotary-tube-with-an-internal-helix) |
+| What does it cost? | Whole-pack catalog benchmark (4+1): **647 USD** all new / **437 USD** reuse (`3+1` + NEMA 23 ≈ **640–650 USD**). Smart non-Amazon EU/global sourcing (`3+1`, NEMA 23, all new): **~310–350 EUR** `[E]` | [Section 12](#12-what-it-costs-and-why) |
+| And per bin? | Whole-pack `4+1`: **21.6 and 14.6 USD** (vs 87+ for 1-layer V2, 35+ for 3-layer V2, 50 for Session 1). Smart EU `3+1`: **~8–11 EUR/bin** `[E]` | [Section 12](#cost-per-bin) |
 
-Lo que el boceto no evita: el alimentador de V2 encima, una máquina de 1,31 m de alto si se conserva C1 y unos 390 USD de suelo por debajo del cual no vemos camino.
+What the sketch does not eliminate: V2's feeder still sits on top, making loading height 1.17 m on `3+1` (1.31 m on `4+1`) if C1 is kept, and a realistic floor around 310–350 EUR all new with non-Amazon suppliers (no credible path below ~240–280 EUR even with reuse and group buys).
 
-No hay nada construido. Las cifras de coste tienen un margen de ±20 % `[E]`.
+Nothing has been built. Cost estimates carry a ±20% margin `[E]`.
 
-## 2. El boceto
+## 2. The sketch
 
-![Boceto a mano: arriba, la torre hexagonal de V2 y una flecha hacia tinysort, un tambor redondo junto a un marco de aluminio. Abajo, la sección con el mástil, las cajas, la bajante con cuatro compuertas y el nivel inferior para piezas grandes](../concepts/idea-tinysorter.png)
+![Hand-drawn sketch: top shows Sorter V2's hex tower with an arrow pointing to tinysort, a round bin drum beside an aluminum frame. Bottom shows a cross-section with the central shaft, bins, vertical drop chute with four flaps, and bottom level for larger parts](../concepts/idea-tinysorter.png)
 
-[Original en PDF](../concepts/idea-tinysorter.pdf). Dice, literalmente `[F]`:
+[Original PDF](../concepts/idea-tinysorter.pdf). Verbatim handwritten Spanish labels `[F]` with English translations:
 
-- «Estructura de aluminio extruido»: un portal rectangular cuya pata izquierda es el eje del tambor.
-- «Piezas funcionales no son estructurales»: señala la bajante, que cuelga del portal y no lo sostiene.
-- «Compartimentos que se pueden quitar y diseño ergonómico».
-- «Nivel para piezas más grandes», debajo del todo.
+- *"estructura de aluminio extruido"* (**extruded aluminum frame**): a rectangular portal whose left leg forms the drum's axis.
+- *"piezas funcionales no son estructurales"* (**functional parts are not structural**): points to the vertical drop chute, which hangs from the portal without supporting it.
+- *"compartimentos que se pueden quitar y diseño ergonómico"* (**removable compartments with ergonomic design**).
+- *"nivel para piezas más grandes"* (**level for larger parts**), at the very bottom.
 
-El alimentador no aparece a propósito: se conservan los canales C de V2, fijos sobre la entrada de la bajante.
+The feeder is intentionally omitted: V2's C-channels remain fixed above the drop chute entrance.
 
-**Lo que el dibujo deja abierto.** Hemos trabajado con la lectura de la derecha, y conviene confirmarla:
+**What the sketch leaves open and the owner's confirmed choices:**
 
-| Duda | Lectura usada |
-|---|---|
-| ¿Cuántas columnas? Se ven cinco divisiones radiales | 6. Comparamos también 8 |
-| ¿El mástil gira o está fijo? El tramo central se dibuja separado de sus extremos | Fijo. El tambor gira a su alrededor sobre rodamientos |
-| ¿Cuatro o cinco cajas pequeñas por columna? Hay cuatro compuertas y cinco compartimentos; el último se estrecha | Cuatro niveles con compuerta |
-| ¿Gira el nivel inferior? Está dibujado a los dos lados del eje | Sí, pero analizamos también una bandeja fija |
+| Open item in sketch | Initial Session 2 assumption | Confirmed owner choice |
+|---|---|---|
+| How many columns? (five radial divisions drawn) | 6 (also compared 8) | **24-slot (15°) combinable modular grid** (`30°`, `45°`, `60°` or `90°` bins mixed per level) |
+| Fixed mast or rotating shaft? | Fixed mast | **Rotating 2020 aluminum central shaft** (floors bolt to its T-slots; bottom axial+radial bearing + top 6806 collar) |
+| How many small-part levels? (four flaps, five slots drawn) | 4 upper levels | **3 upper levels + 1 bottom level (`3+1`)**; vertically scalable in 140 mm steps |
+| Does the bottom level rotate? | Rotating ring (also compared fixed tray) | **Rotating multi-sector ring** (fixed tray kept only as a simplified test fallback) |
+| Base footprint | Sized to drum | **Wide base covering at least the full drum diameter** |
 
-## 3. La arquitectura
+Because the initial physics tables below were modeled for `4+1` (4 upper levels + 1 bottom ring, 6 or 8 columns), we keep those exact audited numbers and note the `3+1` deltas wherever they apply.
 
-### Quién gira y quién no
+## 3. The architecture
+
+### What rotates and what stays fixed
 
 ```text
-                                                pieza, desde C4
-        viga superior, perfil 2020                    |
+                                                piece, from C4
+        upper beam, 2020 extrusion                    |
  +----------------------------------------------------|-------------+
  |                        ||                          v             |
  |                        ||                    |          |        |
  |        +-----------+   ||   +-----------+    |          |        |
- |        |  nivel 1  |   ||   |  nivel 1  |    #          |        |  aleta 1, cerrada
+ |        |  level 1  |   ||   |  level 1  |    #          |        |  flap 1, closed
  |        +-----------+   ||   +-----------+    |          |        |
- |        |  nivel 2  |   ||   |  nivel 2  |    #          |        |  aleta 2, cerrada
+ |        |  level 2  |   ||   |  level 2  |    #          |        |  flap 2, closed
  |        +-----------+   ||   +-----------+    |        / |        |
- |        |  nivel 3  |   ||   |  nivel 3  |          /    |        |  aleta 3, abierta:
- |        |           |   ||   |           | <--    /      |        |  la pieza entra aquí
+ |        |  level 3  |   ||   |  level 3  |          /    |        |  flap 3, open:
+ |        |           |   ||   |           | <--    /      |        |  piece enters bin
  |        +-----------+   ||   +-----------+    | /        |        |
- |        |  nivel 4  |   ||   |  nivel 4  |    #          |        |  aleta 4, cerrada
- |        +-----------+   ||   +-----------+    |          |        |
  |                        ||                                        |
  |   +----------------+   ||   +----------------------------+       |
- |   |     grande     |   ||   |           grande           |       |  sin aleta
+ |   |  bottom ring   |   ||   |        bottom ring         |       |  no flap
  |   +----------------+   ||   +----------------------------+       |
  |                        ||                                        |
  +------------------------++----------------------------------------+
-        base 2020      mástil fijo
+        wide base 2020   rotating 2020 shaft
 
-     <-------- tambor: gira -------->           <- bajante: fija ->
+     <-------- drum: rotates ------->           <- chute: fixed ->
 ```
 
-Cada aleta tiene la bisagra en el borde inferior de su ventana. Cerrada, tapa la ventana y la pieza sigue bajando. Abierta, se apoya en la pared exterior y forma una rampa hacia la caja.
+*(Shown for the confirmed `3+1` baseline; adding a 4th upper level inserts one more 140 mm pitch band and fixed servo flap.)*
 
-En el boceto, el mástil es la pata izquierda del portal. Aquí hemos añadido un apoyo exterior por el motivo que se explica en [Lo que se paga](#lo-que-se-paga).
+Each flap hinges along the bottom edge of its window. Closed, it seals the window so the piece keeps dropping. Open, it rests against the outer chute wall, forming a ramp into the bin.
+
+In the sketch, the shaft doubles as the portal's left leg. We add an outer four-support gantry frame for the reason explained in [What it costs mechanically](#what-it-costs-mechanically).
 
 ```mermaid
 flowchart LR
-  subgraph FIJO["Fijo al bastidor: todo lo que lleva cable"]
-    AL["Alimentador<br/>C1–C4 de V2"] --> BA["Bajante vertical"]
-    BA --> A1["Aletas 1 a 4<br/>con servo fijo"]
-    BA --> SA["Salida inferior<br/>sin aleta"]
-    MO["NEMA 17 y correa"]
-    SE["Sensor de referencia"]
+  subgraph FIXED["Fixed to frame: everything wired"]
+    FD["V2 feeder<br/>C1–C4"] --> CH["Vertical drop chute"]
+    CH --> F1["Flaps 1 to 3 (or 4)<br/>fixed servos"]
+    CH --> BO["Bottom exit<br/>no flap"]
+    MO["NEMA 23 & belt"]
+    SE["Homing sensor"]
   end
-  subgraph GIRA["Gira: nada eléctrico"]
-    CA["Cajas de los<br/>niveles 1 a 4"]
-    GR["Cajas grandes"]
+  subgraph ROTATES["Rotates: zero electronics"]
+    SB["Upper bins<br/>levels 1 to 3 (or 4)"]
+    BB["Bottom ring bins<br/>49–80 mm parts"]
   end
-  A1 --> CA
-  SA --> GR
-  MO -. mueve .-> GIRA
-  SE -. lee una marca .-> GIRA
+  F1 --> SB
+  BO --> BB
+  MO -. turns shaft .-> ROTATES
+  SE -. reads flag .-> ROTATES
 ```
 
-### Comparación
+### Comparison
 
-| | V2, 1 capa | V2, 3 capas | Sesión 1, nivel A | **Sesión 2, tambor invertido** |
+| | V2, 1 layer | V2, 3 layers | Session 1, tier A | **Inverted drum (`4+1` modeled / `3+1` baseline)** |
 |---|---|---|---|---|
-| Qué gira | Tolva con compuerta, servo, placa y cable | Tres de ellas | Tolva sin compuerta | **Tambor con las cajas y su carga** |
-| Niveles | 1 | 3 | 1 | **4 + 1 grande** |
-| Cajas | 12 o 18 | 36 o 54 | 12 | **30** (6 columnas) **o 40** (8) |
-| Servos | 1, giratorio | 3, giratorios | 0 | 4, **fijos** |
-| Elementos móviles sobre algo móvil `[C]` | 5 | 15 | 0 | **0** |
-| Cables planos que giran con la pila | 1 | 3 | 0 | **0** |
-| Giro máximo | 350°, con tope `[F]` | 350° `[F]` | Continuo | **Continuo, por el camino corto** |
-| Recorrido medio y máximo `[C]` | 119° y 330–340° | 119° y 330–340° | 90° y 180° | **90° y 180°** |
-| Motores paso a paso | 5, uno de ellos NEMA 23 | 5 | 3, más 1 de continua | 5 NEMA 17, o 4 más 1 de continua |
-| Planta | 784 × 836 mm `[C]` | 784 × 836 mm | 560 × 560 mm, más 450 del tubo | ≈ 680 × 680 mm; ≈ 560 × 600 con bandeja inferior fija `[E]` |
-| Boca de carga sobre el suelo | 1,13 m `[C]` | 1,45 m `[C]` | 1,05–1,15 m, en una mesa | 1,31 m con C1; ≈ 0,88 m con tubo `[C]` `[E]` |
-| Perfil 2020 | 10,9 m `[C]` | 18,5 m `[C]` | Ninguno | 7–10 m `[E]` |
-| Orden de montaje | Torre cerrada y tolvas después `[F]` | Igual | Módulos | Tambor y bajante se montan y prueban en la mesa; se unen al final |
-| Cambiar algo en el banco | Abrir la torre | Abrir la torre | Un solo nivel | Se cambia una aleta o una caja sin tocar el resto |
-| Añadir un nivel | +12 o 18 cajas, 100–150 USD `[F]`, otro servo y otra placa que giran | Igual | Imposible sin compuerta | +6 u 8 cajas, ≈ 20 USD, 140 mm más de alto y otro servo fijo `[E]` |
-| Evidencia | Construida y en uso | Construida y en uso | Ninguna | **Ninguna** |
+| What rotates | Chute with door, servo, PCB and cable | Three of them | Doorless chute | **Passive bin drum + rotating 2020 shaft** |
+| Levels | 1 | 3 | 1 | **3 + 1** *(baseline)* / 4 + 1 *(modeled)* |
+| Bins | 12 or 18 | 36 or 54 | 12 | **32 or 40** (`3+1` 24-slot) / 30 or 40 (`4+1`) |
+| Servos | 1, rotating | 3, rotating | 0 | **3** (`3+1`) / 4 (`4+1`), **fixed** |
+| Moving-on-moving items `[C]` | 5 | 15 | 0 | **0** |
+| Flexing ribbon cables | 1 | 3 | 0 | **0** |
+| Max rotation | 350°, hard stop `[F]` | 350° `[F]` | Continuous | **Continuous 360°, shortest path** |
+| Avg / max travel `[C]` | 119° / 330–340° | 119° / 330–340° | 90° / 180° | **90° / 180°** |
+| Stepper motors | 5 (incl. NEMA 23) | 5 | 3 + 1 DC | 4 NEMA 17 + **1 NEMA 23** (or 3 + 1 DC + 1 NEMA 23) |
+| Footprint | 784 × 836 mm `[C]` | 784 × 836 mm | 560 × 560 mm + 450 tube | ≈ 680 × 680 mm (Ø600 ring) or ≈ 560 × 600 mm (Ø360) `[E]` |
+| Loading mouth height | 1.13 m `[C]` | 1.45 m `[C]` | 1.05–1.15 m on desk | **1.17 m** with C1 on `3+1` (1.31 m on `4+1`); ≈ **0.74 m** with cone/tube `[C]` `[E]` |
+| 2020 extrusion | 10.9 m `[C]` | 18.5 m `[C]` | None | 6–7 m (`3+1`) / 7–10 m (`4+1`) `[E]` |
+| Assembly order | Closed tower first, chutes inside `[F]` | Same | Modules | Drum and chute bench-tested separately; joined last |
+| Bench servicing | Open the tower | Open the tower | Single level | Swap a flap or bin without touching the frame |
+| Adding a level | +12–18 bins, 100–150 USD `[F]`, rotating servo & PCB | Same | Impossible without flap | +8–12 bins, ≈ 20 USD, +140 mm height, 1 fixed servo `[E]` |
+| Evidence | Built & running | Built & running | None | **None** |
 
-En V2 contamos servo, compuerta, placa y embudo por capa, más los cables planos: uno hasta la base y otro entre cada dos tolvas. El recorrido medio es entre dos cajas al azar.
+In V2 we count servo, door, adapter PCB and funnel per layer plus ribbon cables (one to the base and one between each pair of chutes). Average travel is between two random bins.
 
-### Lo que se paga
+### What it costs mechanically
 
-La inversión no es gratis. Estos son los inconvenientes que no tiene V2:
+The inversion is not free. Five drawbacks do not exist in V2:
 
-1. **Gira la carga.** La tolva de V2 pesa siempre lo mismo. El tambor pesa más cuantas más piezas lleva, y puede quedar descompensado.
-2. **La bajante está descentrada.** Queda a unos 230 mm del eje, así que hay que desplazar el alimentador o acercar la salida de C4.
-3. **Cada nivel sube el alimentador** 140 mm.
-4. **Un portal plano no sostiene el alimentador.** El boceto dibuja un marco de un solo plano. Con unos 6 kg encima hacen falta cuatro apoyos `[E]`. Por eso contamos 7–10 m de perfil y no los ≈ 2,8 m del portal.
-5. **Hay un punto de corte** entre el borde fijo de cada ventana y los tabiques que pasan delante. El anillo llega a 0,6 m/s y empuja con entre 11 y 22 N `[C]`. Con menores cerca, necesita una pantalla y que el tambor se pare al abrirla `[E]`.
+1. **The load rotates.** V2's chute weighs the same empty or full; the drum grows heavier as bins fill and can become unbalanced.
+2. **The chute sits off-center.** Roughly 230 mm from the shaft, so the feeder must be offset or C4's exit guided sideways.
+3. **Every extra level raises the feeder** by 140 mm.
+4. **A flat single-plane portal cannot support the feeder.** With ~6 kg on top, four vertical supports are required `[E]`. That is why we budget 6–10 m of 2020 extrusion instead of ~2.8 m.
+5. **Shear point** between each fixed window edge and the passing bin dividers. At the outer ring, speed reaches 0.6 m/s with 11–22 N pushing force `[C]`. Around minors, it requires a transparent guard with an interlock stop `[E]`.
 
-El concepto [`floating-chute-stack`][floating] de V2 busca lo mismo, sacar la electricidad de la pila giratoria, pero conserva la tolva que gira y su autor marca el accionamiento como de alto riesgo por falta de espacio `[F]`. Aquí ese problema desaparece porque el servo está al lado de su aleta.
+V2's [`floating-chute-stack`][floating] concept aims for the same goal (removing electronics from the rotating stack) while keeping the chute rotating, which its author marks high-risk because lever space is tight `[F]`. Here that problem disappears because each servo sits beside its own stationary flap.
 
-Fuentes: [cómo está hecho el sorter][sorterdoc], [concepto de tolva flotante][floating], [primeros pasos][getting].
+Sources: [how the sorter is put together][sorterdoc], [floating chute stack][floating], [getting started][getting].
 
-## 4. El tambor: masa, inercia y motor
+## 4. The drum: mass, inertia and motor
 
-### ¿6 u 8 columnas?
+### 6 vs 8 columns and the 24-slot modular grid
 
-Dimensiones de partida `[E]`: tambor de 180 mm de radio con núcleo de 45 mm, cuatro niveles cada 140 mm y un anillo inferior de 190 a 300 mm de radio. La bajante mide 90 × 90 mm por dentro y 96 por fuera. Resultados `[C]`:
+Starting dimensions `[E]`: Ø360 mm upper drum (180 mm radius, 45 mm core), 140 mm pitch between upper levels, and a bottom ring from 190 to 300 mm radius (Ø600). Inner drop chute: 90 × 90 mm (96 mm outside). Results `[C]`:
 
-| | 6 columnas | 8 columnas |
+| | 6 columns (60°) | 8 columns (45°) |
 |---|---:|---:|
-| Ancho de la boca | 180 mm | 138 mm |
-| Margen a cada lado de la bajante | 42 mm | 21 mm |
-| Caja pequeña, con 60 mm de llenado | 0,95 L | 0,72 L |
-| Caja grande, con 100 mm de llenado | 2,8 L | 2,1 L |
-| Total de cajas | 30 | 40 |
-| Caja pequeña, impresa de una pieza | Cama de 220 mm (justa en 180) | Cama de 180 mm |
-| Caja grande, impresa de una pieza | No cabe ni en 256 mm | Solo en 256 mm |
+| Bin mouth width | 180 mm | 138 mm |
+| Clearance per side of 90 mm chute | 42 mm | 21 mm |
+| Small bin (60 mm fill) | 0.95 L | 0.72 L |
+| Large bottom bin (100 mm fill) | 2.8 L | 2.1 L |
+| Total bins (`4+1` / `3+1`) | 30 / 24 | 40 / 32 |
+| Small bin printed in one piece | 220 mm bed (tight on 180) | 180 mm bed |
+| Large bin printed in one piece | Exceeds 256 mm | Fits 256 mm only |
 
-**Recomendamos empezar con 6.** Tiene el doble de margen lateral, que es justo lo que perdona errores de posición, y menos piezas. Con 11 categorías y una de revisión, como pide un set SPIKE Prime, 30 cajas ya sobran.
+**24-slot modular update.** Rather than hard-coding 6 or 8 columns, the confirmed design uses a **24-slot (15°) angular grid** (`LCM(4, 6, 8, 12) = 24`) so bins of `30°` (2 slots), `45°` (3 slots), `60°` (4 slots) or `90°` (6 slots) can be mixed and matched on each level and mapped in software.
 
-### Masa e inercia
+**Geometry catch from [document 04](04-part-distributions-and-bin-sizing.md#which-bins-clear-the-chute-window):** on a Ø360 drum, a `30°` bin mouth is **93 mm**, narrower than the **96 mm** outer chute width (−1 mm per side). Using `30°` bins requires either narrowing upper chute windows to **64 mm** (safe because upper levels take ≤48 mm parts) or enlarging the drum to **Ø450**; otherwise **`8 × 45°`** (`32` total bins on `3+1`) is the safe fallback.
 
-Fórmula del cilindro hueco: *I* = ½·*M*·(*R*² + *r*²). Supuestos `[E]`: placas y núcleo, 1,7 kg; cajas de cartón de 35 g y 90 g; cajas impresas de 80–100 g y 200–250 g; LEGO a granel, 0,40 kg/L. «En uso» son 5 kg de piezas, 1,8 de ellos en el anillo.
+### Mass and inertia
 
-| Caso | Masa que gira | Inercia (kg·m²) | Par para 180° en 3 s | Par para 180° en 2 s |
+Hollow cylinder formula: *I* = ½·*M*·(*R*² + *r*²). Initial Session 2 assumptions (`4+1`, `[E]`): discs and core 1.7 kg; cardboard bins 35 g / 90 g; printed bins 80–100 g / 200–250 g; bulk LEGO 0.40 kg/L ("in use" = 5 kg LEGO, 1.8 kg in bottom ring). *[Document 04](04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor) later lowered realistic loose LEGO density to **0.25–0.27 kg/L**, reducing full `4+1` mass from ≈ 22 kg to **≈ 16 kg** and full `3+1` mass to **≈ 14 kg**.]*
+
+| Case (`4+1`, 0.40 kg/L conservative) | Rotating mass | Inertia (kg·m²) | Torque for 180° in 3 s | Torque for 180° in 2 s |
 |---|---:|---:|---:|---:|
-| 6 columnas, cartón, vacío | 3,1 kg | 0,10 | 0,14 N·m | 0,32 N·m |
-| 6 columnas, cartón, en uso | 8,1 kg | 0,27 | 0,38 N·m | 0,85 N·m |
-| 6 columnas, impresas, en uso | 10,6 kg | 0,36 | 0,50 N·m | 1,12 N·m |
-| 8 columnas, cartón, vacío | 3,5 kg | 0,12 | 0,16 N·m | 0,37 N·m |
-| 8 columnas, cartón, en uso | 8,5 kg | 0,29 | 0,40 N·m | 0,90 N·m |
-| 8 columnas, impresas, en uso | 10,9 kg | 0,37 | 0,51 N·m | 1,15 N·m |
-| Todas las cajas llenas, impresas | ≈ 22 kg | 0,78 | 1,09 N·m | 2,46 N·m |
+| 6 columns, cardboard, empty | 3.1 kg | 0.10 | 0.14 N·m | 0.32 N·m |
+| 6 columns, cardboard, in use | 8.1 kg | 0.27 | 0.38 N·m | 0.85 N·m |
+| 6 columns, printed, in use | 10.6 kg | 0.36 | 0.50 N·m | 1.12 N·m |
+| 8 columns, cardboard, empty | 3.5 kg | 0.12 | 0.16 N·m | 0.37 N·m |
+| 8 columns, cardboard, in use | 8.5 kg | 0.29 | 0.40 N·m | 0.90 N·m |
+| 8 columns, printed, in use | 10.9 kg | 0.37 | 0.51 N·m | 1.15 N·m |
+| All bins full, printed (at 0.40 kg/L) | ≈ 22 kg | 0.78 | 1.09 N·m | 2.46 N·m |
 
-El par es el de un arranque y una frenada simétricos: α = 4θ/*t*². Dos conclusiones:
+Torque assumes symmetric acceleration and braking: α = 4θ/*t*². Two conclusions:
 
-- **El número de columnas casi no influye** en la inercia. Influye la carga.
-- **El anillo inferior aporta dos tercios.** Por cada kilo, cuesta 3,7 veces más mover el anillo que el tambor. Sin él, la inercia en uso baja a 0,09–0,12.
+- **Column count barely affects inertia**; payload dominates.
+- **The Ø600 bottom ring contributes two-thirds of the inertia.** Per kilogram, rotating the outer ring costs 3.7× as much as the upper drum. Without it (or on a Ø360 bottom ring), working inertia drops to 0.09–0.17 kg·m².
 
-### Motor y transmisión
+### Motor and transmission
 
-El NEMA 17 de V2 da 0,42 N·m parado `[F]`. Contamos con la mitad en movimiento `[E]`. Con una polea de 20 dientes y una rueda impresa de 188 (Ø120 mm), la reducción es de 9,4:1 y llegan **1,97 N·m** al tambor `[C]`. Al par de la tabla sumamos 0,2 N·m de rozamiento `[E]`.
+V2's NEMA 17 holds 0.42 N·m `[F]`; assuming half while moving `[E]` with a 20T pulley driving a 188T printed wheel (Ø120 mm, 9.4:1 reduction) delivers **1.97 N·m** at the drum `[C]`. Adding 0.2 N·m friction `[E]`:
 
-| Situación | Media vuelta en 3 s | Media vuelta en 2 s |
+| Condition (conservative 0.40 kg/L) | NEMA 17 · 180° in 3 s | NEMA 17 · 180° in 2 s |
 |---|---|---|
-| En uso, 5 kg | Sobra par: entre 2,8 y 3,4 veces el necesario | Entre 1,5 y 1,9 veces |
-| Todas las cajas llenas | 1,5 veces | **No llega** |
+| In use (5 kg LEGO) | 2.8–3.4× margin | 1.5–1.9× margin |
+| All bins full (≈ 22 kg) | 1.5× margin | **Insufficient** |
 
-**Un NEMA 17 basta.** V2 eligió el NEMA 23 para mover diez capas y dar una vuelta en menos de 3 s `[F]`. Aquí el giro típico es de 90° y tarda unos 2,1 s. El tambor no pasa de 20 rpm y el motor, de 190.
+**Owner decision: fit a NEMA 23 (~1.8–2.0 A, ~1.2–1.5 N·m, TMC2209-compatible).** While a NEMA 17 is enough for 3–4 levels (especially at the realistic 0.25–0.27 kg/L density from document 04), a NEMA 23 adds only **~+15 USD / +15 EUR** and gives **5.6–7.1 N·m** dynamic at the drum (assuming half holding torque × 9.4:1). [Document 04](04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor) validates that margin: **≥2.4× even with 8 full levels turning 180° in 2 s**, and ≥2.1× even if LEGO compacted to 0.40 kg/L on 4 full levels.
 
-- **Precisión.** Un paso del motor son 0,19°, es decir, 0,6 mm en el borde `[C]`.
-- **Oscilación al parar.** Motor y tambor forman un muelle de unos 11 Hz `[C]`. Hay que medir cuánto tarda en calmarse.
-- **Referencia.** Como gira sin tope, puede pasar por el sensor en cualquier vuelta y corregir los pasos perdidos.
+- **Resolution.** One full motor step is 0.19°, or 0.6 mm at the rim `[C]`.
+- **Settling.** Motor and drum form an ~11 Hz spring `[C]`. Settling time must be measured.
+- **Homing.** Continuous rotation allows passing the homing sensor on any full turn to clear drift.
 
-### Rodamientos, desequilibrio y mástil
+### Bearings, imbalance and rotating 2020 central shaft
 
-- **Abajo, un plato giratorio** de 200 mm como el de V2 soporta todo el peso. V2 pide que aguante al menos 22,7 kg `[F]`: el doble de la masa en uso, pero sin margen con todas las cajas llenas. Un plato de 300 mm da margen y cuesta unos 20 USD.
-- **Arriba, un rodamiento solo radial**, libre para deslizar en vertical. El 6806 que V2 compra en paquetes de 10, y del que gasta 4, tiene un agujero de 30 mm: por él pasa un perfil 2020, cuya diagonal mide 28,3 mm `[C]`. Sale de las sobras.
-- **Una columna llena y las demás vacías** es el peor caso: 4,4 N·m de vuelco, que son 5,9 N en el rodamiento superior `[C]`.
-- **La viga superior del boceto no es decorativa.** Con esa fuerza, un mástil 2020 sujeto solo por abajo se dobla 2,1 mm; apoyado en los dos extremos, 0,13 mm `[C]`.
-- **También evita el cabeceo.** En V2, la pila sube y baja cerca de 1 mm por vuelta `[F]`. Ese milímetro, en un plato de 200 mm y sin guía superior, son 3,5 mm de vaivén a 0,7 m de altura `[C]`.
+- **Bottom:** a 200 mm Lazy Susan (like V2's, rated ≥22.7 kg `[F]`) supports the axial weight and handles 3+1 (~14 kg full) and 4+1 (~16 kg full) comfortably. Scaling past 5–6 levels reaches that limit (24 kg at 8 levels), requiring a 300 mm Lazy Susan (~20 USD).
+- **Central shaft (confirmed):** a **rotating 2020 aluminum extrusion** lets floor discs bolt straight into its T-slots with no concentric sleeve needed. The bottom couples to the Lazy Susan / thrust+radial bearing and drive pulley; the top carries a printed cylindrical collar riding inside a fixed **6806 radial bearing** in the gantry beam (free to slide vertically). V2 buys 6806 bearings in packs of 10 and uses 4; its Ø30 mm bore clears 2020's 28.3 mm diagonal `[C]`.
+- **Worst-case imbalance:** one full column against empty opposites creates 4.4 N·m overturning torque, putting **5.9 N** on the upper bearing `[C]`.
+- **The upper gantry beam is structural, not decorative.** Under 5.9 N, a cantilevered 2020 shaft bends **2.1 mm**; braced at both ends it bends **0.13 mm** `[C]`.
+- **It also suppresses wobble.** In V2 the stack rises and falls ~1 mm per turn `[F]`; on a 200 mm turntable with no top guide that produces 3.5 mm of sway at 0.7 m height `[C]`.
 
-Fuentes: [motores de V2][motorsdoc], [plato giratorio][lazy], [cómo está hecho el sorter][sorterdoc].
+*(Alternative retained for reference: a fixed 2020 mast with bearings inside each drum hub gives slightly lower shaft mass, at the cost of extra internal hubs and harder floor attachment.)*
 
-## 5. La bajante: caída, aletas y rebote
+Sources: [V2 motors][motorsdoc], [Lazy Susan][lazy], [how the sorter is put together][sorterdoc].
 
-### A qué velocidad llegan
+## 5. The drop chute: fall, flaps and bounce
 
-*v* = √(2·*g*·*h*), desde la entrada de la bajante `[C]`. El primer nivel está a 100 mm.
+### Impact speed
 
-| Nivel | Caída (paso 140) | Tiempo | Velocidad, paso 120 | **Paso 140** | Paso 160 |
+*v* = √(2·*g*·*h*) measured from the chute entrance `[C]`. Level 1 sits 100 mm down.
+
+| Level | Drop (140 mm pitch) | Time | Speed, 120 pitch | **140 pitch** | 160 pitch |
 |---|---:|---:|---:|---:|---:|
-| 1 | 0,10 m | 0,14 s | 1,4 m/s | **1,4 m/s** | 1,4 m/s |
-| 2 | 0,24 m | 0,22 s | 2,1 m/s | **2,2 m/s** | 2,3 m/s |
-| 3 | 0,38 m | 0,28 s | 2,6 m/s | **2,7 m/s** | 2,9 m/s |
-| 4 | 0,52 m | 0,33 s | 3,0 m/s | **3,2 m/s** | 3,4 m/s |
-| Inferior | 0,70 m | 0,38 s | 3,5 m/s | **3,7 m/s** | 3,9 m/s |
+| 1 | 0.10 m | 0.14 s | 1.4 m/s | **1.4 m/s** | 1.4 m/s |
+| 2 | 0.24 m | 0.22 s | 2.1 m/s | **2.2 m/s** | 2.3 m/s |
+| 3 *(last upper, `3+1`)* | 0.38 m | 0.28 s | 2.6 m/s | **2.7 m/s** | 2.9 m/s |
+| 4 *(if scaled to `4+1`)* | 0.52 m | 0.33 s | 3.0 m/s | **3.2 m/s** | 3.4 m/s |
+| Bottom (`3+1` / `4+1`) | 0.56 / 0.70 m | 0.34 / 0.38 s | 3.2 / 3.5 m/s | **3.3 / 3.7 m/s** | 3.5 / 3.9 m/s |
 
-El aire resta entre un 2 % (un ladrillo) y un 12 % (una placa plana de 6 × 6) `[C]`. El roce con las paredes resta algo más. No conviene contar con ninguno de los dos.
+Air drag trims 2% (a brick) to 12% (a flat 6×6 plate) `[C]`; wall rubbing trims a bit more. Neither should be relied on.
 
-### El paso entre niveles lo fija la aleta
+### The flap sets the level pitch
 
-La aleta tiene que cruzar 90 mm de bajante y caber plegada dentro de su nivel, con 8 mm para la bisagra `[C]`:
+Each flap must bridge the 90 mm chute and fold flat inside its level, allowing 8 mm for the hinge `[C]`:
 
-| Paso | Largo de la aleta | Pendiente al abrir | Alto total del tambor |
+| Pitch | Flap length | Open slope | Drum height (`3+1` / `4+1`) |
 |---:|---:|---:|---:|
-| 120 mm | 112 mm | 37° | 730 mm |
-| **140 mm** | **132 mm** | **47°** | **810 mm** |
-| 160 mm | 152 mm | 54° | 890 mm |
+| 120 mm | 112 mm | 37° | 610 / 730 mm |
+| **140 mm** | **132 mm** | **47°** | **670 / 810 mm** |
+| 160 mm | 152 mm | 54° | 730 / 890 mm |
 
-V2 fijó sus rampas en 30° porque a 25° algunas piezas se paraban `[F]`. Los tres pasos lo superan. **Proponemos 140 mm.** V2 usa 160 porque inclina sus cajas `[F]`; aquí el fondo es plano.
+V2 chose 30° ramps because pieces stalled at 25° `[F]`. All three pitches beat that. **We propose 140 mm.** V2 uses 160 mm because its bins sit tilted `[F]`; here the bottoms are flat.
 
-### Reglas para las aletas
+### Rules for the flaps
 
-1. **La aleta se apoya, el servo no aguanta.** Una pieza de 15 g que se frena en 5 ms en el cuarto nivel aplica cerca de 1 N·m `[C]`, cinco veces el par de un micro servo. Ese golpe debe ir a la pared exterior.
-2. **Dos posiciones estables.** Con la bisagra abajo, la gravedad mantiene la aleta cerrada contra el marco o abierta contra la pared. El servo solo la cambia de lado: unos 0,2 kgf·cm para 45 g `[C]`, la décima parte de lo que da un MG90S. Puede descansar sin corriente.
-3. **Cerradas por defecto.** Si algo falla, la pieza acaba abajo.
-4. **Solo una abierta a la vez.**
-5. **La bajante mide más que la pieza.** Con 90 mm de ancho, una pieza de 80 mm no puede atascarse entre dos paredes. El embudo de V2 está pensado para piezas de 64 mm con 12 cajas y de 48 con 18 `[F]`.
+1. **The flap stops against the wall—the servo never absorbs the impact.** A 15 g part stopping in 5 ms at level 4 exerts roughly 1 N·m `[C]`, 5× a micro-servo's torque. Transfer that blow to the outer chute wall.
+2. **Two stable states.** Bottom-hinged, gravity holds the flap either closed against the frame or open against the outer wall. The servo only flips it over (~0.2 kgf·cm for 45 g `[C]`, one-tenth of an MG90S). It can rest unpowered.
+3. **Closed by default.** On power loss, pieces drop straight to the bottom level.
+4. **Only one open at a time.**
+5. **Chute wider than the largest piece.** At 90 mm inside, an 80 mm piece cannot bridge across. (Upper-level windows may narrow to 64 mm for `30°` bins since upper levels only take ≤48 mm parts.)
 
-V2 empezó con servos de 9 g y a veces se calaban con el peso de la compuerta `[F]`. Aquí la aleta es más ligera y se equilibra sola, pero por eso presupuestamos el MG995: cuatro cuestan 17,49 USD, unos 3 más que cuatro MG90S, y V2 ya compra ese paquete para usar uno.
+V2 initially tried 9 g servos that stalled under door weight `[F]`. Here the flaps are lighter and self-balanced, yet we budget MG995s: four cost 17.49 USD (~3 USD over four MG90S), and V2 already buys that four-pack to use one.
 
-### El rebote
+### Bounce
 
-| | Plástico duro (*e* = 0,6) | Forro blando (*e* = 0,3) |
+| | Hard plastic (*e* = 0.6) | Soft liner (*e* = 0.3) |
 |---|---:|---:|
-| Rebote vertical tras caer 0,52 m | 187 mm | 47 mm |
-| Velocidad con que vuelve del fondo de la caja | 1,0 m/s | 0,5 m/s |
+| Vertical bounce after 0.38 m (`3+1` level 3) | 137 mm | 34 mm |
+| Vertical bounce after 0.52 m (`4+1` level 4) | 187 mm | 47 mm |
+| Vertical bounce after 0.56 m (`3+1` bottom) | 202 mm | 50 mm |
+| Rebound speed off bin bottom (`4+1` level 4) | 1.0 m/s | 0.5 m/s |
 
-Cálculo `[C]` con coeficientes de restitución supuestos `[E]`: no encontramos medidas para LEGO.
+Calculated `[C]` with assumed restitution coefficients `[E]` (no published measurements found for LEGO).
 
-Los números explican lo que ya vio V2: al principio acertaba el 78 % de las caídas, y pasó a **20 de 20** con paredes más altas y una compuerta blanda `[F]`. No publica cifras de su geometría actual. Así que:
+These numbers explain V2's experience: early drops landed 78% of the time, climbing to **20 out of 20** after raising walls and adding a soft flap `[F]`. V2 publishes no data for its current geometry. Therefore:
 
-- Forro de goma EVA o TPU en la aleta **y en la pared del fondo** de cada caja. La pieza sale por la rampa a 2,3 m/s y cruza la caja en menos de una décima de segundo.
-- Labio delantero de 45 mm como mínimo.
-- Una pantalla curva y fija delante de las columnas vecinas, para que nada salte a la caja de al lado.
-- En la salida inferior, una cortina de tiras flexibles.
+- Line the flap **and the back inner wall** of every bin with EVA foam or TPU. Pieces exit at ~2.3 m/s and cross the bin in under 0.1 s.
+- Front retaining lip at least 45 mm high.
+- Fixed curved baffle shield across adjacent columns to stop cross-bin bounce.
+- Flexible strip curtain at the bottom exit.
 
-### La rendija
+### The gap
 
-Una placa LEGO mide 3,2 mm de grosor. Una holgura de 5 mm con ±2 mm de descentrado llega a 7: por ahí cae una placa de 1 × 1. **No se puede cerrar la rendija; hay que esconderla.** El borde de cada ventana pasa por encima del labio de la caja, como una teja, entre 10 y 15 mm. El descentrado cambia cuánto se solapan, no el hueco. Los tabiques entre columnas se retrasan 20 mm a esa altura para no chocar.
+A LEGO plate is 3.2 mm thick. A 5 mm clearance with ±2 mm runout opens to 7 mm—wide enough to swallow a 1×1 plate. **You cannot close the gap; you must hide it.** Each chute window lip overlaps the bin rim like a roof shingle by 10–15 mm. Runout shifts the overlap, never creating a gap. Column dividers step back 20 mm at lip height so nothing collides.
 
-El error de posición preocupa menos: 1° son 3 mm, y hay 42 o 21 de margen.
+Angular error is forgiving: 1° equals 3 mm at the rim, versus 21–42 mm clearance on 45°/60° bins (12 mm on 30° bins with a 64 mm window).
 
-**Regla:** el tambor no se mueve hasta que la pieza ha caído. Entre preparar (3 s como mucho), caer (0,4 s) y asentarse (0,5 s) pasan unos 4 s. A 4–7 piezas por minuto hay entre 8,6 y 15 s por pieza `[C]`, así que **el tambor no será el cuello de botella**.
+**Timing rule:** do not move the drum until the piece has landed. Move (≤3 s) + fall (≤0.38 s) + settle (0.5 s) takes ~4 s. At 4–7 PPM there are 8.6–15 s per piece `[C]`, so **the drum is not the bottleneck**.
 
-Fuentes: [caídas y ángulos de V2][sorterdoc], [servos][servos].
+Sources: [V2 drops and angles][sorterdoc], [servos][servos].
 
-## 6. El nivel para piezas más grandes
+## 6. The bottom level for larger parts
 
-La pieza llega sola, sin compuerta: si ninguna aleta se abre, cae hasta abajo. Queda decidir qué la recoge.
+Pieces arrive without a flap: whenever no upper flap opens, they fall straight down.
 
-| | Anillo giratorio de cajas (boceto) | Bandeja fija única |
+| | **Rotating multi-sector ring (baseline)** | Fixed single tray (test fallback) |
 |---|---|---|
-| Categorías grandes | 6 u 8 | 1 |
-| Cajas en total | 30 o 40 | 25 o 33 |
-| Inercia en uso | 0,27–0,37 kg·m² | **0,09–0,12 kg·m²** |
-| Diámetro | 600 mm | 360 mm, más la bandeja |
-| Pieza sin identificar | Hay que girar antes hasta la caja de descarte | **Cae sin mover nada** |
-| Corte de luz o fallo | La pieza cae en la caja que esté debajo | Cae en la bandeja |
+| Bottom categories (`49–80 mm`) | **8 sectors** (45°, per [doc 04](04-part-distributions-and-bin-sizing.md#the-bottom-level)) | 1 |
+| Total bins (`3+1` / `4+1`) | **32 or 40** / 30 or 40 | 25 or 33 (`4+1`) |
+| Working inertia (Ø600 ring) | 0.31 kg·m² (0.17 kg·m² at Ø360) | **0.09–0.12 kg·m²** |
+| Diameter | Ø600 mm (or Ø360 uniform drum + foot ramp) | Ø360 mm + tray |
+| Unidentified piece | Rotate first to review sector | **Drops with zero movement** |
+| Power cut / fault | Falls into whichever sector is underneath | Falls into tray |
 
-La última diferencia pesa. V2 descarta así: abre todas las compuertas y deja caer la pieza al fondo **sin mover la tolva** `[F]`. La sesión 1 había perdido esa función y necesitaba un parche. **Una bandeja fija la recupera**, y en el programa solo cambia qué ángulo del servo significa «dejar pasar» `[E]`.
+**Confirmed choice:** the owner chose a **rotating multi-sector bottom level** so larger Technic pieces (`49–80 mm`, such as 5×7 frames, bent beams, 7L/9L beams and axles) are sorted into separate bins rather than dumped together. A fixed single tray remains an easy prototyping fallback (it matches V2's zero-move discard logic `[F]`).
 
-**Propuesta:** hacer el primer prototipo con bandeja fija y dejar el anillo como ampliación. Es un cambio de una pieza y no afecta al resto. Se aparta del boceto, así que la decisión queda abierta.
+**Limit that does not change:** larger bins do not accept pieces longer than 80 mm automatically. V2's C-channels set that limit `[F]`. Hand-placed `> 80 mm` parts (15L beams, 7×11 frames) fit only in the two spare sectors of a Ø600 ring (see [document 04](04-part-distributions-and-bin-sizing.md#the-bottom-level)).
 
-**Un límite que no cambia:** las cajas grandes no permiten piezas mayores. El tope de 80 mm lo ponen los canales C `[F]`. Este nivel sirve para lo que llena enseguida una caja pequeña, como marcos 5 × 7, ruedas o vigas de 7 a 9 módulos.
+Sources: [`positioning.py`][positioning], [preparing LEGO][preparing].
 
-Fuentes: [`positioning.py`][positioning], [preparar el LEGO][preparing].
+## 7. The bins
 
-## 7. Las cajas
+V2 spends 2.1 kg and 55–60 h printing one layer's bins, and also offers cut cardboard (laser or knife) `[F]`. For 30 bins (`4+1`, 24 small + 6 large):
 
-V2 gasta 2,1 kg y entre 55 y 60 horas en imprimir las cajas de una capa, y las ofrece también en cartón, con láser o a cuchilla `[F]`. Para 30 cajas (24 pequeñas y 6 grandes):
-
-| | Impresas | Cartón plegado | Comerciales | **Mixtas** |
+| | Printed | Folded cardboard | Commercial | **Hybrid** |
 |---|---|---|---|---|
-| Material | 3,9 kg · 70 USD `[E]` | ≤ 20 USD `[E]` | 65 EUR por 25 pequeñas | 0,9 kg y cartón · ≈ 36 USD `[E]` |
-| Horas de impresora | ≈ 105 | 0 | 0 | ≈ 25 |
-| Trabajo manual | Poco | 10–15 min por caja `[E]` | Ninguno | 10–15 min por caja |
-| Encaje en el tambor | Perfecto | Bueno | **Malo** | Bueno |
-| Ergonomía | La que se quiera | Básica | Correcta | La que se quiera en el frente |
-| Duración | Alta | Las esquinas se gastan | Alta | Alta donde se agarra |
+| Material | 3.9 kg · 70 USD `[E]` | ≤ 20 USD `[E]` | 65 EUR per 25 small | 0.9 kg + cardboard · ≈ 36 USD `[E]` |
+| Print hours | ≈ 105 | 0 | 0 | ≈ 25 |
+| Manual work | Low | 10–15 min/bin `[E]` | None | 10–15 min/bin |
+| Drum fit | Perfect | Good | **Poor** | Good |
+| Ergonomics | Full custom | Basic | Adequate | Full custom front |
+| Durability | High | Corners wear | High | High where gripped |
 
-Con 40 cajas (32 y 8) las impresas suben a 4,2 kg y unas 115 horas.
+With 40 bins, printed rises to 4.2 kg and ~115 h.
 
-- **Las cubetas comerciales no encajan** porque son rectangulares. En una columna de 60° cabe una de 100 × 86 mm, poco más de la mitad del sitio. Las de 100 × 150 mm obligan a un tambor de 242 mm de radio (6 columnas) o 275 (8), en lugar de 180 `[C]`. Cuestan 2,60 EUR cada una en paquetes de 25.
-- **La caja mixta** es un cuerpo de cartón con un frente impreso de unos 30 g: asa, labio, etiqueta y borde curvo que encaja con el tambor. Pone el plástico solo donde toca la mano.
-- **Qué entendemos por ergonómica:** se saca con una mano, se apoya plana en la mesa, tiene el fondo delantero curvo para recoger piezas con el dedo y lleva etiqueta.
+- **Commercial tote bins fit poorly** because they are rectangular. A 60° sector fits a 100 × 86 mm box (barely half the space). 100 × 150 mm boxes force drum radius out to 242 mm (6 columns) or 275 mm (8) instead of 180 mm `[C]`. They cost 2.60 EUR each in 25-packs.
+- **Hybrid bins** pair a folded cardboard body with a ~30 g printed front: handle, retaining lip, label slot and curved mating rim. Plastic goes only where hands touch.
+- **Ergonomic criteria:** pull out one-handed, sit flat on a desk, rounded front floor for scooping small pins with a finger, and a label slot.
 
-**Propuesta:** empezar con cartón, imprimir una o dos cajas ergonómicas y decidir con ellas en la mano. En cualquiera de los casos, el interior trasero va forrado.
+**Recommendation:** start with cardboard, print one or two ergonomic fronts to hold in hand, then decide. Line every rear interior wall with EVA/TPU either way.
 
-Fuente: [cajas de V2][bins].
+Source: [V2 bins][bins].
 
-## 8. El alimentador y la altura
+## 8. The feeder and loading height
 
-Los canales C1–C4 se conservan como están en V2 y van fijos encima. C4 debe dejar caer la pieza sobre un embudo de unos 130 mm que termina en la bajante `[E]`. No hay ninguna junta giratoria entre los dos.
+V2's C1–C4 channels stay untouched and sit fixed above the chute. C4 drops pieces into a ~130 mm fixed funnel feeding the vertical drop chute `[E]`, with no rotating seal between them.
 
-| Niveles | Alto hasta la placa del alimentador | Boca de carga con C1 | Boca con el tubo |
+| Levels | Height to feeder plate | Loading mouth with C1 | Mouth with helical tube / cone |
 |---|---:|---:|---:|
-| 2 + 1 | 0,53 m | 1,03 m | ≈ 0,60 m |
-| 3 + 1 | 0,67 m | 1,17 m | ≈ 0,74 m |
-| **4 + 1** | **0,81 m** | **1,31 m** | **≈ 0,88 m** |
-| *V2 de 1 capa* | *0,63 m* | *1,13 m* | — |
-| *V2 de 3 capas* | *0,95 m* | *1,45 m* | — |
+| 2 + 1 | 0.53 m | 1.03 m | ≈ 0.60 m |
+| **3 + 1 *(baseline)*** | **0.67 m** | **1.17 m** | **≈ 0.74 m** |
+| 4 + 1 *(modeled)* | 0.81 m | 1.31 m | ≈ 0.88 m |
+| *V2, 1 layer* | *0.63 m* | *1.13 m* | — |
+| *V2, 3 layers* | *0.95 m* | *1.45 m* | — |
 
-Paso de 140 mm, 190 para el nivel inferior y 60 de entrada. C1 añade 0,50 m `[C]`; el tubo, unos 0,07 m, como en la sesión 1 `[E]`.
+140 mm upper pitch, 190 mm bottom level, 60 mm entrance. C1 adds 0.50 m `[C]`; the tube or cone adds ~0.07 m `[E]`.
 
-**Con cuatro niveles deja de ser una máquina de mesa.** Va al suelo. Con el tubo se carga a la altura de una encimera; con C1, a la altura del pecho de un adulto. Tres salidas si resulta alta:
+At `3+1`, loading height is **1.17 m**—almost identical to a 1-layer V2 (1.13 m). With the cone or helical tube it drops to **~0.74 m**, comfortable for younger students. If 1.17 m still feels tall:
 
-- Quitar un nivel: 140 mm menos y 24 cajas.
-- Bajar el paso a 120 mm: 80 mm menos, con rampas de 37°.
-- Apoyar el alimentador en una mesa corriente de 72–75 cm y poner el tambor en el suelo, a su lado. Caben 3 + 1 niveles, o 4 + 1 con paso de 120. Ahorra unos 4 m de perfil, pero hay que unir bien las dos partes `[E]`.
+- Lower upper pitch to 120 mm: −60 mm (`3+1`), still giving 37° open flaps.
+- Place the feeder on a standard 72–75 cm desk with the drum standing beside it on the floor—saving ~4 m of extrusion, provided both units lock rigidly together `[E]`.
 
-## 9. El tubo giratorio con tornillo de Arquímedes inverso
+## 9. The rotary tube with an internal helix
 
-### Por qué no es un trómel
+### Why it is not a trommel
 
-La sesión 1 lo llamó «trómel», y es un error. Un trómel es un tambor perforado que criba. Este tubo no tiene agujeros: lleva una hélice pegada por dentro y sube las piezas al girar. Lo llamamos **tubo giratorio con tornillo de Arquímedes inverso** o **alimentador helicoidal de tambor**. Sustituye solo a C1.
+Session 1 called this a "trommel," which was inaccurate. A trommel is a perforated drum that sieves. This tube has no holes: a helix runs along its inside wall and lifts pieces as it turns. We call it an **internal-helix rotary tube** (or **inverse Archimedes screw**). It replaces C1 only.
 
-### Por qué costaba 45 USD más, y cuánto cuesta de verdad
+### Why it looked +45 USD over C1, and what it really costs
 
-| Concepto | Sesión 1 | Qué pasaba | Ahora |
+| Item | Session 1 | What happened | Now |
 |---|---:|---|---:|
-| Tubo de PVC de 200 mm | +44,7 | Una barra de 3 m a 41,90 EUR para usar medio metro. Además se contó con IVA | +13,9: la misma medida a 15,70 EUR |
-| Rodillos y arrastre | +12,0 | Correcto | +12,0 |
-| Motorreductor | +17,4 | Correcto | +17,4 |
-| Motor de C1, que sobra | −11,0 | **Es lo único que se deja de comprar.** El resto de C1 sale de paquetes ya abiertos | −11,0 |
-| Filamento | −18,0 | Una bobina | −18,0 |
-| **Diferencia frente a C1, USD** | **+45** | | **+14** |
+| 200 mm PVC pipe | +44.7 | Full 3 m length at 41.90 EUR for 0.5 m used, plus VAT counted in USD | +13.9: same size at 15.70 EUR |
+| Rollers and drive | +12.0 | Correct | +12.0 |
+| Gearmotor | +17.4 | Correct | +17.4 |
+| Replaced C1 motor | −11.0 | **Only C1 item actually omitted** (rest comes from open packs) | −11.0 |
+| Filament | −18.0 | One spool | −18.0 |
+| **Delta vs C1 (USD)** | **+45** | | **+14** |
 
-Con otras fuentes `[C]`:
+Across sourcing options `[C]`:
 
-| Cómo se consigue el tubo | Diferencia frente a C1 |
+| How the pipe is sourced | Delta vs C1 |
 |---|---:|
-| Barra nueva y motorreductor | +14 USD |
-| Barra nueva, movida por el mismo NEMA 17 que movía C1 | +8 USD |
-| Retal y motorreductor, en compra conjunta | +12 USD |
-| Retal y NEMA 17 de C1, en compra conjunta | +6 USD |
-| Tubo impreso por tramos con la hélice incluida: 1,3 kg y unas 35–40 h `[E]` | +18 USD |
+| New 3 m pipe + gearmotor | +14 USD |
+| New 3 m pipe driven by C1's NEMA 17 | +8 USD |
+| Offcut + gearmotor (group buy) | +12 USD |
+| Offcut + C1's NEMA 17 (group buy) | +6 USD |
+| Printed modular segments w/ built-in helix (1.3 kg, 35–40 h `[E]`) | +18 USD |
 
-**El precio deja de ser un argumento.** Lo que decide es si funciona.
+**Cost is no longer the deciding factor**—physics is.
 
-### La geometría de una viga en un tubo
+### Geometry of a beam inside a tube
 
-Una viga de longitud *L* tumbada a lo ancho toca la pared con sus dos extremos. Su centro queda separado una distancia llamada sagita: *s* = *R* − √(*R*² − (*L*/2)²). En milímetros `[C]`:
+A beam of length *L* lying crosswise touches the wall at both ends; its midpoint stands clear by the sagitta: *s* = *R* − √(*R*² − (*L*/2)²), in mm `[C]`:
 
-| Viga | *L* | Tubo Ø125 (*R* = 60) | Tubo Ø160 (*R* = 77) | Tubo Ø200 (*R* = 96) |
+| Beam | *L* | Ø125 tube (*R* = 60) | Ø160 tube (*R* = 77) | Ø200 tube (*R* = 96) |
 |---|---:|---:|---:|---:|
-| 9 módulos, válida | 72 | 12,0 | 9,0 | 7,0 |
-| Límite de V2 | 80 | 15,3 | 11,2 | 8,7 |
-| **11 módulos** | **88** | 19,2 | 13,9 | **10,7** |
-| **13 módulos** | **104** | 30,1 | 20,3 | **15,3** |
-| **15 módulos** | **120** | No cabe a lo ancho | 28,9 | **21,1** |
+| 9-module, valid | 72 | 12.0 | 9.0 | 7.0 |
+| V2 limit | 80 | 15.3 | 11.2 | 8.7 |
+| **11-module** | **88** | 19.2 | 13.9 | **10.7** |
+| **13-module** | **104** | 30.1 | 20.3 | **15.3** |
+| **15-module** | **120** | Won't fit crosswise | 28.9 | **21.1** |
 
-La hipótesis de partida es que las piezas pequeñas viajan en el surco y las grandes, que no caben, resbalan hacia abajo. Con una aleta de 9 mm parece cumplirse: la sagita de una viga de 88 mm es mayor. **Pero la aleta no empuja el centro de la viga, empuja los extremos, y esos sí están dentro del surco.**
+The hypothesis says small parts ride inside the groove while oversize parts fail to fit and slide down. With a 9 mm flight, the center sagitta of an 88 mm beam exceeds the flight—**yet the flight pushes the ends, not the middle, and both ends sit inside the groove.**
 
-- **A lo ancho, sube.** En un tubo de 200 mm con aletas de 9 mm, el 61 % de una viga de 88 mm queda por debajo de la cresta; en una de 120 mm, el 26 % `[C]`. Basta para arrastrarla. Para saltar la aleta tendría que levantarse entre 10,3 y 11,9 mm, **más que un pasador, que solo necesita 9**.
-- **A lo largo, resbala, si no se engancha.** Una viga más larga que el surco se apoya en las crestas y baja cuando la inclinación supera el rozamiento: entre 17° y 22° para plástico sobre plástico `[E]`. V2 vio piezas paradas hasta 25° `[F]`, así que tomamos 30°. Para que ningún extremo caiga en un surco, la viga debe apoyarse siempre en dos crestas: el paso tiene que ser **como mucho *L*/2**, o sea 44, 52 y 60 mm para las tres vigas.
-- **De una orientación pasa a otra** rodando con las demás.
+- **Crosswise, it climbs.** In a Ø200 tube with 9 mm flights, 61% of an 88 mm beam's length sits below the crest (26% for a 120 mm beam) `[C]`—plenty to drag it upward. Clearing the flight requires lifting 10.3–11.9 mm, **more than a pin (9 mm)**.
+- **Lengthwise, it slides unless snagged.** Longer than the pitch, a beam rides across two crests and slides down past the friction angle (17°–22° plastic-on-plastic `[E]`; V2 stalled up to 25° `[F]`, so we pick 30°). Pitch must stay **≤ *L*/2** (44, 52, 60 mm) so neither end drops into a groove.
+- **Tumbling switches orientations** between passes.
 
-**El surco mide la segunda dimensión de la pieza, no la primera.** Una viga de 15 módulos tiene 120 mm de largo, pero solo 8 de ancho. Es la misma limitación que la sesión 1 encontró en los [agujeros de criba](02-design-principles-and-cost-impact.md#puede-cribar-las-piezas-grandes): en un set SPIKE Prime solo rechazarían 6 de las 32 piezas largas.
+**The groove selects by a piece's second dimension, not its length.** A 15-module beam is 120 mm long yet only 8 mm wide—the same flaw Session 1 found with [sieve holes](02-design-principles-and-cost-impact.md#can-it-screen-out-large-pieces) (only 6 of 32 long SPIKE pieces rejected).
 
-La sesión 1 agravaba el problema: pedía un paso de 100 mm o más para que cupiera cualquier pieza válida. En ese surco una viga de 88 mm entra **incluso a lo largo**, y las de 104 y 120, en diagonal.
+Session 1's ≥100 mm pitch made it worse: an 88 mm beam rides straight along the groove, and 104–120 mm beams fit diagonally. No single pitch fixes everything: 44 mm expels crosswise beams yet rejects valid 5×7 frames and 6-wide plates; 55 mm lets those climb while 88–104 mm beams snag tip-first.
 
-Tampoco hay un paso que lo arregle todo. Con 44 mm se expulsan bien las vigas atravesadas, pero también se devuelven marcos 5 × 7 y placas de 6 de ancho, que son válidos. Con 55 mm estos suben, y las vigas de 88 y 104 pueden engancharse de punta.
+### Case by case
 
-### Caso por caso
+Tuned geometry: Ø200, 55 mm pitch (50 mm clear), 9 mm flight, 30° `[C]` unless noted:
 
-Geometría ajustada: Ø200, paso 55 mm (50 útiles), aleta de 9 mm y 30° `[C]`, salvo lo marcado:
-
-| Pieza | Medidas (mm) | Hélice de la sesión 1 | Hélice ajustada | Hélice ajustada y rasero a 16 mm |
+| Part | Size (mm) | Session 1 helix | Tuned helix | Tuned + wiper at 16 mm |
 |---|---|---|---|---|
-| Pasadores, ejes cortos y ladrillos | < 72 | Suben | Suben | Suben |
-| Marco 5 × 7, válido | 40 × 56 | Sube | Sube | Sube |
-| Vigas de 11, 13 y 15 a lo ancho | 88–120 × 8 | **Suben** | **Suben** | Las frena |
-| Las mismas, a lo largo | 88–120 × 8 | **Suben** | Resbalan; a veces se enganchan | Las frena, por solo 1 mm |
-| Marco 7 × 11 | 56 × 88 | **Sube** | Se rechaza | Se rechaza |
-| Marco 11 × 15 | 88 × 120 | **Sube** | Se rechaza | Se rechaza |
-| Placa 6 × 12 | 48 × 96 | **Sube** | **Sube** | Dudoso: mide 16,1 |
-| Placa 8 × 8, válida | 64 × 64 | Sube | Se devuelve sin motivo | Se devuelve |
-| Rueda con neumático | Ø56 × 14 | **Sube** | **Puede subir rodando de canto** `[E]` | La frena; la goma puede trabarse |
-| Neumático suelto | Varias | Sube | **Imprevisible** `[E]` | Riesgo de atasco |
+| Pins, short axles, bricks | < 72 | Climb | Climb | Climb |
+| 5×7 frame (valid) | 40 × 56 | Climbs | Climbs | Climbs |
+| 11, 13, 15 beams crosswise | 88–120 × 8 | **Climb** | **Climb** | Stopped |
+| Same beams lengthwise | 88–120 × 8 | **Climb** | Slide; sometimes snag | Stopped (1 mm margin) |
+| 7×11 frame | 56 × 88 | **Climbs** | Rejected | Rejected |
+| 11×15 frame | 88 × 120 | **Climbs** | Rejected | Rejected |
+| 6×12 plate | 48 × 96 | **Climbs** | **Climbs** | Borderline (16.1 mm) |
+| 8×8 plate (valid) | 64 × 64 | Climbs | Wrongly rejected | Rejected |
+| Tire on wheel | Ø56 × 14 | **Climbs** | **May roll up on edge** `[E]` | Stopped; rubber can jam |
+| Loose tire | Various | Climbs | **Unpredictable** `[E]` | Jam risk |
 
-**La goma va al revés de lo que se quiere.** Los valores para goma que vimos en un buscador van de 0,6 a 1,16 según la superficie, que equivalen a entre 31° y 49° `[C]`. A 30° un neumático no resbala: trepa. V2 ya avisa de que la goma se agarra y para la máquina `[F]`. Hay que apartarla a mano, con tubo o sin él.
+**Rubber behaves backwards.** Search-snippet friction coefficients of 0.6–1.16 correspond to 31°–49° `[C]`: at 30° a tire does not slide—it climbs. V2 warns rubber grips and stalls the machine `[F]`. Remove it by hand regardless of loader.
 
-**Las repeticiones juegan en contra.** Lo que resbala vuelve al depósito y lo intenta otra vez. Si una viga tiene un 5 % de posibilidades de subir en cada intento, tras 20 intentos habrá subido el 64 % de las veces, y tras 50, el 92 % `[C]`. No sirve que el rechazo sea probable; tiene que ser casi seguro.
+**Retries defeat probabilistic rejection.** Anything rejected falls back to the hopper and tries again. A 5% climb chance per pass becomes **64% after 20 tries and 92% after 50** `[C]`.
 
-### Cómo mejorar la idea
+### Possible improvements
 
-- **Añadir un rasero:** una lengüeta fija dentro del tubo, cerca de la salida, que aprovecha la sagita. En un tubo de 200 mm, una viga de 72 pasa por debajo de 15,0 mm y una de 88 necesita 16,9 en cualquier postura. Son 1,9 mm de ventana. En uno de 125 mm son 3,6: **el tubo pequeño distingue mejor** `[C]`. Debe ser flexible, para no trabar la goma. **Tiene un precio:** también frena piezas válidas más altas que la rendija, como un conector de 3 módulos (24 mm).
-- **Aletas bajas**, de unos 9 mm, con la cresta redondeada y de 6 mm o más, para que no entre en los agujeros de las vigas (4,8 mm).
-- **Una ventaja inesperada:** con aletas de 9 mm cada vuelta sube unos 3 cm³, más o menos una pieza `[C]` `[E]`. Podría dosificar solo, a 5–7 rpm, y eso era justo lo que más preocupaba en la sesión 1.
+- **Flexible wiper** near the exit exploits sagitta: on Ø200, a 72 mm beam clears 15.0 mm while an 88 mm beam needs 16.9 mm (1.9 mm window; 3.6 mm on **Ø125**, which discriminates better `[C]`). *Trade-off:* it also stops valid tall parts such as a 3-module connector (24 mm).
+- **Low rounded flights** (~9 mm high, ≥6 mm crest width so they cannot enter 4.8 mm beam holes).
+- **Unexpected bonus:** 9 mm flights carry ~3 cm³ per turn—about one piece `[C]` `[E]`. At 5–7 rpm it may self-meter, easing Session 1's biggest worry.
 
-### Veredicto y ensayo
+### Alternative candidate: tilted open spiral cone
 
-La hipótesis es **cierta para marcos, placas anchas y cuerpos voluminosos, falsa para vigas y peligrosa para la goma**. El tubo sigue mereciendo un prototipo por la altura de carga, unos 40 cm menos, pero **no sustituye a la plantilla de 80 mm**.
+A second bulk-loader concept proposed by the owner replaces the closed cylinder with an **open cone tilted ~30–40° carrying internal spiral ribs** (mini concrete-mixer geometry):
 
-Montaje: cuna de tablero con ángulo ajustable, un tubo de 200 mm y otro de 125, hélices impresas intercambiables y un motor paso a paso. Entre 40 y 60 USD `[E]`.
+- **Advantages:** far easier to pour parts into and empty by hand than shaking out a closed tube; easier to 3D print in modular radial wedges on 220 mm beds; adjustable tilt angle.
+- **Physics caveat:** a **vertical-axis** rigid rotating cone will **not** lift parts up against gravity without vibration—gravity pulls pieces down the slope and centrifugal force at low speed is negligible. Tilting the axis ~30–40° is required so rising ribs scoop parts from the lower pocket and drop them at the top lip.
+- **Test status:** untested, same sagitta limitation on long 1D beams as the tube. Worth bench-prototyping alongside T1–T6 before locking C1's replacement.
 
-| # | Ensayo | Cómo | Se acepta si |
+### Verdict and tests
+
+The rejection hypothesis is **true for frames, wide plates and bulky bodies, false for beams and dangerous for rubber**. Both the helical tube and the tilted open spiral cone stay worth prototyping for the ~43 cm lower loading height, but **neither replaces an 80 mm pre-sort gauge**.
+
+Test rig: adjustable plywood cradle, Ø200 and Ø125 pipes (plus optional printed spiral cone), interchangeable printed helices, and a stepper motor (40–60 USD `[E]`).
+
+| # | Test | Method | Pass threshold |
 |---:|---|---|---|
-| T1 | Vigas | 10 de 88, 10 de 104 y 10 de 120 mm entre 200 piezas válidas. 30 min por hélice: paso 100 y aleta 15; paso 55 y aleta 9; paso 44 y aleta 9 | No sube ninguna viga |
-| T2 | T1 con rasero | Rígido y de cepillo, a 16 mm (Ø200) y a 21 mm (Ø125) | No sube ninguna y no hay atascos |
-| T3 | Válidas | 200 piezas de hasta 72 mm, con marcos 5 × 7 y placas 8 × 8 | El 95 % sube en menos de 3 min |
-| T4 | Goma | Ruedas Ø56 y Ø88 con neumático y neumáticos sueltos | Ningún atasco en 30 min; se anota si suben |
-| T5 | Dosificación | Contar piezas por vuelta entre 3 y 8 rpm, a 25°, 30° y 35° | De 0 a 2 por vuelta, el 90 % de las veces |
-| T6 | Ruido | A 1 m, con y sin forro | 60 dB(A) o menos |
+| T1 | Long beams | 10×88, 10×104, 10×120 mm mixed with 200 valid parts; 30 min per helix (100/15, 55/9, 44/9) | Zero beams climb |
+| T2 | T1 + wiper | Rigid and brush wiper at 16 mm (Ø200) and 21 mm (Ø125) | Zero climbs, zero jams |
+| T3 | Valid parts | 200 parts ≤72 mm incl. 5×7 frames and 8×8 plates | 95% climb in < 3 min |
+| T4 | Rubber | Ø56/Ø88 wheels w/ tires + loose tires | Zero jams in 30 min; log climbs |
+| T5 | Metering | Count pieces/turn at 3–8 rpm and 25°/30°/35° | 0–2 per turn, 90% of turns |
+| T6 | Noise | At 1 m, lined and unlined | ≤ 60 dB(A) |
 
-**Regla de decisión.** Si falla T1 pero se cumple T2, el rasero se queda. Si T2 también falla, el tubo es solo un cargador bajo y las vigas se apartan a mano. Si fallan T3 o T5, vuelve C1.
+**Decision rule.** If T1 fails and T2 passes, keep the wiper. If T2 fails too, treat the tube/cone strictly as a low-height loader and pre-sort beams by hand. If T3 or T5 fails, revert to C1.
 
-Fuentes: [ángulos de V2][sorterdoc], [piezas problemáticas][preparing], [rozamiento de la goma](https://us.misumi-ec.com/blog/coefficient-of-friction/).
+Sources: [V2 angles][sorterdoc], [problematic parts][preparing], [rubber friction](https://us.misumi-ec.com/blog/coefficient-of-friction/).
 
-## 10. Procesos de fabricación
+## 10. Manufacturing processes
 
-**¿Los mismos que V2? Sí, y ninguno más difícil.** El único material nuevo es el tubo comercial, y solo si el alimentador helicoidal supera sus ensayos.
+**Same as V2, nothing harder.** Commercial pipe enters only if the helical tube passes its tests.
 
-| Proceso | V2 | Tambor invertido | Regla |
+| Process | V2 | Inverted drum | Rule |
 |---|---|---|---|
-| Perfil 2020 | 45 cortes y 10,9 m, 1 capa `[C]` | Unos 20 cortes, 7–10 m `[E]` | Solo cortes a 90°, pedidos a medida |
-| Impresión 3D | 263 piezas, 10,6 kg y 351 h sin cajas; cama de 256 mm `[C]` `[F]` | 4,6 kg y unas 145 h: 3,7 del alimentador y 0,9 nuevos `[C]` `[E]` | Solo piezas que guían, giran o encajan |
-| Tablero | Placa superior de unos 672 × 770 mm `[F]` | Placa del alimentador de 9 mm; discos y bajante de 3 mm | Cortes rectos. Un octógono es un cuadrado sin esquinas |
-| Cartón | Cajas, con láser o a cuchilla `[F]` | Igual | El láser es opcional |
-| Láser o CNC | Opcionales: jaula de cable, placa y cajas `[F]` | Opcionales | **Nunca obligatorios** |
-| Tubo comercial | No | PVC de 125 o 200 mm, si pasa los ensayos | Un corte recto |
-| Tornillería | 18 medidas y 115 insertos `[C]` | M3 en 3 largos, M5 en 1 y tuercas | Sin insertos térmicos ni soldador para la mecánica |
-| Torno, soldadura o moldes | No | No | — |
+| 2020 extrusion | 45 cuts, 10.9 m (1 layer) `[C]` | ~20 cuts, 6–10 m `[E]` | 90° straight cuts only, ordered pre-cut |
+| 3D printing (FDM) | 263 parts, 10.6 kg, 351 h (no bins); 256 mm bed `[C]` `[F]` | ~4.4–4.6 kg, ~130–145 h (3.7 feeder + ~0.9 new) `[C]` `[E]` | Only parts that guide, spin or locate |
+| Sheet goods | Top plate ~672 × 770 mm `[F]` | 9 mm feeder plate; 3 mm discs & chute | Straight cuts only (an octagon is a cornerless square) |
+| Cardboard | Laser or knife bins `[F]` | Same | Laser optional |
+| Laser / CNC | Optional: cable cage, plate, bins `[F]` | Optional | **Never mandatory** |
+| Commercial pipe | No | Ø125 or Ø200 PVC if T1–T6 pass | One straight cut |
+| Fasteners | 18 sizes, 115 inserts `[C]` | M3 (3 lengths), M5 (1 length) + nuts | No heat-set inserts or soldering iron for mechanics |
+| Lathe, welding, molds | No | No | — |
 
-**Qué cabe en cada impresora** `[C]`:
+**What fits on each print bed `[C]`:**
 
-| Cama | Lo nuevo | El alimentador de V2 |
+| Bed | New parts | V2 feeder |
 |---|---|---|
-| 180 mm | Todo, con 8 columnas y cajas grandes de cartón | **No**: ni estatores, ni rotores, ni engranajes |
-| 220 mm | Todo, salvo las cajas grandes impresas | Todo, menos los 4 estatores (Ø240) y el soporte de motor, que se puede rediseñar |
-| 256 mm | Todo, salvo las cajas grandes de 6 columnas | Todo |
+| 180 mm | All, w/ 8 columns & cardboard bottom bins | **No**: stator, rotors & gears don't fit |
+| 220 mm | All except printed large bottom bins | All except 4 stators (Ø240) & motor bracket (redesignable) |
+| 256 mm | All except 6-column printed large bins | All |
 
-Conservar los canales C hereda ese límite. Un equipo con una cama de 220 mm tendrá que encargar los estatores.
+Keeping V2's C-channels inherits the 240 mm stator constraint: 220 mm bed owners must outsource those 4 parts.
 
-Fuentes: [imprimir las piezas][printing], [por qué cada pieza se hace así][printed].
+Sources: [printing parts][printing], [why parts are designed that way][printed].
 
-## 11. Electrónica: decisión abierta
+## 11. Electronics: an open decision
 
-**No elegimos placa.** La mecánica no depende de ella: basta con reservar un hueco de 200 × 120 mm y llevar cada cable con conector.
+**No board is selected yet.** Mechanics stay board-agnostic: reserve a 200 × 120 mm bay and terminate every harness with a connector.
 
-Lo que cualquier opción debe cubrir:
-
-| Necesidad | Cantidad |
+| Requirement | Count |
 |---|---|
-| Motores paso a paso | **5**: C1, C2, C3, C4 y tambor. Son 4 si el tubo lleva un motor de continua |
-| Servos fijos | 4, uno por aleta |
-| Lámparas LED de 24 V | 3, unos 27 W en total |
-| Entradas | 1 sensor de referencia, y 1 de reserva |
-| Deseable | Detección de bloqueo (StallGuard) |
+| Stepper motors | **5**: C1, C2, C3, C4 and drum (4 if bulk loader uses DC) |
+| Fixed servos | **3** on `3+1` (4 if scaled to `4+1`) |
+| 24 V LED rings | 3 (~27 W total) |
+| Inputs | 1 homing sensor + 1 spare |
+| Nice to have | Stall detection (StallGuard) |
 
-| Familia | Ejes | Servos en la placa | Salidas de potencia | Detección de bloqueo | Placa sola | Con drivers | A tener en cuenta |
+| Family | Axes | Onboard servos | Power outputs | Stall detection | Board | w/ drivers | Notes |
 |---|---:|---|---|---|---:|---:|---|
-| **SKR Pico** (RP2040) | 4 | 1 | Cama, calentador y ventiladores | Sí, con puentes compartidos con los finales de carrera | 35 EUR | Trae 4 | Falta un eje para C1–C4 y tambor |
-| **Dos SKR Pico** | 8 | 2 | El doble | Igual | 71 EUR | Trae 8 | Así funcionaron las primeras V2, y su firmware conserva el perfil `[F]` |
-| **MKS TinyBee** (ESP32) | 5 | 1 | 3 calentadores y 2 ventiladores | No: solo STEP/DIR | 17,50 EUR | 52 EUR | Tiene WiFi. Es la que usa nuestro presupuesto Económico |
-| **BTT Manta M5P** (STM32G0) | 5 | 1 | 3 calentadores y 3 ventiladores regulables | Sí, con puentes | 71 EUR | 106 EUR | Pensada para llevar además un pequeño ordenador |
-| **BTT SKR 3** (STM32H7) | 5 | 1 | 3 calentadores y 3 ventiladores regulables | Con drivers TMC | ≈ 76 EUR | ≈ 111 EUR | [3DJake](https://www.3djake.com/bigtreetech/skr-3) ya no la vende `[F]` |
-| **BTT Octopus V1.1** (STM32F4) | 8 | 1 | Cama, 4 calentadores y 6 ventiladores regulables | Sí | 67 EUR | 101 EUR | Sobran tres ejes. Es la más grande |
-| **Arduino Mega + RAMPS 1.4** | 5 | Varios | 3 | No con los drivers del kit | — | ≈ 30 EUR | Diseñada para 12 V: a 24 V hay que modificarla. Muy documentada |
-| **Placa propia de V2** (RP2040) | 5 | 16, integrados | 2 para lámparas | Sí, en los 5 ejes | Sin precio publicado | — | Es la que usa hoy el firmware de V2 |
-| **Micro y módulos sueltos** | Los que se quieran | Los que se quieran | Módulos MOSFET | Opcional | — | ≈ 50 USD `[E]` | La más didáctica y la que más puede fallar por cableado |
+| **SKR Pico** (RP2040) | 4 | 1 | Bed, heater, fans | Yes (shared w/ endstops) | 35 EUR | Incl. 4 | One axis short for C1–C4 + drum |
+| **Two SKR Picos** | 8 | 2 | 2× | Same | 71 EUR | Incl. 8 | Early V2 used this; firmware profile exists `[F]` |
+| **MKS TinyBee** (ESP32) | 5 | 1 | 3 heaters, 2 fans | No (STEP/DIR only) | 17.50 EUR | 52 EUR | Built-in WiFi; used in Economy benchmark |
+| **BTT Manta M5P** (STM32G0) | 5 | 1 | 3 heaters, 3 PWM fans | Yes (jumpers) | 71 EUR | 106 EUR | Built to host a small SBC module |
+| **BTT SKR 3** (STM32H7) | 5 | 1 | 3 heaters, 3 PWM fans | With TMC drivers | ≈ 76 EUR | ≈ 111 EUR | No longer sold at [3DJake](https://www.3djake.com/bigtreetech/skr-3) `[F]` |
+| **BTT Octopus V1.1** (STM32F4) | 8 | 1 | Bed, 4 heaters, 6 PWM fans | Yes | 67 EUR | 101 EUR | Three spare axes; physically largest |
+| **Arduino Mega + RAMPS 1.4** | 5 | Several | 3 | Not w/ kit drivers | — | ≈ 30 EUR | Built for 12 V; needs mods for 24 V |
+| **V2 custom board** (RP2040) | 5 | 16 onboard | 2 LED outputs | Yes, all 5 axes | Unlisted | — | Current default in V2 firmware |
+| **MCU + discrete modules** | Any | Any | MOSFET boards | Optional | — | ≈ 50 USD `[E]` | Most educational; highest wiring error risk |
 
-«Con drivers» suma cinco TMC2209 a 6,99 EUR. Los servos los resuelve en todas un módulo **PCA9685** de 16 canales, el mismo chip que usa V2 `[F]`, por unos 9 USD.
+"w/ drivers" adds five TMC2209s at 6.99 EUR each. Across every non-V2 option, a **PCA9685** 16-channel module (the same chip V2 uses `[F]`) handles the servos for ~9 USD (~3–4 EUR direct).
 
-Especificaciones leídas en la página de cada producto o en su repositorio `[F]`. Los precios marcados con «≈» y el de la TinyBee se vieron en resultados de buscador, y no incluyen envío.
+Specs read from product pages or repos `[F]`; prices marked "≈" and TinyBee came from search snippets, excluding shipping.
 
-**Cómo elegir, sin prisa**
+**How to decide later:** (1) finalize axis count (C1 vs DC loader); (2) match who writes/maintains the firmware (V2's firmware targets RP2040); (3) decide if StallGuard is mandatory; (4) compare price last (~60 EUR gap across drivers—small relative to the build).
 
-1. Contar ejes, después de decidir entre C1 y el tubo.
-2. Ver quién va a programarla y con qué se siente cómodo. El firmware de V2 está escrito para RP2040; otra familia obliga a adaptarlo.
-3. Decidir si la detección de bloqueo es imprescindible.
-4. Mirar el precio al final. Con drivers, entre la TinyBee y la SKR 3 hay unos 60 EUR: menos del 10 % de la máquina.
+**Solenoids** are ruled out for now: V2 considered them without building them, as they need return springs and cost more `[F]`.
 
-**Los solenoides** quedan descartados de momento. V2 los pensó y no llegó a probarlos: necesitan muelle de retorno y cuestan más `[F]`.
+Sources: [SKR Pico](https://www.3djake.com/bigtreetech/skr-pico), [Manta M5P](https://www.3djake.com/bigtreetech/manta-m5p), [Octopus](https://www.3djake.com/bigtreetech/octopus), [SKR 3](https://github.com/bigtreetech/SKR-3), [MKS TinyBee](https://github.com/makerbase-mks/MKS-TinyBee), [RAMPS 1.4](https://reprap.org/wiki/RAMPS_1.4), [V2 board][pico], [V2 servos][servos].
 
-Fuentes: [SKR Pico](https://www.3djake.com/bigtreetech/skr-pico), [Manta M5P](https://www.3djake.com/bigtreetech/manta-m5p) y [Octopus](https://www.3djake.com/bigtreetech/octopus) en 3DJake, [SKR 3](https://github.com/bigtreetech/SKR-3), [MKS TinyBee](https://github.com/makerbase-mks/MKS-TinyBee), [RAMPS 1.4](https://reprap.org/wiki/RAMPS_1.4), [placa de V2][pico], [servos de V2][servos].
+## 12. What it costs and why
 
-## 12. Cuánto cuesta y por qué
+### Why Session 1 gave 601 USD
 
-### Por qué la sesión 1 daba 601 USD
+Breaking down tier A item by item `[C]` (wire/fastener split `[E]`):
 
-La sospecha era razonable. Hemos abierto esa cifra partida a partida:
-
-| Qué había dentro de los 601 USD del nivel A | USD |
+| Inside Session 1's 601 USD tier A | USD |
 |---|---:|
-| Lo que la máquina lleva puesto | 422 |
-| Tablero entero, del que se usa un tercio | 43 |
-| Cable, LED y conectores que sobran | 39 |
-| Barra de tubo de 3 m, de la que se usa medio metro | 37 |
-| Tornillos que sobran | 34 |
-| Rodamientos, ventiladores y filamento que sobran | 25 |
+| Parts actually mounted on the machine | 422 |
+| Full plywood sheet (one-third used) | 43 |
+| Leftover wire, LEDs and connectors | 39 |
+| 3 m PVC pipe (0.5 m used) | 37 |
+| Leftover fasteners | 34 |
+| Leftover bearings, fans and filament | 25 |
 | **Total** | **601** |
 
-El reparto es `[C]`, con redondeo; las fracciones de cable y tornillería son `[E]`. **El 30 % no estaba en la máquina, sino en una caja de sobras.** El nivel B sumaba otros 131 USD, y 89 eran una cámara 4K nueva. El presupuesto prudente añadía 130 más de imprevistos y envíos.
+**30% sat in a leftovers box.** Tier B added 131 USD (89 USD for the 4K camera). Prudent budget added 130 USD in contingency and shipping. Session 1 also converted plywood and pipe into USD **with VAT included** (+19 USD error in A and B).
 
-Además había un error nuestro: el tablero y el tubo se convirtieron a dólares **con el IVA incluido**. Son 19 USD de más en los niveles A y B.
+Still, a sorter needs five motors with drivers, a certified PSU, three cameras, a frame and ~4–5 kg of plastic. The 43 USD certified external PSU is intentionally not cheap: it keeps mains voltage away from students.
 
-Pero hay una parte que no baja. Una clasificadora lleva cinco motores con sus drivers, una fuente, tres cámaras, un bastidor y casi 5 kg de plástico. La fuente de 43 USD es cara a propósito: está certificada y evita que un equipo de menores manipule tensión de red. Ahí no conviene recortar.
+### Two benchmark configurations (`4+1`, whole-pack catalog basis)
 
-### Dos configuraciones
-
-| | **Económico** | **Ergonómico** |
+| | **Economy (`4+1`)** | **Ergonomic (`4+1`)** |
 |---|---|---|
-| Cajas | 30: 6 columnas × (4 + 1), de cartón | 40: 8 columnas × (4 + 1), impresas |
-| Alimentador | C1–C4 de V2 | Tubo helicoidal y C2–C4 |
-| Cámaras | 3 OV9732 | 3 OV9732 y una IMX415 4K |
-| Placa | De 5 ejes, gama baja | De 5 ejes, gama media |
-| Plástico `[C]` `[E]` | 4,6 kg · unas 145 h | 8,1 kg · unas 245 h |
+| Bins | 30: 6 cols × (4+1), cardboard | 40: 8 cols × (4+1), printed |
+| Feeder | V2 C1–C4 | Helical tube + C2–C4 |
+| Cameras | 3 × OV9732 | 3 × OV9732 + 1 × IMX415 4K |
+| Board | 5-axis, entry tier | 5-axis, mid tier |
+| Filament `[C]` `[E]` | 4.6 kg · ~145 h | 8.1 kg · ~245 h |
 
-Las dos llevan perfil 2020 cortado, tambor pasivo, bajante con 4 servos fijos y el portátil del equipo.
+*(Moving from `4+1` Economy to the confirmed **`3+1` baseline with NEMA 23** adds ~+15 USD for the NEMA 23 and removes one level of extrusion/cardboard/filament ≈ −15 to −25 USD, keeping the whole-pack catalog benchmark virtually flat at **≈ 640–650 USD**.)*
 
-### Dos formas de comprar
+### Two buying styles (whole-pack benchmark)
 
-- **(a) Todo nuevo, en paquetes enteros.** Es la misma base que los 1.400–1.700 USD de V2.
-- **(b) Aprovechando lo habitual.** Tres equipos compran juntos. Ya se tienen hub USB, cable, retales de tablero y de tubo, y cartón. Solo se paga el filamento gastado, a precio de marca genérica. **Todo lo demás se paga**: motores, drivers, cámaras, fuente, perfil y servos.
+- **(a) All new, whole packs** — same basis as V2's 1,400–1,700 USD claim.
+- **(b) Reuse + group buy** — 3 teams split packs; existing USB hub, wire, sheet/pipe offcuts and cardboard; generic filament counted only for kilograms used. Motors, drivers, cameras, PSU, extrusion and servos are still paid.
 
-| Partida | Económico (a) USD | EUR | Económico (b) USD | EUR | Ergonómico (a) USD | EUR | Ergonómico (b) USD | EUR |
+| Category | Economy (a) USD | EUR | Economy (b) USD | EUR | Ergonomic (a) USD | EUR | Ergonomic (b) USD | EUR |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Motores y servos | 72 | 47 | 72 | 42 | 61 | 47 | 61 | 37 |
-| Placa, drivers y ventilador | 60 | 73 | 54 | 73 | 90 | 119 | 84 | 119 |
-| Hub y cables USB | 21 | 24 | 0 | 0 | 21 | 24 | 0 | 0 |
-| Cámaras | 30 | 32 | 30 | 32 | 119 | 121 | 119 | 121 |
-| Fuente de 24 V y reductor | 64 | 78 | 57 | 66 | 64 | 78 | 57 | 66 |
-| Rodamientos y plato | 41 | 52 | 31 | 43 | 41 | 63 | 33 | 50 |
-| Tornillería | 55 | 48 | 34 | 33 | 55 | 48 | 34 | 33 |
-| Perfil, tableros y pantalla | 117 | 132 | 71 | 81 | 117 | 132 | 71 | 81 |
-| Tambor, bajante y correa | 30 | 34 | 16 | 18 | 30 | 34 | 16 | 18 |
-| Cable y LED | 47 | 61 | 22 | 25 | 72 | 102 | 37 | 42 |
-| Tubo helicoidal | — | — | — | — | 43 | 49 | 29 | 33 |
-| Cajas de cartón | 20 | 23 | 0 | 0 | — | — | — | — |
-| Filamento | 90 | 102 | 49 | 56 | 162 | 184 | 86 | 97 |
+| Motors & servos | 72 | 47 | 72 | 42 | 61 | 47 | 61 | 37 |
+| Board, drivers & fan | 60 | 73 | 54 | 73 | 90 | 119 | 84 | 119 |
+| USB hub & cables | 21 | 24 | 0 | 0 | 21 | 24 | 0 | 0 |
+| Cameras | 30 | 32 | 30 | 32 | 119 | 121 | 119 | 121 |
+| 24 V PSU & buck | 64 | 78 | 57 | 66 | 64 | 78 | 57 | 66 |
+| Bearings & Lazy Susan | 41 | 52 | 31 | 43 | 41 | 63 | 33 | 50 |
+| Fasteners | 55 | 48 | 34 | 33 | 55 | 48 | 34 | 33 |
+| Extrusion, boards & guard | 117 | 132 | 71 | 81 | 117 | 132 | 71 | 81 |
+| Drum, chute & belt | 30 | 34 | 16 | 18 | 30 | 34 | 16 | 18 |
+| Wiring & LEDs | 47 | 61 | 22 | 25 | 72 | 102 | 37 | 42 |
+| Helical tube | — | — | — | — | 43 | 49 | 29 | 33 |
+| Cardboard bins | 20 | 23 | 0 | 0 | — | — | — | — |
+| Filament | 90 | 102 | 49 | 56 | 162 | 184 | 86 | 97 |
 | **Total** | **647** | **705** | **437** | **468** | **876** | **999** | **629** | **697** |
-| Con 15 % de imprevistos y 40 USD de envíos | 784 | 856 | 543 | 584 | 1.047 | 1.195 | 763 | 847 |
+| w/ 15% contingency + 40 shipping | 784 | 856 | 543 | 584 | 1,047 | 1,195 | 763 | 847 |
 
-Entre el 12 % y el 18 % de los totales (a) es estimado `[E]`; el resto son precios de catálogo o de tienda. Los totales pueden variar en una o dos unidades por el redondeo. No incluyen impresora ni herramientas. **Los envíos pueden pesar más de 40 USD** si se compra en seis o siete tiendas.
+12%–18% of (a) totals are `[E]`; the rest are catalog or shop prices. Excludes printer and tools; shipping across 6–7 vendors can exceed 40 USD.
 
-### Coste por caja
+### Cost per bin
 
-| Configuración | Cajas | (a) USD | EUR | **USD/caja** | EUR/caja | (b) USD | EUR | **USD/caja** | EUR/caja |
+| Configuration | Bins | (a) USD | EUR | **USD/bin** | EUR/bin | (b) USD | EUR | **USD/bin** | EUR/bin |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| V2, 1 capa | 12 o 18 | 1.568 | 1.728 | **131 u 87** | 144 o 96 | 983 | 1.051 | **82 o 55** | 88 o 58 |
-| V2, 3 capas | 36 o 54 | 1.915 | 2.125 | **53 o 35** | 59 o 39 | 1.272 | 1.373 | **35 o 24** | 38 o 25 |
-| Sesión 1, nivel A | 12 | 601 | 647 | **50** | 54 | 345 | 378 | **29** | 31 |
-| **Económico** | 30 | 647 | 705 | **21,6** | 23,5 | 437 | 468 | **14,6** | 15,6 |
-| **Ergonómico, 8 columnas** | 40 | 876 | 999 | **21,9** | 25,0 | 629 | 697 | **15,7** | 17,4 |
-| Ergonómico, 6 columnas | 30 | 858 | 979 | 28,6 | 32,6 | 626 | 694 | 20,9 | 23,1 |
+| V2, 1 layer | 12 or 18 | 1,568 | 1,728 | **131 or 87** | 144 or 96 | 983 | 1,051 | **82 or 55** | 88 or 58 |
+| V2, 3 layers | 36 or 54 | 1,915 | 2,125 | **53 or 35** | 59 or 39 | 1,272 | 1,373 | **35 or 24** | 38 or 25 |
+| Session 1, tier A | 12 | 601 | 647 | **50** | 54 | 345 | 378 | **29** | 31 |
+| **Economy (`4+1`, catalog)** | 30 | 647 | 705 | **21.6** | 23.5 | 437 | 468 | **14.6** | 15.6 |
+| **Ergonomic, 8 cols (`4+1`)** | 40 | 876 | 999 | **21.9** | 25.0 | 629 | 697 | **15.7** | 17.4 |
+| Ergonomic, 6 cols (`4+1`) | 30 | 858 | 979 | 28.6 | 32.6 | 626 | 694 | 20.9 | 23.1 |
 
-- V2 incluye aquí sus cajas impresas, que la sesión 1 dejaba fuera. En la vista (b) también le quitamos el Orange Pi, para comparar en igualdad; V2 documenta la instalación en un Linux corriente `[F]`.
-- V2 de 3 capas está reconstruida con su catálogo `[C]`. El perfil y las placas de capa añadidas son `[E]`. V2 declara 1.400–1.700 USD con una capa y 100–150 más por cada una `[F]`, es decir, entre 1.600 y 2.000 con tres: nuestro total cae dentro.
-- **La sesión 1 abarató la máquina, pero no tanto cada caja:** 50 USD, casi lo mismo que una V2 de 3 capas con 36 cajas y más que con 54. Lo caro es la base, y repartirla entre 12 cajas es un mal negocio. Por 46 USD más que el nivel A, el Económico da 30 cajas y conserva las tres caídas que separan las piezas. El nivel A figura como se publicó; sin el error de IVA serían 582 USD, 48,5 por caja.
-- Las cajas no son iguales. La de tercio de V2 es mayor (184 × 105 × 147 mm por fuera, la central) `[C]`. El coste por caja favorece a quien las hace pequeñas.
-- Con bandeja inferior fija son 25 cajas: 25,9 USD cada una en (a) y 17,5 en (b).
+- V2 includes printed bins here (omitted in Session 1) and drops the Orange Pi in column (b) for parity (V2 documents generic Linux install `[F]`).
+- Session 1 cut machine cost, not cost per bin (50 USD vs 35 USD on 54-bin V2). Without the 19 USD VAT slip, tier A would be 582 USD (48.5 USD/bin).
 
-### Adónde va cada dólar
+### Where each dollar goes (whole-pack benchmark)
 
 ```mermaid
 pie showData
-    title Económico, todo nuevo: 647 USD
-    "Alimentador C1–C4" : 203
-    "Electrónica, fuente y cables" : 169
-    "Bastidor y pantalla" : 145
-    "Tambor, bajante y cajas" : 130
+    title Economy (4+1), all new whole packs: 647 USD
+    "Feeder C1–C4" : 203
+    "Electronics, PSU & wiring" : 169
+    "Frame & safety guard" : 145
+    "Drum, chute & bins" : 130
 ```
 
-**La idea nueva es la parte más barata: 130 USD por 30 cajas.** Casi un tercio es el alimentador que hemos decidido no tocar. No hay una partida culpable: ninguna línea pasa de 90 USD.
+**The new inverted mechanism is the cheapest part: 130 USD for 30 bins.** Nearly one-third sits in the untouched feeder. No single line item dominates.
 
 <details>
-<summary>Lista del Económico, línea a línea, en paquetes enteros</summary>
+<summary>Economy (4+1) line-by-line BOM, whole packs</summary>
 
-| Artículo | Se usan | Se compra | USD | EUR | Etiqueta |
+| Item | Used | Bought | USD | EUR | Tag |
 |---|---:|---|---:|---:|---|
-| Motor NEMA 17 | 5 | Sueltos; en Europa, de 3 en 3 | 54,95 | 28,70 | `[C]` |
-| Servo MG995 | 4 | Paquete de 4 | 17,49 | 17,99 | `[C]` |
-| Placa de 5 ejes, gama baja | 1 | 1 | 15,44 | 17,50 | `[F]` |
-| Driver TMC2209 | 5 | Paquete de 5 | 26,99 | 34,95 | `[C]` |
-| Módulo PCA9685 | 1 | 1 | 8,89 | 10,07 | `[F]` |
-| Ventilador de 24 V | 1 | Paquete de 5 | 8,99 | 9,98 | `[C]` |
-| Hub y cables USB | 1 | 1 | 21,00 | 23,80 | `[E]` |
-| Cámara OV9732 | 3 | Paquete de 3 | 29,99 | 32,00 | `[C]` |
-| Fuente GST120A24, 24 V y 120 W | 1 | 1 | 42,90 | 48,61 | `[F]` |
-| Cable de red | 1 | 1 | 6,94 | 11,90 | `[C]` |
-| Conector de alimentación | 1 | 1 | 5,00 | 5,67 | `[E]` |
-| Reductor de 24 a 5 V | 1 | 1 | 8,99 | 11,79 | `[C]` |
-| Rodamiento 6806 | 6 | Paquete de 10 | 16,19 | 16,78 | `[C]` |
-| Rodamiento 608 | 4 | Paquete de 20; en Europa, de 10 | 6,99 | 10,30 | `[C]` |
-| Plato giratorio de 200 mm | 1 | 1 | 17,99 | 25,38 | `[C]` |
-| Tornillo M3 en 3 largos | 98 | 3 cajas | 19,47 | 16,52 | `[C]` |
-| Tuerca M3 | 40 | 100 | 8,14 | 4,19 | `[C]` |
-| Tornillo M5×12 | 60 | 2 × 50; en Europa, 100 | 17,58 | 11,99 | `[C]` |
-| Tuerca en T M5 | 60 | 100; en Europa, 120 | 9,99 | 14,99 | `[C]` |
-| Perfil 2020 cortado | 9 m | 9 m a 4,92 EUR/m | 39,11 | 44,28 | `[F]` |
-| Escuadras 2020 | 20 | Paquete de 20 | 12,00 | 13,60 | `[E]` |
-| Contrachapado de 9 mm | ¼ de hoja | 1 hoja de 122 × 244 cm | 31,77 | 36,00 | `[F]` |
-| MDF de 3 mm | 0,4 de hoja | 1 hoja de 122 × 244 cm | 7,67 | 8,69 | `[F]` |
-| Pantalla transparente | 1 | 1 | 20,00 | 22,66 | `[E]` |
-| Pies | 1 juego | 1 | 6,00 | 6,80 | `[E]` |
-| Núcleo del tambor | 1 | 1 | 8,00 | 9,07 | `[E]` |
-| Forro y ejes de las aletas | 1 | 1 | 7,00 | 7,93 | `[E]` |
-| Polea de 20 dientes | 1 | Paquete de 5 | 10,00 | 11,33 | `[E]` |
-| Correa GT2 cerrada, ≈ 560 mm | 1 | 1 | 5,20 | 5,89 | `[F]` |
-| Tira LED de 24 V | 3 aros | Rollo | 9,99 | 19,63 | `[C]` |
-| Conector de tira | 3 | 3 | 4,77 | 5,97 | `[C]` |
-| Final de carrera | 1 | Paquete de 6 | 7,99 | 9,99 | `[C]` |
-| Cable de seis colores | 1 juego | 1 | 15,79 | 15,85 | `[C]` |
-| Conectores varios | 1 | 1 | 8,00 | 9,07 | `[E]` |
-| Cartón y cola | 30 cajas | 1 | 20,00 | 22,66 | `[E]` |
-| Filamento | 4,6 kg | 5 bobinas a 18 USD | 90,00 | 101,99 | `[C]` `[E]` |
+| NEMA 17 stepper | 5 | Singles; EU packs of 3 | 54.95 | 28.70 | `[C]` |
+| MG995 servo | 4 | 4-pack | 17.49 | 17.99 | `[C]` |
+| 5-axis board, entry tier | 1 | 1 | 15.44 | 17.50 | `[F]` |
+| TMC2209 driver | 5 | 5-pack | 26.99 | 34.95 | `[C]` |
+| PCA9685 module | 1 | 1 | 8.89 | 10.07 | `[F]` |
+| 24 V fan | 1 | 5-pack | 8.99 | 9.98 | `[C]` |
+| USB hub & cables | 1 | 1 | 21.00 | 23.80 | `[E]` |
+| OV9732 camera | 3 | 3-pack | 29.99 | 32.00 | `[C]` |
+| Mean Well GST120A24 24 V 120 W PSU | 1 | 1 | 42.90 | 48.61 | `[F]` |
+| Mains lead | 1 | 1 | 6.94 | 11.90 | `[C]` |
+| Power connector | 1 | 1 | 5.00 | 5.67 | `[E]` |
+| 24→5 V buck converter | 1 | 1 | 8.99 | 11.79 | `[C]` |
+| 6806 bearing | 6 | 10-pack | 16.19 | 16.78 | `[C]` |
+| 608 bearing | 4 | 20-pack; EU 10-pack | 6.99 | 10.30 | `[C]` |
+| 200 mm Lazy Susan | 1 | 1 | 17.99 | 25.38 | `[C]` |
+| M3 screws (3 lengths) | 98 | 3 boxes | 19.47 | 16.52 | `[C]` |
+| M3 nuts | 40 | 100 | 8.14 | 4.19 | `[C]` |
+| M5×12 screws | 60 | 2×50; EU 100 | 17.58 | 11.99 | `[C]` |
+| M5 T-nuts | 60 | 100; EU 120 | 9.99 | 14.99 | `[C]` |
+| 2020 extrusion, cut | 9 m | 9 m @ 4.92 EUR/m | 39.11 | 44.28 | `[F]` |
+| 2020 corner brackets | 20 | 20-pack | 12.00 | 13.60 | `[E]` |
+| 9 mm plywood | ¼ sheet | 122 × 244 cm sheet | 31.77 | 36.00 | `[F]` |
+| 3 mm MDF | 0.4 sheet | 122 × 244 cm sheet | 7.67 | 8.69 | `[F]` |
+| Clear safety guard | 1 | 1 | 20.00 | 22.66 | `[E]` |
+| Feet | 1 set | 1 | 6.00 | 6.80 | `[E]` |
+| Drum core | 1 | 1 | 8.00 | 9.07 | `[E]` |
+| Foam liner & flap axles | 1 | 1 | 7.00 | 7.93 | `[E]` |
+| 20T GT2 pulley | 1 | 5-pack | 10.00 | 11.33 | `[E]` |
+| Closed GT2 belt (~560 mm) | 1 | 1 | 5.20 | 5.89 | `[F]` |
+| 24 V LED strip | 3 rings | Roll | 9.99 | 19.63 | `[C]` |
+| Strip connectors | 3 | 3 | 4.77 | 5.97 | `[C]` |
+| Limit switch | 1 | 6-pack | 7.99 | 9.99 | `[C]` |
+| 6-color hookup wire | 1 set | 1 | 15.79 | 15.85 | `[C]` |
+| Misc connectors | 1 | 1 | 8.00 | 9.07 | `[E]` |
+| Cardboard & glue | 30 bins | 1 | 20.00 | 22.66 | `[E]` |
+| Filament | 4.6 kg | 5 spools @ 18 USD | 90.00 | 101.99 | `[C]` `[E]` |
 | **Total** | | | **647** | **705** | |
-
-El precio europeo de los motores es una oferta que recoge V2: tres por 11,86 EUR más IVA. Si no está disponible, la siguiente cuesta 23,99 EUR y el total sube 19.
 
 </details>
 
-### Qué baja la factura y qué no
+### Amazon markup and realistic EU/global sourcing
 
-De 647 a 437 USD hay 210 `[C]`:
+Auditing the **226 non-Basically vendor links** in V2's [`catalog.generated.json`][catalog] `[F]` `[C]` explains why whole-pack catalog totals look so steep:
 
-| Palanca | Ahorro |
-|---|---:|
-| Usar lo que ya hay: hub, cable, retales y cartón | 117 USD |
-| Comprar entre tres equipos | 52 USD |
-| Filamento genérico, y solo los kilos gastados | 41 USD |
+- **150 links (66.4%) point to Amazon** (73 `amazon.com`, 68 `amazon.de`, 7 `amzn.to`, 1 `amazon.fr`, 1 `amazon.com.au`).
+- Only **7** go to AliExpress (4 `.com`, 2 `.us`, 1 `fr.`), **4** to StepperOnline, **5** to LCSC and **4** to TME.
 
-Otras cifras útiles:
+Swapping Amazon markups for direct global/EU suppliers drops an **all-new `3+1` build with NEMA 23 and a certified Mean Well 24 V 120 W PSU** far below the catalog benchmark (`[E]`, VAT included, excluding shipping/printer/tools):
 
-- **Con el tubo helicoidal** en lugar de C1, el Económico pasa a 661 USD (a) y 450 (b).
-- **Con una placa de gama media**, como la Manta M5P, son 30 USD más.
-- **La cámara 4K** suma 89 USD al Económico. Depende del ensayo P5.
-- **Una webcam que ya se tenga** apenas ahorra aquí, porque las OV9732 se venden de tres en tres a 10 USD cada una. En el Ergonómico podría evitar la 4K.
-- **Sin un portátil propio** hay que añadir unos 245 USD, según la sesión 1.
-- **Si el filamento ya está pagado**, el Económico (b) baja a unos 388 USD. **Por debajo de ahí no vemos camino** sin quitar canales, cámaras o seguridad eléctrica.
-- **Imprimir las cajas** cuesta unos 50 USD más que hacerlas de cartón, y más de 100 horas de impresora.
+| Category | Direct supplier example | Estimate (EUR) `[E]` |
+|---|---|---:|
+| Motors (4× NEMA 17 + 1× NEMA 23, 1.8–2.0 A) | StepperOnline | ~68 |
+| 5-axis board + 5× TMC2209 + PCA9685 + 3–4 servos + 24 V LEDs + wiring | Official AliExpress / LCSC | ~45–60 |
+| Certified Mean Well GST120A24 (24 V, 120 W) + 24→5 V buck + mains lead | TME / Reichelt | ~38 |
+| 3× OV9732 USB cameras | AliExpress | ~25 |
+| 6–7 m 2020 extrusion + brackets + cut plywood/MDF + clear guard | Motedis + Obramat / hardware store | ~55–65 |
+| Bearings + Lazy Susan + M3/M5 fasteners + GT2 + EVA liner + cardboard | 123rodamiento / hardware / AliExpress | ~35–45 |
+| Generic bulk PLA (~4 kg Sunlu/Jayo/Elegoo @ ~11 EUR/kg) | Direct / bulk promo | ~45 |
+| **Realistic all-new smart EU/global total** | | **~310–350 EUR** |
 
-### De dónde salen los precios
+- **Regional parity:** because motors, boards, cameras, drivers and filament sell through global channels, total cost across EU countries and the US stays within roughly **±10–20%** (differences come mostly from local 2020 extrusion, sheet goods and VAT/sales tax).
+- **Optimistic stretch scenario (`~240–280 EUR` `[E]`):** achievable *only* if reusing existing filament/offcuts and splitting bulk orders across 2–3 teams. Treat that strictly as a **stretch target, not a baseline promise**.
+- **Do not cut PSU safety:** keep a certified external Mean Well unit rather than unbranded open-frame supplies.
 
-Las partidas `[C]` usan el [catálogo de V2][catalog], con el vendedor más barato en cada región. Los demás:
+### What else moves the bill
 
-| Artículo | Precio | Cómo se leyó |
+- Adding the **helical tube** instead of C1 adds ~+14 USD on the catalog benchmark (+6 to +18 USD depending on pipe source).
+- Moving from an entry 5-axis board to a mid-tier board (Manta M5P) adds ~30 USD (~25–30 EUR).
+- Upgrading to the **4K IMX415 camera** adds 89 USD (~60–85 EUR direct), pending test P5.
+- Without an existing laptop, add ~245 USD for an Orange Pi 5 and accessories (or use a spare PC).
+
+### Where prices came from
+
+`[C]` lines come from [V2's catalog][catalog]. Non-catalog references:
+
+| Item | Price | How read |
 |---|---|---|
-| Perfil 2020, ranura 6 | 4,07 EUR/m sin IVA, [Motedis](https://www.motedis.es/en/Profile-20x20-B-type-slot-6) | En la página |
-| Correa GT2 de 560 mm | 5,20 USD, [Phidgets](https://www.phidgets.com/?prodid=822) | En la página |
-| Manta M5P, para la gama media | 45,50 USD, [TinyMachines](https://www.tinymachines3d.com/products/bigtreetech-manta-m5p); 70,57 EUR, [3DJake](https://www.3djake.com/bigtreetech/manta-m5p) | Buscador; en la página |
-| MKS TinyBee, para la gama baja | 17,50 EUR, [TinyTronics](https://www.tinytronics.nl/en/development-boards/microcontroller-boards/with-wi-fi/makerbase-tinybee-3d-printer-motherboard-esp32) | Buscador |
-| PCA9685 | 8,89 USD, [Walmart](https://www.walmart.com/ip/17526473022); 14,95 USD, [Adafruit](https://www.adafruit.com/product/815) | Buscador |
-| Tubo de PVC de 200 mm × 3 m | 15,70 EUR, [Obramat](https://www.obramat.es/productos/tubo-200mm-3m-pvc-25073181.html) | Buscador |
-| Contrachapado de 9 mm y MDF de 3 mm | 36 EUR y 8,69 EUR, Obramat ([1](https://www.obramat.es/productos/tablero-contrachapado-de-pino-fenolico-244x122x0-9cm-25150650.html), [2](https://www.obramat.es/productos/tablero-mdf-244x122x0-3cm-10001481.html)) | Buscador |
-| Cubetas de 100 × 75 × 150 mm | 65,09 EUR las 25, [RS](https://es.rs-online.com/web/p/gavetas/6173176) | Buscador |
-| Plato giratorio de 300 mm | 19,99 USD, [VXB](https://smallbearings.com/products/300mm-lazy-susan-aluminum-hardware) | Buscador |
-| Cuatro micro servos MG90S | ≈ 14 USD, [eBay](https://ebay.com/itm/144065065892) | Buscador |
-| Arduino Mega, RAMPS 1.4 y 5 drivers | 30,36 EUR, [eBay](https://www.ebay.de/itm/162198352704) | Buscador |
-| SKR 3 | 66,68 USD en oferta, [BIQU](https://biqu.equipment/products/bigtreetech-btt-skr-3-control-board-for-3d-printer) | Buscador |
-| Filamento PLA genérico | 11,99 EUR/kg, [Geizhals](https://geizhals.de/sunlu-pla-a3682828.html) | Buscador |
-| Fuente y motorreductor | Los de la [sesión 1](02-design-principles-and-cost-impact.md#precios-nuevos-utilizados) | Buscador |
+| 2020 extrusion, slot 6 | 4.07 EUR/m ex-VAT, [Motedis](https://www.motedis.es/en/Profile-20x20-B-type-slot-6) | On page |
+| 560 mm GT2 belt | 5.20 USD, [Phidgets](https://www.phidgets.com/?prodid=822) | On page |
+| Manta M5P | 45.50 USD, [TinyMachines](https://www.tinymachines3d.com/products/bigtreetech-manta-m5p); 70.57 EUR, [3DJake](https://www.3djake.com/bigtreetech/manta-m5p) | Snippet / on page |
+| MKS TinyBee | 17.50 EUR, [TinyTronics](https://www.tinytronics.nl/en/development-boards/microcontroller-boards/with-wi-fi/makerbase-tinybee-3d-printer-motherboard-esp32) | Snippet |
+| PCA9685 | 8.89 USD, [Walmart](https://www.walmart.com/ip/17526473022); 14.95 USD, [Adafruit](https://www.adafruit.com/product/815) | Snippet |
+| 200 mm × 3 m PVC pipe | 15.70 EUR, [Obramat](https://www.obramat.es/productos/tubo-200mm-3m-pvc-25073181.html) | Snippet |
+| 9 mm plywood & 3 mm MDF | 36 EUR & 8.69 EUR, Obramat ([1](https://www.obramat.es/productos/tablero-contrachapado-de-pino-fenolico-244x122x0-9cm-25150650.html), [2](https://www.obramat.es/productos/tablero-mdf-244x122x0-3cm-10001481.html)) | Snippet |
+| 100×75×150 mm tote bins | 65.09 EUR per 25, [RS](https://es.rs-online.com/web/p/gavetas/6173176) | Snippet |
+| 300 mm Lazy Susan | 19.99 USD, [VXB](https://smallbearings.com/products/300mm-lazy-susan-aluminum-hardware) | Snippet |
+| 4× MG90S micro-servos | ≈ 14 USD, [eBay](https://ebay.com/itm/144065065892) | Snippet |
+| Arduino Mega + RAMPS 1.4 + 5 drivers | 30.36 EUR, [eBay](https://www.ebay.de/itm/162198352704) | Snippet |
+| SKR 3 | 66.68 USD sale, [BIQU](https://biqu.equipment/products/bigtreetech-btt-skr-3-control-board-for-3d-printer) | Snippet |
+| Generic PLA filament | 11.99 EUR/kg, [Geizhals](https://geizhals.de/sunlu-pla-a3682828.html) | Snippet |
+| PSU & gearmotor | Same as [Session 1](02-design-principles-and-cost-impact.md#new-prices-used) | Snippet |
 
-«Buscador» quiere decir que solo vimos el resultado de búsqueda, no la página. Hay que confirmarlos antes de comprar.
+"Snippet" means search-result data only; confirm live prices before ordering.
 
-## 13. Para quién
+## 13. Who it is for
 
-El público se amplía. No todos necesitan lo mismo:
-
-| Público | ¿Encaja? | A tener en cuenta |
+| Audience | Fit? | Notes |
 |---|---|---|
-| Equipos de FLL | Sí | La temporada 2026–2027 es la última en su formato actual `[F]` |
-| **LEGO League** | Sí | La anunció LEGO Education. Empieza en agosto de 2027, para edades de 5 a 16 años. Desde 2028–2029 exigirá sus kits de Computer Science & AI, pero **permitirá cualquier pieza LEGO en las construcciones** `[F]` |
-| WRO | Los equipos que construyen con LEGO | Desde 2025 su categoría RoboMission admite robots de cualquier material a nivel internacional `[F]` |
-| Clubes escolares y particulares | Sí | Con altura y pantalla adecuadas para menores |
-| **Pequeñas tiendas de BrickLink** | **Con dos reservas** | Licencia y ritmo |
+| FLL teams | Yes | 2026–2027 is the final season in its current format `[F]` |
+| **LEGO League** | Yes | Announced by LEGO Education, starting August 2027 (ages 5–16). Computer Science & AI kits required from 2028–2029, **any LEGO elements allowed in builds** `[F]` |
+| WRO (LEGO teams) | Yes | Since 2025, international RoboMission allows robots from any material `[F]` |
+| School clubs & hobbyists | Yes | With child-safe height and interlocked guard |
+| **Commercial BrickLink shops** | **Out of scope** | V2's license forbids earning money with V2-derived designs or software without a commercial license from Basically Technologies LLC (`contact@basically.website`). Even ignoring licensing, 4–7 PPM takes 24–42 h for 10,000 pieces `[C]`, enough only for coarse first-pass sorting. See [`ATTRIBUTION.md`](../../ATTRIBUTION.md) |
 
-Sobre las tiendas:
+**Real team data.** Two seasons of real competition attachment designs sit locally in gitignored `/private/` and **are never published**. Anonymized k-aggregate statistics (`≥ 3 designs AND ≥ 5 pieces`) are now published in [document 04](04-part-distributions-and-bin-sizing.md).
 
-- **Licencia.** Usar una máquina construida con los diseños de V2 para obtener ingresos es un uso comercial y **requiere licencia de Basically** `[F]`. Afecta a cualquiera que conserve los canales C o el programa. Mientras no se aclare con ellos, no podemos presentar la máquina como apta para tiendas.
-- **Ritmo.** A 4–7 piezas por minuto, 10.000 piezas son entre 24 y 42 horas `[C]`. Con 30 o 40 cajas sirve para una primera separación, no para dividir por referencia y color.
+Sources: [LEGO League](https://education.lego.com/en-us/lego-league/program-update/), [WRO RoboMission 2026 rules](https://wro-association.org/wp-content/uploads/WRO-2026-RoboMission-General-Rules.pdf), [V2 `CONTRIBUTING.md`][contributing].
 
-**Datos reales.** Habrá diseños de dos años de un equipo de FLL en `/private/`, una carpeta que Git ignora y que **nunca se publicará**. Servirán para saber qué piezas y colores se repiten y repartir las cajas con datos. Falta acordar qué estadísticas agregadas se pueden publicar.
+## 14. Parked for the software phase
 
-Fuentes: [LEGO League](https://education.lego.com/en-us/lego-league/program-update/), [reglas de WRO RoboMission 2026](https://wro-association.org/wp-content/uploads/WRO-2026-RoboMission-General-Rules.pdf), [`CONTRIBUTING.md` de V2][contributing].
+We start from `sorter-v2` and do not let software dictate early mechanics. Items to remember:
 
-## 14. Aparcado para la fase de software
+- Continuous 360° shortest-path rotation with no 350° stop.
+- Move drum and open flap simultaneously; drop only after both finish.
+- Wait for fall time *t* = √(2*h*/*g*), up to 0.34 s (`3+1`) / 0.38 s (`4+1`), plus settling.
+- Discards: rotate to a review sector (on a rotating bottom ring) or drop directly (on a fixed tray fallback).
+- Acceleration ramp scaled to estimated drum load.
+- Re-home opportunistically on every full turn.
+- Map the flexible 24-slot modular grid (`30°`/`45°`/`60°`/`90°` bins per level) in software config, grouping frequent categories on adjacent columns, with a "bring bin to front" button.
+- Firmware adaptation if the chosen board is not RP2040, and feeder adaptation if the cone or helical tube replaces C1.
 
-Partimos de `sorter-v2` y no dejamos que el programa condicione la mecánica. Para no olvidarlo:
+## 15. Mechanical tests
 
-- Giro continuo por el camino más corto, sin el tope de 350°.
-- Abrir la aleta y girar el tambor a la vez; soltar la pieza cuando los dos hayan terminado.
-- Esperar a que caiga: *t* = √(2*h*/*g*), hasta 0,38 s, más el tiempo de asentarse.
-- Descartes: con bandeja fija vale lo que hace V2. Con anillo giratorio hay que elegir antes una caja.
-- Aceleración según la carga estimada del tambor.
-- Volver a la referencia en cada vuelta posible.
-- Repartir las categorías más frecuentes en columnas vecinas, y un botón para acercar una caja al frente.
-- Adaptar el firmware si la placa elegida no lleva RP2040, y el alimentador si entra el tubo.
+Thresholds are proposed `[E]`. These replace [P4, P10 and P11 from Session 1](02-design-principles-and-cost-impact.md#9-tests-before-cad); T1–T6 replace P2 and P3. P1 is unnecessary if keeping three separation drops. P8 and P9 wait for board selection.
 
-## 15. Ensayos de la mecánica
-
-Los umbrales son propuestas `[E]`. Sustituyen a [P4, P10 y P11 de la sesión 1](02-design-principles-and-cost-impact.md#9-pruebas-antes-del-cad), y los del tubo (T1–T6), a P2 y P3. P1 deja de hacer falta si se conservan las tres caídas. P8 y P9 esperan a que haya placa. El resto sigue en pie.
-
-| # | Pregunta | Montaje mínimo | Se acepta si |
+| # | Question | Minimal setup | Pass threshold |
 |---:|---|---|---|
-| **D1** | ¿Entran y se quedan? | Bajante de cartón de 0,7 m, una aleta y una caja a cada altura | 196 de 200 en su caja, por nivel |
-| **D2** | ¿Cuánto ayuda el forro? | D1 con y sin EVA, grabado a 240 imágenes por segundo | Ninguna pieza sale de la caja |
-| **D3** | ¿Se cuela algo por la rendija? | Labio solapado y 100 placas 1 × 1, azulejos y pasadores | Ninguna |
-| D4 | ¿Puede el NEMA 17? | Tambor lastrado con 5, 10 y 16 kg | 1.000 giros sin perder pasos; quieto en 0,5 s |
-| D5 | ¿Aguanta descompensado? | 2,7 kg en una sola columna | ≤ 2 mm de vaivén en la boca |
-| D6 | ¿Es rígido el bastidor? | 10 N de lado sobre la bajante, con 6 kg encima | ≤ 1 mm |
-| D7 | ¿Micro servo o MG995? | 10.000 aperturas de cada uno | Ningún bloqueo |
-| D8 | ¿Qué caja prefieren? | Cartón, mixta e impresa, usadas por estudiantes | Decide el equipo |
+| **D1** | Do pieces enter and stay in? | 0.7 m cardboard chute, 1 flap, 1 bin at each height (incl. 64 mm window + 30° bin check) | 196 of 200 inside their bin per level |
+| **D2** | How much does EVA lining help? | D1 with and without EVA, filmed at 240 fps | Zero bounce-outs |
+| **D3** | Does anything slip through the gap? | Overlapping lip + 100 1×1 plates, tiles and pins | Zero pass-throughs |
+| D4 | Does the NEMA 23 hold torque and settle? | Weighted drum at 5, 10, 16 and 24 kg | 1,000 turns, zero missed steps; settled in ≤ 0.5 s |
+| D5 | Does imbalance behave? | 2.7 kg in a single column | ≤ 2 mm wobble at chute lip |
+| D6 | Is the frame stiff? | 10 N sideways on chute with 6 kg on top | ≤ 1 mm deflection |
+| D7 | Micro-servo vs MG995? | 10,000 cycles each | Zero stalls |
+| D8 | Which bin style wins? | Cardboard, hybrid and printed handled by students | Team preference |
 
-**D1 a D3 se pueden hacer mañana con cartón, cinta y un móvil.** Son los que pueden tumbar la idea.
+**D1 through D3 can be run tomorrow with cardboard, tape and a phone.** They are the quickest kill-tests for the concept.
 
-## 16. Correcciones a la sesión 1
+## 16. Corrections to Session 1
 
-| Decía la sesión 1 | Ahora |
+| Session 1 stated | Now |
 |---|---|
-| Para no poner nada móvil sobre algo móvil hay que quedarse con una capa | Basta con hacer girar las cajas en lugar de la tolva |
-| Lo llamaba «trómel» | No criba. Es un tubo giratorio con tornillo de Arquímedes inverso |
-| El tubo cuesta 45 USD más que C1 | Entre 6 y 18 más |
-| El paso de la hélice debe ser de 100 mm o más | Con ese paso suben también las vigas de 88 a 120 mm. Para rechazarlas hay que bajar a unos 44–55 mm |
-| Los importes en USD no llevan impuestos | El tablero y el tubo sí los llevaban: 19 USD de más en A y B |
-| Comparaba solo totales | El coste por caja cambia la comparación: el nivel A sale a 50 USD y una V2 de 3 capas con 54 cajas, a 35 |
-| Se pierde la bandeja de descarte y hace falta un parche | Una bandeja inferior fija la recupera |
-| Una SKR Pico | La placa queda abierta |
+| Avoiding moving-on-moving requires a single layer | Rotate the bins instead of the chute |
+| Called the loader a "trommel" | It does not sieve: internal-helix rotary tube (inverse Archimedes screw) |
+| Tube costs +45 USD over C1 | +6 to +18 USD depending on pipe source |
+| Helix pitch must be ≥100 mm | That carries 88–120 mm beams up; rejecting them needs 44–55 mm (still fails crosswise) |
+| USD column excludes tax | Plywood and pipe included VAT (+19 USD in tiers A and B) |
+| Compared totals only | Per-bin cost flips the comparison: tier A is 50 USD vs 35 USD on 54-bin V2 |
+| Reject tray is lost and needs a patch | A fixed bottom tray restores it (though the rotating multi-sector ring is now baseline) |
+| Lock in SKR Pico | Control board stays open |
 
-El documento 02 se conserva como estaba.
+Document 02 is kept as originally published (with Session 2 callout notes).
 
-## 17. Límites del análisis
+## 17. Limits of the analysis
 
-- **No hay prototipo.** Restitución, rozamiento, densidad a granel y masas de las cajas son estimaciones.
-- Las dimensiones salen de un boceto sin cotas. Cambiarán.
-- El modelo de la viga en el tubo es estático. No describe cómo ruedan 200 piezas juntas; para eso está el ensayo T1.
-- No hemos calculado la rigidez de las uniones del bastidor, que suele mandar más que la del perfil.
-- Muchos precios se vieron solo en un buscador.
+- **No prototype yet.** Restitution, friction, bulk density and bin masses are estimates.
+- Dimensions originate from an undimensioned sketch and will shift in CAD.
+- The beam-in-tube analysis is static; it does not simulate 200 tumbling parts (that is why T1 exists).
+- Frame joint stiffness—often dominant over extrusion stiffness—has not been modeled.
+- Several vendor prices come from search snippets rather than live checkout pages.
 
-Las decisiones que se derivan de este análisis están en el [ADR 0002](../adr/0002-inverted-drum-architecture.md).
+Decisions arising from this document are recorded in [ADR 0002](../adr/0002-inverted-drum-architecture.md).
 
 [sorterdoc]: https://github.com/basicallysource/sorter-v2/blob/767e94b1789fe7e40f5cbba011f35b667406f727/docs/src/content/lab/sorter.md
 [floating]: https://github.com/basicallysource/sorter-v2/blob/767e94b1789fe7e40f5cbba011f35b667406f727/docs/src/content/lab/concepts/floating-chute-stack.md

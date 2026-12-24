@@ -1,112 +1,118 @@
 # tinysorter
 
-**Una clasificadora de piezas LEGO pequeña y barata, para robótica educativa, clubes y aficionados.**
+**A smaller, lower-cost LEGO sorting machine for educational robotics, school clubs and hobbyists.**
 
-> **Estado: investigación previa al CAD** (diciembre de 2026). Todavía no hay máquina construida ni piezas que imprimir. Aquí están el análisis, los números y las decisiones pendientes.
+> **Status: pre-CAD research** (December 2026). No machine has been built and no parts are ready to print yet. This repository holds the engineering analysis, real-data part study, cost breakdown and open decisions.
 
-## Qué es
+## What it is
 
-Al acabar la temporada, un equipo de robótica tiene una caja de piezas mezcladas. `tinysorter` quiere devolver cada una a su sitio: se echan en un depósito, la máquina las separa de una en una, las fotografía, las identifica y las deja caer en su caja.
+After a practice or competition season, a robotics team ends up with a tub of mixed pieces. `tinysorter` aims to put each part back where it belongs: pour pieces into a hopper, singulate them one by one, photograph and identify them, and drop each into its bin.
 
-Parte de [Sorter V2](https://github.com/basicallysource/sorter-v2), la clasificadora de Basically, que ya funciona con miles de piezas. La pregunta es cuánto se puede simplificar sin perder lo que ya funciona.
+It builds on [Sorter V2](https://github.com/basicallysource/sorter-v2) by **Basically Technologies LLC and its community contributors**, which already sorts thousands of pieces reliably. The core question is how much simpler and cheaper the surrounding machine can be without breaking what already works.
 
-El proyecto tiene dos objetivos:
+The project has two goals:
 
-1. **Una máquina que un equipo pueda pagar, montar y reparar.**
-2. **Un experimento de ingeniería física con agentes de IA.** Anotamos qué hacen bien, qué hay que corregirles y qué sigue necesitando manos humanas. Lo contamos en la [metodología](docs/agents/methodology.md).
+1. **A machine a team can afford, assemble and maintain.**
+2. **A public experiment in multi-agent physical engineering.** We log what AI agents get right, what humans have to catch, and what still demands hands-on prototyping. See the [methodology](docs/agents/methodology.md).
 
-## La idea: que giren las cajas
+## The idea: rotate the bins, not the chute
 
-![Boceto a mano. Arriba, la torre de Sorter V2 y una flecha hacia tinysort: un tambor redondo de cajas junto a un marco de aluminio. Abajo, la sección con la bajante, cuatro compuertas y el nivel inferior para piezas grandes](docs/concepts/idea-tinysorter.png)
+![Hand-drawn sketch. Top: Sorter V2 hex tower with an arrow pointing to tinysort, a round bin drum beside an aluminum frame. Bottom: cross-section showing the central shaft, removable bins, vertical drop chute with four flaps, and bottom level for larger parts](docs/concepts/idea-tinysorter.png)
 
-En Sorter V2, una tolva gira en el centro de una torre y lleva encima servos, placas y cables. Aquí es al revés: **gira el tambor de cajas, que no lleva nada eléctrico, y todo lo demás se queda quieto**.
+*Handwritten labels in the original Spanish sketch:* **"estructura de aluminio extruido"** (extruded aluminum frame) · **"piezas funcionales no son estructurales"** (functional parts are not structural) · **"compartimentos que se pueden quitar y diseño ergonómico"** (removable compartments with ergonomic design) · **"nivel para piezas más grandes"** (level for larger parts).
 
-1. Los canales C de V2 separan las piezas y las sueltan de una en una por una bajante vertical.
-2. El tambor gira por el camino más corto hasta poner delante la columna correcta.
-3. Se abre la aleta del nivel que toca y la pieza entra en su caja.
-4. Si no se abre ninguna, la pieza llega al nivel inferior, reservado para las más grandes.
+In Sorter V2, an active chute spins inside a static tower carrying servos, PCBs and flexing ribbon cables. Here we flip it: **the passive bin drum rotates on a central 2020 aluminum shaft while the drop chute, flaps, servos, feeder, cameras and all wiring stay completely fixed**.
 
-Así caben cuatro o cinco niveles sin que gire un solo cable. El [boceto original](docs/concepts/idea-tinysorter.pdf) ocupa una página. El [análisis](docs/research/03-inverted-drum-architecture-and-cost.md) comprueba su física y su coste.
+1. V2's untouched 80 mm C-channels singulate pieces and drop them down a fixed vertical chute.
+2. A **NEMA 23** base motor turns the drum the shortest way round (continuous 360°, no hard stop) to line up the right bin column.
+3. One fixed-servo flap opens for that level and guides the piece into its bin.
+4. If no flap opens, the piece drops into the rotating multi-sector bottom level for larger `49–80 mm` parts (and fallback discards).
 
-## Para quién
+The current baseline is **3 upper small-part levels + 1 rotating bottom level (`3+1`)** with a **24-slot (15°) combinable bin grid** (`30°`, `45°`, `60°` or `90°` bins mixable per floor, yielding 32 or 40 bins). See the [one-page sketch PDF](docs/concepts/idea-tinysorter.pdf), the [physics and cost analysis](docs/research/03-inverted-drum-architecture-and-cost.md) and [ADR 0002](docs/adr/0002-inverted-drum-architecture.md).
 
-- **Robótica educativa:** equipos de FIRST LEGO League (FLL), la [LEGO League](https://education.lego.com/en-us/lego-league/program-update/) que empezará en 2027, equipos de WRO que construyan con LEGO y clubes escolares.
-- **Particulares y aficionados.**
-- **Pequeñas tiendas de BrickLink, en cuanto se aclare la licencia.** Los diseños de V2 no permiten usar la máquina para obtener ingresos sin permiso de Basically.
+## Real-data validation
 
-| | Sorter V2 | `tinysorter` |
+We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics attachment designs alongside **286,682 pieces** from 584 official Rebrickable sets ([document 04](docs/research/04-part-distributions-and-bin-sizing.md)):
+
+- **93.3% of real attachment pieces pass V2's untouched 80 mm C-channels** (90.4%–97.6% across SPIKE Prime, FLL Challenge, Technic and System cohorts).
+- Only **4.2%** exceed 80 mm by count—278 of 300 are straight 1×11, 1×13 and 1×15 beams, easy to pull out by hand—though they represent 22% of bulk volume.
+- **67.1%** of pieces are black or gray; **Light Bluish Gray (19.9%)** sits just **ΔE 2.4** from V2's ash-gray (`#9B9EA0`) channels, so camera tests should include ≥50% black/light-gray pieces and compare Nardo gray (`#757575`).
+
+## Who it is for
+
+- **Educational robotics:** FIRST LEGO League (FLL) teams, the upcoming [LEGO League](https://education.lego.com/en-us/lego-league/program-update/) (starting August 2027), WRO teams building with LEGO, and school clubs.
+- **Personal and hobby builders.**
+- **Out of scope:** commercial BrickLink shops and paid sorting services built on V2-derived designs or software, unless licensed by Basically Technologies LLC. See [ATTRIBUTION.md](ATTRIBUTION.md).
+
+| | Sorter V2 | `tinysorter` (`3+1` baseline) |
 |---|---|---|
-| Pensado para | Grandes volúmenes | Ordenar los sets y las piezas sueltas de un equipo o una casa |
-| Qué gira | La tolva, con un servo y una placa por capa | El tambor de cajas, sin nada eléctrico |
-| Giro | Hasta 350°, con tope | Continuo |
-| Cajas | 12 o 18 por capa, hasta diez capas | 30 o 40, en cuatro niveles y uno para piezas grandes |
-| Altura de carga | 1,13 m con una capa y 1,45 con tres | 1,31 m, o unos 0,88 si funciona el tubo helicoidal |
-| Ordenador | Propio y dedicado | Un portátil que ya se tenga |
+| Target use | High-volume sorting | Team sets, attachments and hobby collections |
+| What rotates | Active chute with servo, PCB and ribbon per layer | Passive bin drum on a rotating 2020 shaft (nothing electrical) |
+| Rotation | 350° max, hard stop | Continuous 360°, shortest path |
+| Levels & bins | 12 or 18 per layer, up to 10 layers | **3+1 levels**, **32 or 40** modular bins (24-slot grid) |
+| Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.17 m** with C1 (~0.74 m if cone or helical loader works) |
+| Computer | Dedicated Orange Pi 5 | Existing laptop |
 
-De un set SPIKE Prime, unas 490 piezas (el 88 %) pueden pasar por la máquina. La goma, la electrónica y las piezas de más de 80 mm se apartan a mano.
+## The seven design principles
 
-## Los siete principios
+1. **Separate function from structure.** Straight-cut 2020 aluminum extrusion and flat boards carry loads. Only small functional parts are 3D printed.
+2. **Reduce what moves.** One base stepper (NEMA 23 for multi-level margin) and one fixed servo per upper level.
+3. **Nothing moving on something moving.** Zero wires, sensors or actuators rotate.
+4. **Keep the proven singulation core.** V2's 80 mm C-channels stay untouched (93.3% pass rate on real designs).
+5. **Load from below (prototype candidates).** Test an internal-helix rotary tube (inverse Archimedes screw) and a tilted open spiral cone (~30–40°) to replace C1—neither substitutes for an 80 mm pre-sort gauge.
+6. **Make it compact.** `3+1` levels, wide base covering the drum, and new parts sized for 220 × 220 mm beds (V2's 240 mm stator remains the exception).
+7. **Simple parts, cheap processes.** Straight cuts, two screw sizes (M3 and M5), no heat-set inserts in new parts, cardboard or hybrid bins, and direct non-Amazon suppliers.
 
-1. **Separar función y estructura.** El perfil de aluminio y los tableros planos llevan las cargas. Solo se imprimen piezas pequeñas que guían o mueven.
-2. **Reducir lo que se mueve.** Un motor para el tambor y un servo fijo por nivel.
-3. **No poner nada móvil sobre algo móvil.** Ningún cable gira.
-4. **Conservar lo que ya separa bien.** Los canales C de V2, rotores que dejan caer las piezas de uno a otro, no se tocan.
-5. **Cargar desde abajo.** Un tubo giratorio con un tornillo de Arquímedes inverso en su interior subiría las piezas. Antes hay que demostrar que funciona.
-6. **Hacerla más pequeña.** Ocupa menos suelo que V2. Salvo el estator y las cajas grandes, se imprime en una cama de 220 × 220 mm.
-7. **Usar piezas simples y procesos baratos.** Los mismos que V2 y ninguno más difícil: cortes rectos, dos diámetros de tornillo y cajas de cartón o impresas.
+## Estimated cost
 
-## Cuánto podría costar
+| Configuration | Bins | Whole-pack catalog benchmark (all new) | Per bin | Smart non-Amazon / reuse |
+|---|---:|---:|---:|---:|
+| Sorter V2, 1 layer | 12 or 18 | 1,568 USD · 1,728 EUR | 131–87 USD · 144–96 EUR | 983 USD · 1,051 EUR (reuse) |
+| Sorter V2, 3 layers | 36 or 54 | 1,915 USD · 2,125 EUR | 53–35 USD · 59–39 EUR | 1,272 USD · 1,373 EUR (reuse) |
+| Session 1 tier A (1 layer) | 12 | 601 USD · 647 EUR | 50 USD · 54 EUR | 345 USD · 378 EUR (reuse) |
+| Drum `4+1`, Economy (catalog) | 30 | 647 USD · 705 EUR | 21.6 USD · 23.5 EUR | 437 USD · 468 EUR (reuse) |
+| Drum `4+1`, Ergonomic (catalog) | 40 | 876 USD · 999 EUR | 21.9 USD · 25.0 EUR | 629 USD · 697 EUR (reuse) |
+| **`3+1` NEMA 23, smart EU/global sourcing** `[E]` | **32 or 40** | **~310–350 EUR** *(all new, VAT incl.)* | **~8–11 EUR** | *~240–280 EUR (optimistic stretch: reuse + group buy)* |
 
-| | Cajas | Todo nuevo | Por caja | Reutilizando | Por caja |
-|---|---:|---:|---:|---:|---:|
-| Sorter V2, 1 capa | 12 o 18 | 1.568 USD<br>1.728 EUR | 131 u 87 USD<br>144 o 96 EUR | 983 USD<br>1.051 EUR | 82 o 55 USD<br>88 o 58 EUR |
-| Sorter V2, 3 capas | 36 o 54 | 1.915 USD<br>2.125 EUR | 53 o 35 USD<br>59 o 39 EUR | 1.272 USD<br>1.373 EUR | 35 o 24 USD<br>38 o 25 EUR |
-| Propuesta de la sesión 1, una capa | 12 | 601 USD<br>647 EUR | 50 USD<br>54 EUR | 345 USD<br>378 EUR | 29 USD<br>31 EUR |
-| **Tambor, Económico** | 30 | **647 USD<br>705 EUR** | **21,6 USD<br>23,5 EUR** | **437 USD<br>468 EUR** | **14,6 USD<br>15,6 EUR** |
-| **Tambor, Ergonómico** | 40 | 876 USD<br>999 EUR | 21,9 USD<br>25,0 EUR | 629 USD<br>697 EUR | 15,7 USD<br>17,4 EUR |
+- The **whole-pack catalog benchmark** reproduces V2's buying assumptions (often Amazon-heavy whole packs) for apples-to-apples comparison. USD excludes tax; EUR includes 21% VAT. Estimates carry ±20% error and exclude printer, tools and shipping.
+- The **smart EU/global sourcing** estimate replaces Amazon links with StepperOnline, Motedis, TME/Reichelt (certified Mean Well 24 V 120 W PSU), official AliExpress/LCSC modules, local cut sheet goods and bulk ~11 EUR/kg PLA. The ~240–280 EUR stretch scenario requires existing offcuts/filament and group buying across 2–3 teams and is **not** a baseline promise.
+- Line-by-line breakdown and vendor-bias audit: [document 03, section 12](docs/research/03-inverted-drum-architecture-and-cost.md#12-what-it-costs-and-why).
 
-- **Todo nuevo** significa comprar paquetes enteros. **Reutilizando** supone portátil propio, retales, filamento genérico y tres equipos que compran juntos.
-- V2 incluye sus cajas impresas y, todo nuevo, su propio ordenador.
-- El **Económico** lleva cajas de cartón y los cuatro canales de V2. El **Ergonómico**, cajas impresas, cámara 4K y tubo helicoidal.
-- Son estimaciones con un margen de ±20 %, sin impresora, herramientas ni envíos. Los USD no llevan impuestos; los EUR incluyen IVA.
+## Where to start reading
 
-**¿Por qué no baja más?** El tambor, la bajante y las 30 cajas cuestan unos 130 USD. El resto son el alimentador de V2, la electrónica y el bastidor, que hacen falta con 12 cajas o con 40. La [factura completa](docs/research/03-inverted-drum-architecture-and-cost.md#12-cuánto-cuesta-y-por-qué) está desglosada línea a línea.
-
-## Por dónde empezar a leer
-
-| Si quieres… | Documento |
+| If you want to… | Read |
 |---|---|
-| Ver qué se propone y qué falta por decidir | [ADR 0002 · Tambor invertido](docs/adr/0002-inverted-drum-architecture.md) |
-| Entender la física, el tubo helicoidal y la factura | [Tambor invertido: arquitectura, física y coste](docs/research/03-inverted-drum-architecture-and-cost.md) |
-| Conocer Sorter V2 por dentro | [Auditoría de Sorter V2](docs/research/01-sorter-v2-audit.md) |
-| Ver la propuesta anterior, de una sola capa | [ADR 0001](docs/adr/0001-fll-scope-and-design-principles.md) y [su análisis](docs/research/02-design-principles-and-cost-impact.md) |
-| Saber qué pasó en cada sesión | [Devlog 001 · Arranque](docs/devlog/001-kickoff-and-research.md) y [Devlog 002 · El tambor invertido](docs/devlog/002-inverted-drum-concept-and-redesign.md) |
-| Seguir el experimento con agentes | [Metodología](docs/agents/methodology.md) |
+| See the proposed architecture and remaining CAD blockers | [ADR 0002 · Inverted drum architecture](docs/adr/0002-inverted-drum-architecture.md) |
+| Understand the physics, bulk loaders, electronics and real BOM | [03 · Inverted drum: architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
+| Check real LEGO part sizes, colors and bin sizing | [04 · Real part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
+| Understand Sorter V2 under the hood | [01 · Technical and cost audit of Sorter V2](docs/research/01-sorter-v2-audit.md) |
+| Read the earlier 1-layer proposal | [ADR 0001](docs/adr/0001-fll-scope-and-design-principles.md) and [02 · Design principles and cost impact](docs/research/02-design-principles-and-cost-impact.md) |
+| Follow session-by-session progress | [Devlog 001 · Kickoff](docs/devlog/001-kickoff-and-research.md) and [Devlog 002 · Inverted drum](docs/devlog/002-inverted-drum-concept-and-redesign.md) |
+| Track the multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
+| Check licenses, credits and commercial limits | [ATTRIBUTION.md](ATTRIBUTION.md) |
 
-## Estructura del repositorio
+## Repository layout
 
 ```text
 tinysorter/
 ├── README.md
-├── ATTRIBUTION.md      créditos y licencias de terceros
+├── ATTRIBUTION.md      credits, licenses and commercial-use limits
 ├── docs/
-│   ├── concepts/       bocetos originales
-│   ├── research/       auditoría de V2, física y coste
-│   ├── adr/            decisiones de diseño
-│   ├── devlog/         diario de sesiones
-│   └── agents/         metodología del experimento
-├── reference/          solo en local: material de Basically
-├── step/               solo en local: CAD exportado de Onshape
-└── private/            solo en local: diseños reales de un equipo
+│   ├── concepts/       original hand-drawn concept sketch (PDF + PNG)
+│   ├── research/       V2 audit, 7 principles, inverted drum, part distributions
+│   ├── adr/            architecture decision records
+│   ├── devlog/         session logs
+│   └── agents/         multi-agent methodology and verification gates
+├── reference/          local only (gitignored): basicallysource repos, CAD & CSV scripts
+├── step/               local only (gitignored): manually exported Onshape AP242 STEPs
+└── private/            local only (gitignored): private team Studio designs (never published)
 ```
 
-`reference/`, `step/` y `private/` no se publican. Las dos primeras contienen archivos de terceros. La tercera es para dos años de diseños reales de un equipo de FLL, que servirán para estudiar qué piezas se usan más. **Nunca se subirán al repositorio.**
+## Recreating the reference material
 
-## Recrear el material de referencia
+Only needed to reproduce the audit. Requires Git, `curl` and `unzip` (Git Bash works on Windows).
 
-Solo hace falta para repetir la auditoría. Se necesitan Git, `curl` y `unzip`. En Windows, los comandos funcionan en Git Bash.
-
-**1. Repositorios**, en las versiones que analizamos:
+**1. Repositories** at the audited commits:
 
 ```bash
 mkdir -p reference/cad/stl-v2 step
@@ -123,16 +129,16 @@ labeler caf98ef6a98b05f7329b99941baf91093831d68e
 EOF
 ```
 
-**2. Piezas STL.** Son 107 y proceden del catálogo público de V2:
+**2. STL parts** (107 files from V2's public catalog):
 
 ```bash
 curl -L -o reference/cad/stl-v2.zip https://assets.basically.website/sorter-parts/all-parts-plain-86c69895209f.zip
 unzip -q reference/cad/stl-v2.zip -d reference/cad/stl-v2
 ```
 
-**3. CAD en STEP.** Hay que abrir cada documento en el navegador y exportarlo a mano en formato STEP AP242. No lo automatices: las [condiciones de la API de Onshape](https://onshape-public.github.io/docs/auth/limits/) prohíben extraer datos de documentos públicos por medios automáticos.
+**3. STEP CAD files.** Open each document in a browser and export manually as STEP AP242. Do not automate this: [Onshape's API terms](https://onshape-public.github.io/docs/auth/limits/) forbid automated data extraction from public documents.
 
-| Documento de Onshape | Archivo en `step/` |
+| Onshape document | Filename in `step/` |
 |---|---|
 | [001 · Main](https://cad.onshape.com/documents/9137894c36f07dfc4dea695d/w/dde194facf5a22be951251c3/e/f2836f5be58758df6057b7e8) | `0001_Main.step` |
 | [100 · Distribution System](https://cad.onshape.com/documents/a4a1965bbaf3a15aff2b13ed/w/5eef5fa43d2d793c7ea14aeb/e/028bf07f733fb0aee8935b55) | `000_distribution_system_reference_assembly.step` |
@@ -141,16 +147,14 @@ unzip -q reference/cad/stl-v2.zip -d reference/cad/stl-v2
 | [400 · Electronics](https://cad.onshape.com/documents/d8339d00eaef603e65e5e050) | `Orange Pi 5 Pro housing.step` |
 | [Support block for stepper](https://cad.onshape.com/documents/238eb36f4ee3382c5a50a32b) | `Chute stepper support block.step` |
 
-Los cuatro primeros se exportan dos veces: una normal y otra con las piezas ocultas, que se guarda con el prefijo `with_hidden_`. En el canal C es imprescindible, porque el archivo normal no contiene el estator ni los rotores.
+Export the first four twice: once regularly, and once with hidden parts included (prefixed `with_hidden_`). That is essential for `01_c_channel`, whose regular export omits both stator and rotors. Onshape documents continue to evolve; newer exports may differ from our 23 December 2026 snapshots.
 
-Los documentos de Onshape siguen cambiando. Una exportación nueva puede no coincidir con la nuestra, que es del 23 de diciembre de 2026.
+## Attribution and licenses
 
-## Atribución y licencias
+`tinysorter` studies and adapts the work of **Basically Technologies LLC** and the `basically Sorter` community contributors. It is an independent project—not affiliated with or endorsed by Basically, the LEGO Group, FIRST or WRO.
 
-`tinysorter` estudia y adapta el trabajo de **Basically Technologies LLC** y su comunidad. Es un proyecto independiente: ni Basically, ni LEGO Group, ni FIRST, ni WRO lo patrocinan o avalan.
+- V2 hardware and documentation are licensed under **CC BY-NC-SA 4.0**. V2 software uses **MIT + Commons Clause**.
+- Personal, educational and robotics-team use is permitted. Selling machines, charging for sorting or running a V2-derived machine inside a commercial BrickLink shop requires a commercial license from Basically Technologies LLC.
+- Original content in this repository does not declare a license yet; that is one of the [open questions](docs/adr/0002-inverted-drum-architecture.md#open-questions).
 
-- El hardware y la documentación de V2 tienen licencia **CC BY-NC-SA 4.0**. Su software usa **MIT + Commons Clause**.
-- El uso personal, educativo y en equipos de FLL está permitido. Vender máquinas, cobrar por clasificar o usarla en una tienda, no, salvo con una licencia comercial de Basically.
-- El contenido propio de este repositorio aún no tiene licencia. Es una de las [preguntas abiertas](docs/adr/0001-fll-scope-and-design-principles.md#preguntas-abiertas).
-
-Los detalles están en [ATTRIBUTION.md](ATTRIBUTION.md).
+Full details, including Rebrickable and LDraw credits, are in [ATTRIBUTION.md](ATTRIBUTION.md).

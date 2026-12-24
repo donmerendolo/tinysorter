@@ -1,143 +1,143 @@
-# ADR 0001 · Alcance FLL y principios de diseño
+# ADR 0001 · FLL scope and design principles
 
-> **Sustituido en arquitectura, placa de control y público por el [ADR 0002 · Tambor invertido](0002-inverted-drum-architecture.md)** (2026-12-24, `Proposed`). El resto del documento se conserva tal como se escribió en la sesión 1. Lo que aquí se llama «trómel» es ahora el tubo giratorio con tornillo de Arquímedes inverso.
+> **Superseded in architecture, control board and audience by [ADR 0002 · Inverted drum architecture](0002-inverted-drum-architecture.md)** (2026-12-24, `Proposed`). The rest of this document is kept as written in Session 1. What is called "trommel" here is now renamed the internal-helix rotary tube (inverse Archimedes screw).
 
-- **Estado:** `Proposed`
-- **Fecha:** 2026-12-23
-- **Decide:** la persona responsable del proyecto
-- **Evidencia:** [auditoría de Sorter V2](../research/01-sorter-v2-audit.md) y [análisis de las siete ideas](../research/02-design-principles-and-cost-impact.md)
+- **Status:** `Proposed`
+- **Date:** 2026-12-23
+- **Decider:** project owner
+- **Evidence:** [Sorter V2 audit](../research/01-sorter-v2-audit.md) and [analysis of the seven ideas](../research/02-design-principles-and-cost-impact.md)
 
-## Resumen
+## Summary
 
-Proponemos diseñar `tinysorter` para equipos de FIRST LEGO League (FLL). Sería una máquina de **una capa, 12 cajas y ningún servo**, sobre una estructura plana y barata, que conserva los canales C de Sorter V2.
+We propose designing `tinysorter` for FIRST LEGO League (FLL) teams: a machine with **one layer, 12 bins and zero servos**, built on a cheap flat structure, keeping Sorter V2's C-channels.
 
-El primer prototipo sería el **nivel A**, con el tablero y la electrónica preparados para pasar al nivel B sin rehacer nada.
+The first prototype would be **tier A**, with the board and electronics laid out so upgrading to tier B requires no rework.
 
-No hay nada construido. Antes de dibujar la máquina hay que responder las [preguntas abiertas](#preguntas-abiertas) y pasar los ensayos P1 a P5.
+Nothing has been built. Before drawing the machine, answer the [open questions](#open-questions) and pass tests P1 to P5.
 
-## Contexto
+## Context
 
-- **V2 responde a otra necesidad.** Está pensado para clasificar grandes volúmenes, con hasta diez capas y un ordenador propio. Con una sola capa cuesta unos 1.534 USD, porque lo caro es la base fija y no las capas.
-- **Un equipo de FLL clasifica poco y variado.** De un set SPIKE Prime, unas 490 piezas (el 88 %) pueden pasar por la máquina, y se reparten bien en 11 categorías más una caja de revisión.
-- **La estructura de V2 pesa demasiado.** El 46 % del plástico solo sujeta. Todos los cables que giran existen para mover compuertas que una sola capa no necesita.
-- **FLL termina en su formato actual.** La temporada 2026–2027 será la última. FIRST prepara programas nuevos, compatibles con SPIKE hasta 2028–2029. Los sets SPIKE se retiraron de la venta en junio de 2026, así que conservarlos completos importa más.
+- **V2 solves a different problem.** It is built to sort high volumes, with up to ten layers and its own dedicated computer. Even with a single layer it costs about 1,534 USD, because the fixed base—not the layers—drives the cost.
+- **An FLL team sorts little and varied.** Out of a SPIKE Prime set, about 490 pieces (88%) can pass through the machine, fitting cleanly into 11 categories plus one review bin.
+- **V2's structure is heavy.** 46% of its printed plastic only holds things up. Every rotating cable exists solely to drive doors that a single layer does not need.
+- **FLL is ending in its current format.** The 2026–2027 season will be the last. FIRST is preparing new programs compatible with SPIKE sets through 2028–2029. SPIKE products were withdrawn from sale in June 2026, making complete sets even more valuable to maintain.
 
-## Decisión propuesta
+## Proposed decision
 
-### Alcance
+### Scope
 
-| | Dentro | Fuera, por ahora |
+| | In scope | Out of scope, for now |
 |---|---|---|
-| Público | Equipos de FLL, sus sucesores y robótica escolar con LEGO | Venta de piezas y clasificación para terceros |
-| Piezas | Rígidas, sueltas y de hasta 80 mm en cualquier dirección | Goma, electrónica, piezas más largas y piezas unidas |
-| Reparto | 11 categorías y una caja de revisión por pasada | Separar cada referencia y color en una sola pasada |
-| Ritmo | Entre 4 y 7 piezas por minuto | Ganar en velocidad a una persona |
-| Uso | Sobre una mesa, con un adulto cerca y conexión a internet | Dejarla sola en marcha |
+| Audience | FLL teams, their successors and school LEGO robotics | Selling parts and sorting for third parties |
+| Pieces | Rigid, loose, up to 80 mm in any direction | Rubber, electronics, longer pieces and joined pieces |
+| Sorting | 11 categories plus one review bin per pass | Splitting every part reference and color in one pass |
+| Throughput | 4 to 7 pieces per minute | Beating a human sorting by hand |
+| Operation | On a table, supervised by an adult, with internet | Unattended operation |
 
-### Los siete principios
+### The seven principles
 
-Cada principio tiene una regla que se puede comprobar en una revisión de diseño.
+Each principle carries a rule that can be checked in a design review.
 
-| # | Principio | Regla | Excepción aceptada |
+| # | Principle | Rule | Accepted exception |
 |---:|---|---|---|
-| 1 | Separar función y estructura | Ninguna pieza impresa sostiene otro módulo | El estator, que sujeta su motor y su lámpara |
-| 2 | Reducir lo que se mueve | Una capa y 0 servos. Como mucho, 4 motores paso a paso y 1 de corriente continua | Ninguna |
-| 3 | Nada móvil sobre algo móvil | Ningún cable, sensor ni ajuste cruza una unión giratoria | La compuerta del nivel C, sin parte eléctrica |
-| 4 | Conservar los canales C2, C3 y C4 | Mismo rotor, estator, lámpara y caída de 80 mm que en V2 | Los taladros del estator (fallo P0) y las patas |
-| 5 | Trómel como carga baja | Solo entra en la máquina si supera P2 y P3 | Si falla, vuelve C1 |
-| 6 | Hacerla más pequeña | Todo lo nuevo cabe en una cama de 220 × 220 mm. La base mide 560 × 560 mm, sin contar el trómel | El estator, de 240 mm |
-| 7 | Piezas simples y baratas | Solo M3 y M5, en 5 medidas. Placa y fuente de catálogo. Ordenador que ya exista | La cámara 4K, si P5 lo exige |
+| 1 | Separate function from structure | No printed part supports another module | The stator, which carries its motor and lamp |
+| 2 | Reduce what moves | One layer and 0 servos. At most 4 steppers and 1 DC motor | None |
+| 3 | Nothing moving on something moving | No cable, sensor or adjustment crosses a rotating joint | Tier C's door, with no electronics |
+| 4 | Keep channels C2, C3 and C4 | Same rotor, stator, lamp and 80 mm drop as V2 | Stator motor holes (P0 fault) and legs |
+| 5 | Trommel as low loader | Enters the machine only if it passes P2 and P3 | If it fails, C1 returns |
+| 6 | Make it smaller | Every new part fits on a 220 × 220 mm bed. Base is 560 × 560 mm excluding trommel | The 240 mm stator |
+| 7 | Simple, cheap parts | Only M3 and M5 in 5 lengths. Off-the-shelf board and power supply. Existing laptop | 4K camera, if P5 demands it |
 
-Un cambio que incumpla una regla necesita su propio ADR.
+Any change that breaks a rule requires its own ADR.
 
-### Motores y placa
+### Motors and board
 
-Usaríamos una **SKR Pico**, que controla cuatro motores paso a paso. El trómel llevaría un **motor de corriente continua**.
+We would use an **SKR Pico**, which drives four stepper motors. The trommel would use a **DC motor**.
 
-El motivo es la cuenta de motores. Trómel, C2, C3, C4 y tolva son cinco, uno más de los que admite la placa. Con el trómel en corriente continua quedan cuatro, y tres si no se monta C3. Así se puede añadir C3 más adelante sin cambiar de placa.
+The reason is motor count. Trommel, C2, C3, C4 and chute add up to five—one more than the board supports. Running the trommel on DC leaves four steppers, or three without C3, so C3 can be added later without changing the board.
 
-La alternativa es un trómel paso a paso sin C3. También suma cuatro, pero ocupa todas las salidas y cierra el paso al nivel B.
+The alternative is a stepper trommel without C3. That also totals four, but consumes every driver and blocks the upgrade to tier B.
 
-## Opciones de arquitectura
+## Architecture options
 
-Costes de materiales con un margen de ±20 %, sin impresora ni herramientas. V2 incluye su Orange Pi; A, B y C suponen un portátil que ya existe. El presupuesto prudente suma un 15 % de imprevistos y 40 de envíos.
+Material costs with a ±20% margin, excluding printer and tools. V2 includes its Orange Pi; A, B and C assume an existing laptop. The prudent budget adds 15% contingency and 40 for shipping.
 
-| | V2, 1 capa | A · Lite | B · Core | C · 2 capas |
+| | V2, 1 layer | A · Lite | B · Core | C · 2 layers |
 |---|---|---|---|---|
-| Coste | 1.534 USD · 1.689 EUR | **601 USD · 647 EUR** | 732 USD · 782 EUR | 904 USD · 953 EUR |
-| Presupuesto prudente | 1.804 USD · 1.982 EUR | **731 USD · 784 EUR** | 881 USD · 940 EUR | 1.079 USD · 1.136 EUR |
-| Alimentador | C1 a C4 | Trómel, C2 y C4 | Trómel, C2, C3 y C4 | Como B |
-| Caídas que separan | 3 | 2 | 3 | 3 |
-| Cajas | 12 o 18 | 12 | 12 o 18 | 24 a 36 |
-| Servos | 1, giratorio | 0 | 0 | 1, fijo |
-| Motores paso a paso | 5 | 3 | 4 | 4 |
-| Impresión | 351 h | Unas 100 h | Unas 130 h | Unas 160 h |
-| Riesgo principal | Coste y tamaño | Que dos caídas no basten, además del trómel | Que el trómel no dosifique | Que la palanca no quepa en 20 mm |
-| Conviene si | Se quiere clasificar ya, sin desarrollar nada | Se quiere aprender rápido y gastar poco | P1 demuestra que hacen falta tres caídas | Dos pasadas resultan incómodas en la práctica |
+| Cost | 1,534 USD · 1,689 EUR | **601 USD · 647 EUR** | 732 USD · 782 EUR | 904 USD · 953 EUR |
+| Prudent budget | 1,804 USD · 1,982 EUR | **731 USD · 784 EUR** | 881 USD · 940 EUR | 1,079 USD · 1,136 EUR |
+| Feeder | C1 to C4 | Trommel, C2 and C4 | Trommel, C2, C3 and C4 | Same as B |
+| Separation drops | 3 | 2 | 3 | 3 |
+| Bins | 12 or 18 | 12 | 12 or 18 | 24 to 36 |
+| Servos | 1, rotating | 0 | 0 | 1, fixed |
+| Stepper motors | 5 | 3 | 4 | 4 |
+| Print time | 351 h | About 100 h | About 130 h | About 160 h |
+| Main risk | Cost and size | Two drops may not suffice, plus trommel | Trommel may not meter cleanly | Lever may not fit in 20 mm gap |
+| Best if | You want to sort now with zero redesign | You want to learn fast and spend little | P1 shows three drops are required | Two passes prove inconvenient in practice |
 
-### Recomendación: nivel A, preparado para B
+### Recommendation: tier A, ready for B
 
-1. **Es la opción más barata** y pone a prueba pronto las dos mayores dudas: las dos caídas y el trómel.
-2. **Pasar a B es añadir, no rehacer.** El tablero reserva el hueco de C3 y la placa, un motor libre. B cuesta unos 131 USD más, y 89 de ellos son la cámara 4K.
-3. **C puede esperar.** Una segunda pasada con la caja de los pasadores ofrece más de 20 categorías sin añadir piezas.
+1. **It is the cheapest option** and tests the two biggest unknowns early: two drops and the trommel.
+2. **Upgrading to B adds parts rather than replacing them.** The plate reserves space for C3 and the board leaves one driver free. B costs about 131 USD more, of which 89 USD is the 4K camera.
+3. **C can wait.** A second pass on the pins bin delivers over 20 categories with no extra hardware.
 
-## Postura de licencias
+## Licensing stance
 
-- **No subimos archivos de terceros.** El material de Basically se consulta en local. Ver [atribución](../../ATTRIBUTION.md).
-- **La geometría derivada de V2 hereda CC BY-NC-SA 4.0**: se cita la fuente, no se usa con fines comerciales y se comparte igual.
-- **Los parches al software o al firmware de V2 conservan MIT + Commons Clause.**
-- **De los cuatro repositorios sin licencia no copiamos nada** hasta tener permiso escrito.
-- **Falta elegir licencia para el contenido propio.** Proponemos CC BY-NC-SA 4.0 para diseños y documentos, por compatibilidad con V2, y MIT para el código que no derive de él.
+- **No third-party files are committed.** Basically's material stays local only. See [attribution](../../ATTRIBUTION.md).
+- **Geometry derived from V2 inherits CC BY-NC-SA 4.0**: credit the source, non-commercial use only, share alike.
+- **Patches to V2 software or firmware keep MIT + Commons Clause.**
+- **Nothing is copied from the four unlicensed companion repositories** without written permission.
+- **A license for our original content is still undecided.** We propose CC BY-NC-SA 4.0 for designs and docs (matching V2) and MIT for code not derived from V2.
 
-Este resumen no es asesoramiento legal.
+This summary is not legal advice.
 
-## Riesgos aceptados
+## Accepted risks
 
-| Riesgo | Por qué lo aceptamos | Señal de alarma y respuesta |
+| Risk | Why we accept it | Warning sign and response |
 |---|---|---|
-| Dos caídas pueden no separar bien | V2 dice que probablemente bastan, y una variante con cinta ya funciona así | Más de un 2 % de piezas dobles en P1: se añade C3 |
-| El trómel no tiene ensayos que lo respalden | El ensayo cuesta unos 80 USD y C1 sigue disponible | Falla P2 o P3: vuelve C1, y la boca de carga sube unos 40 cm |
-| El estator no cabe en 220 mm | Son 2 o 3 piezas por máquina | Se encargan a quien tenga una cama de 256 mm |
-| Se pierde la detección de bloqueos | La placa de V2 la ofrece, pero cuesta unos 100 USD más | Errores de posición: referencia más frecuente y, si no basta, puentes DIAG de la SKR Pico |
-| Se pierde la bandeja de descarte | Sin compuerta, la tolva siempre termina en una caja | La caja 12 hace ese papel. Exige un parche, que se valida en P7 |
-| Hay que mantener un parche sobre V2 | Sin él, la máquina no arranca con menos de cinco motores | Fijamos una versión de V2 y solo actualizamos a propósito |
-| Depende de internet y de un servicio externo | Entrenar un modelo propio se sale del proyecto | La red del centro lo bloquea: se comprueba antes de comprar |
-| El público puede reducirse | Los sets SPIKE seguirán en las aulas varios años | Se revisa el alcance cuando se publiquen los programas de 2027–2028 |
-| Los precios pueden variar un 20 % | Mezclan catálogo, tiendas y estimaciones, de fechas y países distintos | Se vuelven a pedir antes de cada compra |
+| Two drops may fail to singulate | V2 says two are likely sufficient, and a belt variant already runs that way | Over 2% doubles in P1: add C3 |
+| The trommel has no test evidence | Testing costs about 80 USD and C1 remains available | P2 or P3 fails: revert to C1 (+40 cm loading height) |
+| The stator does not fit 220 mm | Only 2 or 3 parts per machine | Outsource printing to a 256 mm bed |
+| Stall detection is lost | V2's board includes it, for about 100 USD more | Position drift: home more often and, if needed, enable SKR Pico DIAG jumpers |
+| The reject tray is lost | With no door, the chute always ends over a bin | Bin 12 takes over that role; requires a patch validated in P7 |
+| Maintaining a V2 patch | Without it, startup aborts with fewer than five motors | Pin a V2 commit and update only deliberately |
+| Internet and external API dependency | Training our own model is out of scope | School firewall blocks it: verify before buying |
+| Audience may shrink | SPIKE sets will stay in classrooms for years | Revisit scope once 2027–2028 programs are published |
+| Prices may move ±20% | Mixes catalog, shop and estimate figures across dates and regions | Re-quote before purchasing |
 
-## Preguntas abiertas
+## Open questions
 
-Si no hay respuesta, trabajaremos con el valor por defecto. Las ocho primeras bloquean el CAD.
+Without an answer, we proceed with the default. The first eight block the CAD.
 
-| # | Pregunta | Valor por defecto | Qué cambia |
+| # | Question | Default | What it changes |
 |---:|---|---|---|
-| 1 | ¿Qué sets hay que clasificar? | SPIKE Prime 45678 | EV3 o los modelos de misión obligan a repetir el análisis de tamaños |
-| 2 | ¿Bastan 12 cajas por pasada? | Sí | Con 18 se pierden las piezas de más de 50 mm |
-| 3 | ¿Empezamos por el nivel A? | Sí, preparado para B | Coste, impresión y orden de los ensayos |
-| 4 | ¿El trómel es imprescindible o un objetivo opcional? | Opcional | Con trómel, la boca queda a 1,05–1,15 m del suelo en una mesa de 75 cm. Con C1, a 1,50 m |
-| 5 | ¿Qué impresora hay disponible? | Una de 220 × 220 mm; los estatores se encargan | Con 256 mm se imprime todo. Con 180 mm hay que encargar también rotores y engranajes |
-| 6 | ¿Hay forma de cortar y taladrar tableros? | Corte en tienda y taladro doméstico | Sin ella, conviene perfil 2020 |
-| 7 | ¿Qué portátil se usará, con qué sistema y qué red? | Uno que pueda arrancar Ubuntu 24.04, con internet | Si no lo hay, vuelve el Orange Pi: unos 245 USD más |
-| 8 | ¿Cuál es el presupuesto máximo? | 784 EUR, el prudente del nivel A | Decide si B es posible |
-| 9 | ¿Quién la usará y con qué supervisión? | De 9 a 16 años, con un adulto | Protecciones, altura de la mesa y botón de parada |
-| 10 | ¿El público es solo FLL? | No: también sus sucesores y robótica escolar | Duración y comunicación del proyecto |
-| 11 | ¿Qué licencia tendrá el contenido propio? | La propuesta en este ADR | Sin licencia, nadie más puede reutilizarlo |
-| 12 | ¿Escribimos a Basically? | Sí, antes de reutilizar nada de los cuatro repositorios sin licencia | También aclararía si un equipo puede recaudar fondos clasificando piezas |
+| 1 | Which sets must be sorted? | SPIKE Prime 45678 | EV3 or mission models require repeating the size analysis |
+| 2 | Are 12 bins per pass enough? | Yes | With 18, pieces over 50 mm are lost |
+| 3 | Start with tier A? | Yes, ready for B | Cost, print time and test order |
+| 4 | Is the trommel mandatory or optional? | Optional | With trommel: 1.05–1.15 m mouth on a 75 cm table. With C1: 1.50 m |
+| 5 | Which printer is available? | 220 × 220 mm; stators outsourced | At 256 mm everything fits. At 180 mm rotors and gears must also be outsourced |
+| 6 | Can boards be cut and drilled? | Store cuts and home drill | Without that, stick to 2020 extrusion |
+| 7 | Which laptop, OS and network? | Can boot Ubuntu 24.04, with internet | Otherwise the Orange Pi returns (+~245 USD) |
+| 8 | Maximum budget? | 784 EUR (tier A prudent budget) | Decides whether B is feasible |
+| 9 | Who operates it and with what supervision? | Ages 9–16 with an adult | Guards, table height and stop button |
+| 10 | Is FLL the only target? | No: successors and school robotics too | Longevity and framing |
+| 11 | License for original content? | As proposed in this ADR | Without one, nobody else can reuse it |
+| 12 | Contact Basically? | Yes, before reusing anything from the four unlicensed repos | Also clarifies fundraising by sorting |
 
-## Consecuencias
+## Consequences
 
-Si se acepta:
+If accepted:
 
-- El CAD empieza por la base, la tolva sin compuerta y el soporte de los canales. El trómel se dibuja como módulo aparte.
-- Los módulos de capa, la interfaz superior y la electrónica giratoria de V2 no serán compatibles.
-- Hay que mantener cuatro cambios sobre el software de V2: aceptar menos de cinco motores, dirigir los descartes a la caja de revisión, enlazar C2 con C4 cuando falte C3 y añadir un perfil de firmware que reúna alimentador y tolva en la SKR Pico.
+- CAD starts with the base, doorless chute and channel mounts. The trommel is drawn as a separate module.
+- V2's layer modules, top interface and rotating electronics will not be compatible.
+- Four software changes on top of V2 must be maintained: accept fewer than five motors, route discards to the review bin, link C2 straight to C4 without C3, and add a firmware profile combining feeder and chute on the SKR Pico.
 
-Si se rechaza, la alternativa más segura es construir una V2 de 1 capa tal como está publicada.
+If rejected, the safest fallback is building a 1-layer V2 as published.
 
-## Condiciones para pasar a `Accepted`
+## Conditions to move to `Accepted`
 
-1. Respuesta a las preguntas 1 a 8, o aceptación expresa de sus valores por defecto.
-2. Resultados de los [ensayos P1 a P5](../research/02-design-principles-and-cost-impact.md#9-pruebas-antes-del-cad), registrados en el diario.
-3. Aprobación de la persona responsable del proyecto.
+1. Answers to questions 1 to 8, or explicit acceptance of their defaults.
+2. Results of [tests P1 to P5](../research/02-design-principles-and-cost-impact.md#9-tests-before-cad), recorded in the devlog.
+3. Approval by the project owner.
 
-Mientras tanto se puede dibujar lo que necesitan los propios ensayos: la cuna y las aletas del trómel, la tolva de prueba y los soportes de los canales.
+In the meantime, we can draw only what the tests themselves require: the trommel cradle and flights, the test chute and the channel mounts.

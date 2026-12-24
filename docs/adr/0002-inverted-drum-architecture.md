@@ -1,146 +1,146 @@
-# ADR 0002 · Tambor invertido
+# ADR 0002 · Inverted drum architecture
 
-- **Estado:** `Proposed`
-- **Fecha:** 2026-12-24
-- **Decide:** la persona responsable del proyecto
-- **Sustituye a:** el [ADR 0001](0001-fll-scope-and-design-principles.md) en la arquitectura, la placa de control y el público
-- **Evidencia:** [boceto original](../concepts/idea-tinysorter.pdf) y [análisis del tambor invertido](../research/03-inverted-drum-architecture-and-cost.md)
+- **Status:** `Proposed`
+- **Date:** 2026-12-24
+- **Decider:** project owner
+- **Supersedes:** [ADR 0001](0001-fll-scope-and-design-principles.md) on architecture, control board and audience
+- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md) and [real part distributions](../research/04-part-distributions-and-bin-sizing.md)
 
-## Resumen
+## Summary
 
-Proponemos invertir la cinemática de Sorter V2: **gira el tambor de cajas, que es pasivo, y se quedan quietos la bajante, las aletas, los servos y los cables**.
+We propose inverting Sorter V2's kinematics: **the passive bin drum rotates while the vertical drop chute, diverter flaps, servos, feeder, cameras and all wiring stay fixed**.
 
-Con eso la máquina tiene cuatro niveles de cajas y uno para piezas grandes, da vueltas completas sin tope y no lleva nada móvil sobre algo móvil. El material costaría unos 647 USD todo nuevo, o unos 437 reutilizando lo habitual, para 30 cajas.
+This yields multiple levels, continuous 360° rotation with no hard stop, and **zero moving parts mounted on moving parts**. With realistic non-Amazon EU/global sourcing, a **3+1-level** all-new build is estimated at roughly **310–350 EUR** `[E]`; on the whole-pack catalog benchmark used to compare apples-to-apples with V2, it runs about **640–650 USD**.
 
-El primer prototipo sería el más sencillo: **6 columnas, 4 niveles con aleta, una bandeja inferior fija y cajas de cartón**, con los canales C1–C4 de V2 encima. Son 25 cajas.
+The baseline architecture adopts the owner's confirmed Session 2 choices: **3 upper small-part levels + 1 rotating multi-sector bottom level (`3+1`)**, a **rotating 2020 aluminum central shaft**, a **NEMA 23 base motor** for scaling headroom, a **24-slot (15°) combinable modular bin grid**, a **wide base** covering at least the drum diameter, and **V2's 80 mm C-channels untouched**.
 
-No hay nada construido. Los ensayos D1 a D3 pueden tumbar la idea y solo necesitan cartón.
+Nothing has been built yet. Cardboard bench tests D1 to D3 can validate—or break—the core chute and bounce assumptions before CAD begins.
 
-## Contexto
+## Context
 
-- **El ADR 0001 recortaba.** Para que nada móvil viajara sobre algo móvil, se quedaba con una sola capa y 12 cajas. Bajaba el coste total, pero cada caja salía a 50 USD, cuando en una V2 de tres capas con 54 cajas sale a 35.
-- **La persona responsable dibujó otra salida.** Su [boceto](../concepts/idea-tinysorter.pdf) hace girar las cajas en lugar de la tolva. La restricción desaparece sin renunciar a los niveles.
-- **El público crece.** Ya no son solo equipos de FLL.
-- **La electrónica y el programa no deben mandar todavía.** La persona responsable no quiere atarse a una placa y da el software por encaminado con `sorter-v2`.
+- **ADR 0001 cut too deep.** Keeping zero moving parts on moving parts inside V2's rotating-chute paradigm forced a single layer with 12 bins. Total cost dropped, yet cost per bin stayed at 50 USD—higher than a 3-layer V2 with 54 bins (35 USD).
+- **The project owner broke the paradigm.** The [one-page sketch](../concepts/idea-tinysorter.pdf) rotates the bins instead of the chute, removing the conflict between multiple levels and stationary electronics.
+- **Real part data validated V2's feeder.** Across 7,200 real pieces from 13 private robotics designs ([document 04](../research/04-part-distributions-and-bin-sizing.md)), **93.3% pass V2's 80 mm C-channels** (90.4%–97.6% across official Rebrickable cohorts). Only 4.2% exceed 80 mm by count (278 of 300 are straight 1×11/13/15 beams), though they take up 22% of volume.
+- **Right-sizing matters.** Trying to sort all 13 attachments in a single unattended dump oversizes the machine; stepping down from `4+1` to `3+1` lowers loading height by 140 mm, removes one servo, and keeps the footprint compact.
+- **V2's catalog carries an Amazon markup.** Auditing V2's vendor links revealed heavy reliance on Amazon US/DE, inflating whole-pack benchmarks far above direct EU/global electronics, motor and extrusion suppliers.
+- **Electronics and software should not dictate early mechanics.** The owner kept the control board open and deferred software to a later phase.
 
-## Decisión propuesta
+## Proposed decision
 
-### Arquitectura
+### Architecture
 
-| Parte | Decisión |
+| Part | Decision |
 |---|---|
-| Tambor | Pasivo, sobre un plato giratorio abajo y un rodamiento radial arriba. Mástil 2020 fijo. Un NEMA 17 con correa |
-| Bajante | Vertical, fija y junto al tambor, de 90 × 90 mm por dentro |
-| Aletas | Una por nivel superior, con bisagra abajo y servo fijo. Cerradas por defecto; solo se abre una |
-| Nivel inferior | Sin aleta. Recibe las piezas grandes y todo lo que no se desvía |
-| Bastidor | Perfil 2020 y tablero. La viga superior sujeta el mástil; cuatro apoyos sostienen el alimentador |
-| Alimentador | C1–C4 de V2 sin cambios. El tubo giratorio con tornillo de Arquímedes inverso queda como alternativa a C1 |
-| Cajas | Se sacan con una mano y sin herramientas |
+| Levels | **3 upper small-part levels + 1 rotating multi-sector bottom level (`3+1`)**, vertically scalable in 140 mm increments |
+| Central shaft | **Rotating 2020 aluminum extrusion shaft**; drum floor discs bolt directly into its T-slots. Supported axially and radially at the bottom (Lazy Susan or thrust+radial bearing coupled to drive pulley) and radially at the top via a printed collar inside a fixed 6806 bearing in the upper gantry beam |
+| Base motor | **NEMA 23** (~1.8–2.0 A, ~1.2–1.5 N·m, TMC2209-compatible, ~+15 USD / +15 EUR over NEMA 17), chosen for multi-level scaling headroom (≥2.4× torque margin up to 8 full levels in [document 04](../research/04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor)) |
+| Bin grid | **24-slot (15°) combinable modular angular grid** (`30°`, `45°`, `60°` or `90°` bins, mixable per level; mapped in software) |
+| Bottom level | **Rotating multi-sector ring** (no flap) sorting `49–80 mm` pieces automatically, with optional spare sectors for hand-placed `> 80 mm` pieces. A fixed tray remains only as a simplified fallback for early prototyping |
+| Base footprint | **Wide base** covering at least the full bin-drum diameter for tipping stability |
+| Drop chute | Vertical, fixed alongside the drum (90 × 90 mm inner width at the bottom; upper windows 90 mm or narrowed to 64 mm if `30°` bins pass testing) |
+| Diverter flaps | **3 fixed-servo flaps** (one per upper level), hinged at the bottom, normally closed; only one opens at a time |
+| Frame | Straight-cut 90° 2020 aluminum extrusion and flat board panels; upper gantry beam braces the top of the rotating shaft; four supports carry the feeder |
+| Feeder | **V2's 80 mm C1–C4 channels untouched.** Both the **internal-helix rotary tube** (inverse Archimedes screw) and the **tilted open spiral cone** (~30–40°) are bench-prototype candidates to replace C1 |
+| Bins | Removable one-handed without tools; lined internally with EVA/TPU to damp bounce |
 
-Son cinco reglas que se pueden comprobar en una revisión de diseño:
+Five checkable design rules:
 
-1. Ningún cable, sensor ni actuador gira.
-2. El tambor puede dar cualquier número de vueltas, en los dos sentidos.
-3. La bajante se puede desmontar sin que se afloje el bastidor.
-4. Sin corriente, una pieza cae al nivel inferior.
-5. Todo el perfil se corta a 90° y todo el tablero, en línea recta.
+1. No cable, sensor or actuator rotates.
+2. The drum rotates continuously in both directions with no hard stop.
+3. The drop chute detaches without loosening the structural frame.
+4. Without power, every falling piece reaches the bottom level.
+5. Every extrusion cut is 90° and every sheet cut is straight.
 
-### Qué cambia en los siete principios
+### Changes to the seven principles
 
-| # | Principio | ADR 0001 | Ahora |
+| # | Principle | ADR 0001 | Now |
 |---:|---|---|---|
-| 1 | Separar función y estructura | Tableros planos | Igual, con bastidor de perfil 2020. La bajante no sostiene nada |
-| 2 | Reducir lo que se mueve | Una capa y 0 servos | 4 servos **fijos** a cambio de 4 niveles |
-| 3 | Nada móvil sobre algo móvil | Con una excepción en el nivel C | **Sin excepciones** |
-| 4 | Conservar los canales C | C2, C3 y C4 | También C1, al menos en el primer prototipo |
-| 5 | Cargar desde abajo | «Trómel» | Tubo giratorio con tornillo de Arquímedes inverso. Entra si supera los ensayos T1 a T6 |
-| 6 | Hacerla más pequeña | Base de 560 × 560 mm, sobre una mesa | ≈ 680 × 680 mm, o ≈ 560 × 600 con bandeja fija, y va al suelo. En una cama de 220 mm no caben el estator ni las cajas grandes |
-| 7 | Piezas simples y baratas | Solo M3 y M5. SKR Pico | Solo M3 y M5. **La placa queda abierta** |
+| 1 | Separate function from structure | Flat boards | Same, with a 2020 extrusion frame. The drop chute carries no structural load |
+| 2 | Reduce what moves | 1 layer and 0 servos | **3 fixed servos** for 3 upper levels + 1 rotating bottom level |
+| 3 | Nothing moving on something moving | One exception in tier C | **No exceptions** |
+| 4 | Keep the C-channels | C2, C3 and C4 | **C1–C4 untouched** (80 mm limit validated by document 04) |
+| 5 | Load from below | "Trommel" | Internal-helix rotary tube **and** tilted open spiral cone co-candidates to replace C1 |
+| 6 | Make it smaller | 560 × 560 mm tabletop base | Floor-standing with wide base covering the drum; **3+1** keeps mouth at 1.17 m with C1 (~0.74 m with cone/tube). The 240 mm stator still exceeds 220 mm beds |
+| 7 | Simple, cheap parts | M3 and M5 only; SKR Pico | M3 and M5 only; **control board open**; smart non-Amazon sourcing |
 
-**Es un retroceso en el principio 6**, y lo aceptamos a cambio de más del doble de cajas.
+### Manufacturing processes
 
-### Procesos de fabricación
+Same as V2 and nothing harder: 90° cut 2020 extrusion, FDM printing for functional parts only, straight-cut plywood/MDF, cardboard bins (knife or optional laser), and standard fasteners. Commercial PVC pipe enters only if the internal-helix tube passes T1–T6. **No CNC, no welding and no heat-set inserts** in any new part.
 
-Los mismos que V2 y ninguno más difícil: perfil 2020 cortado a 90°, impresión FDM solo en piezas funcionales, tablero con cortes rectos, cartón a láser o a cuchilla y tornillería estándar. Se añade tubo comercial únicamente si entra el alimentador helicoidal. **Sin CNC, sin soldadura y sin insertos térmicos** en lo nuevo.
+### Electronics and software
 
-### Electrónica y software
+- **Control board remains open.** Reserve a 200 × 120 mm bay with pluggable harnesses. Requirements: 5 stepper axes (4 if a bulk loader uses a DC motor), **3 fixed servos** (4 if scaled to 4+1), 3 × 24 V LED rings (~27 W total), and 1–2 inputs. Nine options are [compared neutrally](../research/03-inverted-drum-architecture-and-cost.md#11-electronics-an-open-decision).
+- **Software is deferred.** Based on `sorter-v2` and kept out of early mechanical decisions. Pending items are [parked here](../research/03-inverted-drum-architecture-and-cost.md#14-parked-for-the-software-phase).
 
-- **No se elige placa.** El diseño reserva un hueco de 200 × 120 mm y lleva cada cable con conector. Hacen falta 5 ejes, 4 servos, 3 lámparas y 1 o 2 entradas. Las opciones están [comparadas](../research/03-inverted-drum-architecture-and-cost.md#11-electrónica-decisión-abierta) sin recomendar ninguna.
-- **El software se aplaza.** Parte de `sorter-v2` y no condiciona la mecánica. Las notas quedan [aparcadas](../research/03-inverted-drum-architecture-and-cost.md#14-aparcado-para-la-fase-de-software).
+### Audience and licensing stance
 
-### Público
+- **In scope:** educational robotics (FLL, the upcoming LEGO League starting August 2027, WRO teams building with LEGO, school clubs) and personal/hobby builders.
+- **Out of scope:** **commercial BrickLink shops** and paid sorting services using V2-derived designs or software, unless the operator holds a commercial license from **Basically Technologies LLC** (`contact@basically.website`). See [`ATTRIBUTION.md`](../../ATTRIBUTION.md).
 
-Robótica educativa (equipos de FLL, la futura LEGO League, equipos de WRO que construyan con LEGO y clubes escolares), particulares y pequeñas tiendas de BrickLink.
+### Repository language and private data
 
-**Las tiendas quedan en suspenso.** Los diseños y el programa de V2 no permiten usar la máquina para obtener ingresos sin una licencia de Basically. Mientras conservemos los canales C o su software, no podemos ofrecerla para ese uso.
+- **All repository documentation, ADRs, devlogs and commits are written in English** (preserving verbatim Spanish labels from the original sketch alongside English translations).
+- Real team designs stay strictly local in gitignored `/private/` and are **never published**. The owner approved publishing **only k-anonymized aggregate statistics** (`≥ 3 designs AND ≥ 5 pieces`) in [document 04](../research/04-part-distributions-and-bin-sizing.md).
 
-### Datos privados
+## Options considered
 
-Los diseños reales de un equipo se guardan solo en local, en `/private/`. Git ignora esa carpeta y su contenido **no se publica nunca**. Servirán para decidir el reparto de cajas con datos.
+Material estimates carry a ±20% margin and exclude printer, tools and shipping:
 
-## Opciones consideradas
+| | V2, 3 layers (catalog) | ADR 0001 tier A (catalog) | Drum 4+1, Economy (catalog) | **Drum 3+1, NEMA 23 (smart EU/global)** `[E]` |
+|---|---:|---:|---:|---:|
+| Bins | 36 or 54 | 12 | 30 | **32 or 40** (modular 24-slot) |
+| All new | 1,915 USD · 2,125 EUR | 601 USD · 647 EUR | 647 USD · 705 EUR | **~310–350 EUR** (whole-pack benchmark ≈ 640–650 USD) |
+| Reuse / group buy ¹ | 1,272 USD · 1,373 EUR | 345 USD · 378 EUR | 437 USD · 468 EUR | ~240–280 EUR (optimistic stretch target) |
+| Moving-on-moving items | 15 | 0 | 0 | **0** |
+| Print time | 518 h (no bins) | ~100 h | ~145 h | **~130–145 h** (no printed bins) |
+| Evidence | Built & running | None | None | **None** |
 
-Costes de materiales con un margen de ±20 %, sin impresora ni herramientas:
+¹ Existing laptop, offcuts, bulk generic filament and group purchasing across 2–3 teams. Treat the ~240–280 EUR smart EU figure strictly as an optimistic stretch target, not a baseline promise.
 
-| | V2, 3 capas | Nivel A del ADR 0001 | **Tambor, Económico** | Tambor, Ergonómico |
-|---|---|---|---|---|
-| Cajas | 36 o 54 | 12 | **30** | 40 |
-| Todo nuevo | 1.915 USD · 2.125 EUR | 601 USD · 647 EUR | **647 USD · 705 EUR** | 876 USD · 999 EUR |
-| Por caja | 53 o 35 USD | 50 USD | **21,6 USD** | 21,9 USD |
-| Reutilizando ¹ | 1.272 USD · 1.373 EUR | 345 USD · 378 EUR | **437 USD · 468 EUR** | 629 USD · 697 EUR |
-| Por caja ¹ | 35 o 24 USD | 29 USD | **14,6 USD** | 15,7 USD |
-| Elementos móviles sobre algo móvil | 15 | 0 | **0** | 0 |
-| Impresión | 518 h, sin cajas | Unas 100 h | **Unas 145 h** | Unas 245 h |
-| Evidencia | Construida | Ninguna | **Ninguna** | Ninguna |
+**Recommendation:** build the **`3+1` rotating-shaft drum** with **NEMA 23**, cardboard bins first, and **C1–C4 untouched**, while testing `D1–D3` in cardboard, `P5` with ≥50% black/light-gray pieces, and optionally prototyping the tilted open spiral cone or helical tube in parallel.
 
-¹ Portátil propio, retales, filamento genérico y compra conjunta de tres equipos.
+## Accepted risks
 
-**Recomendación:** el Económico, empezando con una bandeja inferior fija. Así son 25 cajas, a 25,9 USD cada una todo nuevo y a 17,5 reutilizando. Pasar al anillo giratorio, a 8 columnas o a cajas impresas es cambiar un módulo, no rehacer la máquina.
-
-## Riesgos aceptados
-
-| Riesgo | Por qué lo aceptamos | Señal de alarma y respuesta |
+| Risk | Why we accept it | Warning sign and response |
 |---|---|---|
-| Las piezas rebotan fuera de la caja | En una prueba de V2, paredes más altas y una compuerta blanda dieron 20 aciertos de 20 | Fallan D1 o D2: más forro, labio más alto o un nivel menos |
-| Algo se cuela entre la bajante y el tambor | El borde solapado lo evita sobre el papel | Falla D3: faldón flexible o caja con embudo propio |
-| La carga descompensa el tambor | El cálculo da 6 N en el apoyo superior | Más de 2 mm de vaivén en D5: plato de 300 mm |
-| La máquina es alta | Con C1, la boca queda a 1,31 m | Resulta incómoda: un nivel menos, alimentador sobre una mesa o tubo |
-| Un dedo entre el tambor y la bajante | Gira despacio, pero hay menores cerca | Pantalla y parada al abrirla, antes de la primera prueba con estudiantes |
-| El tubo no rechaza vigas largas | El cálculo ya lo indica | Rasero o plantilla de 80 mm; si no dosifica, vuelve C1 |
-| Los precios varían | Muchos se vieron solo en un buscador | Se vuelven a pedir antes de comprar |
+| Pieces bounce out of bins | V2 saw 20/20 hits after adding taller walls and a soft flap | D1 or D2 fails: add more EVA lining, taller lip or softer ramp |
+| Pieces slip through the chute–drum gap | Overlapping lip hides the gap (plates are 3.2 mm thick) | D3 fails: flexible skirt or funnel-lipped bin |
+| Off-center loading wobbles the shaft | Upper 6806 bearing limits bending to 0.13 mm (6 N load) | Over 2 mm wobble in D5: upgrade to 300 mm Lazy Susan or stiffer bearing collar |
+| Shear point between chute and rotating dividers | Low speed, yet students are nearby | Transparent safety guard + interlock switch before any student test |
+| `30°` bins narrower than 90 mm window (93 vs 96 mm) | Easy to solve with a 64 mm upper window for ≤48 mm parts | Cardboard drop test fails: fall back to `8 × 45°` (32 total bins on 3+1) |
+| Light Bluish Gray blends with V2 ash gray (ΔE 2.4) | Neural detectors use shape and edges too, not only color | P5 misses gray pieces: print C4 rotor/stator in Nardo gray (`#757575`) |
+| Helical tube passes long beams; vertical cone won't lift | Physics already flags both | Add flexible wiper or 80 mm gauge; tilt cone 30–40°; revert to C1 if metering fails |
+| Unverified prices / non-Amazon sourcing | Several prices are search snippets or EU spot quotes | Re-quote before purchasing |
+| Lazy Susan hits 22.7 kg limit if scaled to 8 levels | Only affects future 8-level builds (3+1 full ≈ 14 kg) | Swap to 300 mm Lazy Susan when scaling past 5–6 levels |
 
-## Preguntas abiertas
+## Open questions
 
-Si no hay respuesta, trabajaremos con el valor por defecto. Las cuatro primeras y la octava bloquean el CAD.
+The first five questions are the remaining items that block final CAD (defaults in brackets):
 
-| # | Pregunta | Valor por defecto | Qué cambia |
+| # | Question | Default | What it changes |
 |---:|---|---|---|
-| 1 | ¿6 u 8 columnas? | 6 | 30 o 40 cajas. El margen lateral de la bajante es de 42 o 21 mm |
-| 2 | ¿El nivel de piezas grandes gira, dividido en sectores, o es una bandeja fija? | Bandeja fija en el primer prototipo | Sectores: 6 u 8 categorías grandes. Bandeja: un tercio de la inercia y descartes sin girar |
-| 3 | ¿El mástil está fijo o gira con el tambor? | Fijo | Rodamientos y transmisión |
-| 4 | ¿Cuántos niveles pequeños? El boceto tiene cuatro compuertas y cinco compartimentos | Cuatro | 140 mm de altura y unos 20 USD por nivel |
-| 5 | ¿C1–C4 o tubo helicoidal? | C1–C4, y ensayar el tubo aparte | La boca de carga queda a 1,31 o a unos 0,88 m |
-| 6 | ¿Cajas de cartón, mixtas, impresas o comerciales? | Cartón primero; después, cartón con frente impreso | Impresas: unas 105 h y 50 USD más. Las comerciales no encajan en el tambor |
-| 7 | ¿Qué se puede publicar a partir de `/private/`? | Nada hasta acordarlo. Proponemos solo recuentos agregados por tamaño, categoría y color, revisados antes por una persona; nunca nombres, imágenes ni listas de piezas de un diseño | Permite justificar el reparto de cajas en público |
-| 8 | ¿Qué altura es aceptable? ¿El alimentador va sobre el bastidor o en una mesa? | Sobre el bastidor, a 1,31 m | Metros de perfil y forma del bastidor |
-| 9 | ¿Interesan las tiendas de BrickLink tanto como para pedir una licencia? | Preguntar a Basically antes de prometer nada | Si no la hay, salen del público |
-| 10 | ¿Quién programará la máquina? | Sin decidir | Es el criterio que más pesa al elegir placa |
+| 1 | Upper bin mouth clearance: narrow upper chute windows to **64 mm** (allows `30°` bins on `Ø360`), enlarge drum to **`Ø450`**, or use **`8 × 45°`** everywhere (32 total bins on 3+1)? | Test `64 mm` window + `30°` bin in cardboard first; fallback `8 × 45°` | Upper chute width, drum diameter, 32 vs 40 bins |
+| 2 | Bottom ring diameter: **`Ø600`** (fits hand-placed `>80 mm` beams/frames, higher inertia) or **`Ø360`** uniform drum (44% lower inertia, needs a fixed foot ramp)? | `Ø360` unless manual `>80 mm` onboard storage is required | Footprint, inertia, bottom chute ramp |
+| 3 | Bin construction: cardboard, hybrid (cardboard + printed ergonomic front/lip), or fully printed? | Cardboard first, then hybrid | ~105 h and ~50 USD difference if fully printed |
+| 4 | Bulk loader: keep C1–C4 first, or bench-prototype the tilted open spiral cone and/or internal-helix rotary tube? | C1–C4 first; prototype cone/tube separately | Loading height (`1.17 m` vs `~0.74 m` on 3+1) |
+| 5 | Loading height & placement: feeder on the 2020 frame (`1.17 m` with C1 on 3+1) or feeder on a standard desk beside a floor drum? | On the frame (`1.17 m`) | Extrusion length and bracing |
+| 6 | Control board and firmware owner | Deferred until mechanical tests pass | Wiring harness and RP2040 vs alternative firmware |
+| 7 | License for `tinysorter`'s original content | CC BY-NC-SA 4.0 for hardware/docs + MIT for non-derived code | Whether third parties can reuse our original files |
+| 8 | Printer bed size, board-cutting setup, laptop OS/network, max budget and safety supervision (carried over from [ADR 0001](0001-fll-scope-and-design-principles.md#open-questions)) | 220 mm bed (stator outsourced), cut-to-size panels, Ubuntu-capable laptop, ~350 EUR smart EU budget, adult-supervised ages 9–16 | Outsourcing 240 mm stators, final BOM |
 
-Del ADR 0001 siguen abiertas las preguntas 1, 5 a 9, 11 y 12: sets, impresora, corte de tableros, portátil, presupuesto, uso, licencia propia y contacto con Basically. El presupuesto por defecto, 784 EUR, no cubre el prudente del Económico todo nuevo, que son 856 EUR. Sí cubre el de reutilizar, 584 EUR.
+## Consequences
 
-## Consecuencias
+If accepted:
 
-Si se acepta:
+- CAD begins with the drop chute, one bottom-hinged flap, one bin column, the rotating 2020 shaft bearing/pulley stack and wide base.
+- V2's rotating chute, layer modules and tower are not used. Neither is ADR 0001's doorless chute.
+- All four V2 C-channels stay unchanged, keeping their 80 mm limit and CC BY-NC-SA 4.0 non-commercial terms.
+- Moving up from `3+1` to `4+1` or `5+1` later requires only +140 mm extrusion/shaft, one floor disc, one flap + fixed servo, and new bins—no motor or frame redesign.
 
-- El CAD empieza por la bajante, una aleta y una columna de cajas, que es lo que piden los ensayos.
-- La tolva giratoria, los módulos de capa y la torre de V2 no se usan. Tampoco la tolva sin compuerta del ADR 0001.
-- Los descartes vuelven a funcionar como en V2: la pieza cae al fondo sin mover nada, si la bandeja es fija.
-- Se conservan C1–C4, con su límite de 80 mm y su licencia no comercial.
+If rejected, ADR 0001 tier A remains viable as a single-layer tabletop fallback.
 
-Si se rechaza, el nivel A del ADR 0001 sigue siendo viable.
+## Conditions to move to `Accepted`
 
-## Condiciones para pasar a `Accepted`
-
-1. Respuesta a las preguntas 1 a 4 y 8, o aceptación expresa de sus valores por defecto.
-2. Resultados de los [ensayos D1 a D5](../research/03-inverted-drum-architecture-and-cost.md#15-ensayos-de-la-mecánica), registrados en el diario.
-3. Aprobación de la persona responsable del proyecto.
+1. Answers to open questions 1 to 5, or explicit acceptance of their defaults.
+2. Results of [mechanical tests D1 to D5](../research/03-inverted-drum-architecture-and-cost.md#15-mechanical-tests) and the hardened P5 camera test recorded in a devlog.
+3. Approval by the project owner.

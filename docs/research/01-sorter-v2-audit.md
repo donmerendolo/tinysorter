@@ -1,335 +1,337 @@
-# 01 · Auditoría técnica y económica de Sorter V2
+# 01 · Technical and cost audit of Sorter V2
 
-Fecha: 2026-12-23. Versión auditada: [`sorter-v2` en el commit `767e94b`][v2] (21 de diciembre de 2026).
+Date: 2026-12-23. Audited version: [`sorter-v2` at commit `767e94b`][v2] (21 December 2026).
 
-Este documento describe qué es Sorter V2, cuánto cuesta, qué hay en su CAD y qué partes de su diseño conviene conservar o evitar en `tinysorter`. El análisis de nuestras ideas está en el [documento 02](02-design-principles-and-cost-impact.md).
+This document describes what Sorter V2 is, what it costs, what its CAD contains, and which parts of its design are worth keeping or avoiding in `tinysorter`. Our own ideas are analyzed in [document 02](02-design-principles-and-cost-impact.md).
 
-**Etiquetas de evidencia**
+> **Session 2 note.** The facts about V2 below still stand. The remarks about `tinysorter` describe the Session 1 concept: one layer and a moving chute. Session 2 replaced it with an [inverted drum](03-inverted-drum-architecture-and-cost.md) that keeps all four C-channels, uses fixed servos and turns the drum with a NEMA 23.
 
-- `[F]`: leído directamente en un archivo o una página.
-- `[C]`: calculado por nosotros a partir de esos datos.
-- `[E]`: estimación de ingeniería. Se indican los supuestos.
+**Evidence tags**
 
-## 1. Lo esencial
+- `[F]`: read directly in a file or on a page.
+- `[C]`: calculated by us from that data.
+- `[E]`: engineering estimate. Assumptions are stated.
 
-- **La parte cara es la fija.** Pasar de 3 capas a 1 solo ahorra unos 79 USD en compras `[C]`. V2 lo dice así: «La torre es la parte barata. La máquina que la rodea es el trabajo» `[F]`.
-- **Casi la mitad del plástico solo sujeta.** En una máquina de 1 capa, el 46 % de la masa impresa es estructura pura, el 22 % mezcla estructura y función, y solo el 19 % toca, guía o mueve piezas `[C]`.
-- **El núcleo que clasifica bien es pequeño.** Los canales C2, C3 y C4 con sus lámparas son 21 diseños, 68 piezas y 2,1 kg `[C]`.
-- **Toda la electricidad que gira existe para abrir compuertas.** Con una sola capa, la compuerta no hace falta.
-- **El fallo P0 del estator sigue en el CAD.** Los cuatro taladros de Ø2,40 mm aparecen en el STEP exportado el 23 de diciembre de 2026 `[C]`.
-- **El CAD publicado y el catálogo no coinciden del todo.** El catálogo es más fiable para comprar; el CAD, para entender el montaje.
+## 1. Key points
 
-## 2. Qué se revisó
+- **The fixed part is the expensive one.** Going from 3 layers to 1 saves only about 79 USD in purchases `[C]`. In V2's words: "The tower is the cheap part. The machine around it is the work." `[F]`
+- **Almost half the plastic only holds things up.** In a 1-layer machine, 46% of the printed mass is pure structure, 22% mixes structure and function, and only 19% touches, guides or moves pieces `[C]`.
+- **The core that sorts well is small.** Channels C2, C3 and C4 with their lamps are 21 designs, 68 parts and 2.1 kg `[C]`.
+- **All the electricity that rotates exists to open doors.** With a single layer, no door is needed.
+- **The P0 stator fault is still in the CAD.** The four Ø2.40 mm holes appear in the STEP file exported on 23 December 2026 `[C]`.
+- **The published CAD and the catalog do not fully match.** The catalog is more reliable for buying; the CAD, for understanding the assembly.
 
-| Entrada | Contenido | Uso |
+## 2. What we reviewed
+
+| Input | Contents | Use |
 |---|---|---|
-| 6 repositorios de `basicallysource` | 2.638 archivos | Catálogo, documentación, firmware y software |
-| 10 archivos `.step` de Onshape | 175,5 MB | Árbol de montaje, cuerpos, medidas y piezas ocultas |
-| 107 archivos STL | Todas las piezas de la máquina estándar | Envolventes y camas de impresión |
-| 3 DXF y 5 STEP de cajas | Placas planas y cajas | Medidas |
+| 6 `basicallysource` repositories | 2,638 files | Catalog, documentation, firmware and software |
+| 10 `.step` files from Onshape | 175.5 MB | Assembly tree, bodies, dimensions and hidden parts |
+| 107 STL files | Every part of the standard machine | Envelopes and print beds |
+| 3 DXF and 5 STEP files for bins | Flat plates and bins | Dimensions |
 
-Los 107 STL coinciden uno a uno con el ZIP que publica V2. El catálogo tiene 13 STL vigentes más, todos variantes opcionales: 11 de la carcasa del Orange Pi 5 Pro y 2 de una jaula de cable impresa `[C]`.
+The 107 STL files match, one by one, the ZIP that V2 publishes. The catalog has 13 more current STL files, all optional variants: 11 for the Orange Pi 5 Pro housing and 2 for a printed cable cage `[C]`.
 
-Los archivos de terceros no se incluyen en este repositorio. El [README](../../README.md#recrear-el-material-de-referencia) explica cómo recrearlos.
+Third-party files are not included in this repository. The [README](../../README.md#recreating-the-reference-material) explains how to recreate them.
 
-## 3. Cómo funciona V2
+## 3. How V2 works
 
 ```mermaid
 flowchart LR
-  A["Cubo de carga"] --> C1["C1"] --> C2["C2"] --> C3["C3"] --> C4["C4: foto e identificación"] --> T["Tolva giratoria, con una compuerta por capa"] --> B["12 o 18 cajas por capa"]
+  A["Bulk bucket"] --> C1["C1"] --> C2["C2"] --> C3["C3"] --> C4["C4: photo and identification"] --> T["Rotating chute, with one door per layer"] --> B["12 or 18 bins per layer"]
 ```
 
-Un **canal C** es un rotor inclinado dentro de una pared fija, el estator. Al girar, arrastra las piezas hasta una salida. Lo que las separa de una en una (la **singulación**) no es el giro ni la vibración, sino la caída de 80 mm entre un canal y el siguiente `[F]`.
+A **C-channel** is a tilted rotor inside a fixed wall, the stator. As it turns, it carries pieces to an exit. What separates them one by one (**singulation**) is neither the rotation nor any vibration, but the 80 mm drop from one channel to the next `[F]`.
 
-En C4 una cámara fotografía la pieza. Un servicio en línea, Brickognize, la identifica. Un motor orienta la **tolva**, una rampa giratoria, hacia la caja correcta y un servo abre o cierra la compuerta de esa capa `[F]`.
+At C4 a camera photographs the piece. An online service, Brickognize, identifies it. A motor turns the **chute**, a rotating ramp, toward the right bin, and a servo opens or closes that layer's door `[F]`.
 
-| Dato | Valor | Etiqueta |
+| Fact | Value | Tag |
 |---|---|---|
-| Rendimiento sostenido | 5,5 piezas por minuto (PPM) durante 42 minutos; se han citado unas 7 PPM | `[F]` |
-| Etapas de separación | 3. V2 dice que 2 probablemente bastan y que la tercera es margen | `[F]` |
-| Confianza de singulación con 3 etapas | Más del 99 %, según V2 | `[F]` |
-| Consumo medido en la toma | 62,9 W de media y 69,9 W de pico, con los servos sin carga | `[F]` |
-| Internet | Imprescindible para clasificar | `[F]` |
+| Sustained throughput | 5.5 pieces per minute (PPM) for 42 minutes; about 7 PPM has been quoted | `[F]` |
+| Separation stages | 3. V2 says "2 likely sufficient; 3 is safety margin" | `[F]` |
+| Singulation confidence with 3 stages | Above 99%, according to V2 | `[F]` |
+| Power measured at the wall | 62.9 W average and 69.9 W peak, with the servos unloaded | `[F]` |
+| Internet | Required for sorting | `[F]` |
 
-Fuentes: [cómo está hecho el sorter][sorter], [singulación][singulation], [variantes][variants], [medida de consumo][kvdd], [Orange Pi][orangepi].
+Sources: [how the sorter is put together][sorter], [singulation][singulation], [variants][variants], [power measurement][kvdd], [Orange Pi][orangepi].
 
-## 4. Tamaño y coste
+## 4. Size and cost
 
-### Escala
+### Scale
 
-Recuentos del catálogo, con cajas de tercio (18 por capa) y sin contar las cajas en los impresos `[C]`:
+Catalog counts with third-size bins (18 per layer). The bins are not included in the prints `[C]`:
 
-| Capas | Impresiones | Filamento y horas | Tornillos | Insertos | Tuercas en T | Perfil 2020 | Piezas en total | Placa y cubo, desde el suelo |
+| Layers | Prints | Filament and hours | Screws | Inserts | T-nuts | 2020 extrusion | Total parts | Top plate and bucket, above the floor |
 |---:|---:|---|---:|---:|---:|---|---:|---|
-| 1 | 263 | 10,6 kg · 351 h | 449 | 115 | 92 | 45 cortes, 10,9 m | 1.155 | 0,63 m y 1,13 m |
-| 2 | 329 | 12,9 kg · 434 h | 562 | 156 | 116 | 63 cortes, 14,7 m | 1.423 | 0,79 m y 1,29 m |
-| 3 | 395 | 15,2 kg · 518 h | 675 | 197 | 140 | 81 cortes, 18,5 m | 1.691 | 0,95 m y 1,45 m |
-| 5 | 527 | 19,8 kg · 686 h | 901 | 279 | 188 | 117 cortes, 26,0 m | 2.227 | 1,27 m y 1,77 m |
+| 1 | 263 | 10.6 kg · 351 h | 449 | 115 | 92 | 45 cuts, 10.9 m | 1,155 | 0.63 m and 1.13 m |
+| 2 | 329 | 12.9 kg · 434 h | 562 | 156 | 116 | 63 cuts, 14.7 m | 1,423 | 0.79 m and 1.29 m |
+| 3 | 395 | 15.2 kg · 518 h | 675 | 197 | 140 | 81 cuts, 18.5 m | 1,691 | 0.95 m and 1.45 m |
+| 5 | 527 | 19.8 kg · 686 h | 901 | 279 | 188 | 117 cuts, 26.0 m | 2,227 | 1.27 m and 1.77 m |
 
-- Las 18 cajas de tercio añaden 2,1 kg y 61 h por capa. Las 12 de media, 2,1 kg y 55 h `[C]`.
-- Las horas son un mínimo. V2 avisa de que un montaje real tarda cerca del doble en imprimir `[F]`.
-- Una máquina de 1 capa usa 101 diseños impresos distintos y 18 medidas de tornillo `[C]`.
+- The 18 third-size bins add 2.1 kg and 61 h per layer. The 12 half-size bins add 2.1 kg and 55 h `[C]`.
+- The hours are a minimum. V2 warns that a real build takes about twice as long to print `[F]`.
+- A 1-layer machine uses 101 different printed designs and 18 screw sizes `[C]`.
 
-### Coste de una máquina de 1 capa
+### Cost of a 1-layer machine
 
-V2 declara **entre 1.400 y 1.700 USD** en piezas y filamento, a precios de Estados Unidos de septiembre de 2026 y sin impresora. Cada capa adicional cuesta entre 100 y 150 USD `[F]`.
+V2 states **1,400 to 1,700 USD** for parts and filament, at US prices from September 2026 and without a printer. Each extra layer costs 100 to 150 USD `[F]`.
 
-Reconstruimos esa cifra con el catálogo, comprando paquetes enteros al proveedor más barato de Estados Unidos. Cuatro grupos no tienen precio en el catálogo y los estimamos:
+We rebuilt that figure from the catalog, buying whole packs from the cheapest US vendor. Four groups have no catalog price, so we estimated them:
 
-| Partida | USD | Etiqueta |
+| Item | USD | Tag |
 |---|---:|---|
-| Tornillería: 26 referencias entre tornillos, insertos, tuercas y arandelas | 219 | `[C]` |
-| Cableado, LED y conectores | 170 | `[C]` |
-| Cámaras: 1 IMX415 4K y 2 OV9732 (paquete de 3) | 119 | `[C]` |
-| Accesorios del ordenador: hub USB, WiFi, microSD y ventilador | 106 | `[C]` |
-| Motores | 93 | `[C]` |
-| Rodamientos, con 2 platos giratorios (Lazy Susan) | 73 | `[C]` |
-| Ruedas y sus conectores | 60 | `[C]` |
-| Pico, drivers y ventilador | 47 | `[C]` |
-| Fuente, toma con fusible y cable de red | 45 | `[C]` |
-| Polea | 10 | `[C]` |
-| *Subtotal con precio en el catálogo* | *942* | `[C]` |
-| Filamento: 11 bobinas a 16,99 USD | 187 | `[C]` |
+| Fasteners: 26 references of screws, inserts, nuts and washers | 219 | `[C]` |
+| Wiring, LEDs and connectors | 170 | `[C]` |
+| Cameras: 1 IMX415 4K and 2 OV9732 (pack of 3) | 119 | `[C]` |
+| Computer accessories: USB hub, WiFi, microSD and fan | 106 | `[C]` |
+| Motors | 93 | `[C]` |
+| Bearings, with 2 Lazy Susans | 73 | `[C]` |
+| Casters and their connectors | 60 | `[C]` |
+| Pico, drivers and fan | 47 | `[C]` |
+| Power supply, fused inlet and mains lead | 45 | `[C]` |
+| Pulley | 10 | `[C]` |
+| *Subtotal with a catalog price* | *942* | `[C]` |
+| Filament: 11 spools at 16.99 USD | 187 | `[C]` |
 | Orange Pi 5 | 150 | `[E]` |
-| Perfil 2020 cortado y placa superior | 155 | `[E]` |
-| Placas propias de V2 (control y adaptador de capa) | 100 | `[E]` |
-| **Total reconstruido** | **1.534** | `[C]` 74 %, `[E]` 26 % |
+| Cut 2020 extrusion and top plate | 155 | `[E]` |
+| V2's own boards (control board and layer adapter) | 100 | `[E]` |
+| **Rebuilt total** | **1,534** | `[C]` 74%, `[E]` 26% |
 
-El total cae dentro del rango de V2, así que lo usamos como referencia para comparar. Con los precios europeos del catálogo salen **1.689 EUR** `[C]` + `[E]`. Donde falta el precio en euros convertimos el de dólares con el [cambio del BCE](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) del 23 de diciembre de 2026 (1 EUR = 1,0678 USD) y sumamos un 21 % de IVA.
+The total falls within V2's range, so we use it as the baseline for comparison. The catalog's European prices give **1,689 EUR** `[C]` + `[E]`. Where a euro price is missing, we convert the dollar price at the [ECB exchange rate](https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml) of 23 December 2026 (1 EUR = 1.0678 USD) and add 21% VAT.
 
-El Orange Pi 5 no estaba disponible en Amazon Estados Unidos el 26 de septiembre de 2026 y costaba 245 EUR en Europa `[F]`. Los 150 USD son la cifra que cita la documentación de V2.
+The Orange Pi 5 was not available on Amazon US on 26 September 2026 and cost 245 EUR in Europe `[F]`. The 150 USD is the figure quoted in V2's documentation.
 
-### El sobrecoste de los paquetes
+### The hidden cost of packs
 
-En las partidas que se venden por paquetes se compran 932 USD y se usan 614 USD. En tornillería la diferencia es mayor: se compran 219 USD y se usan 68 USD `[C]`.
+For items sold in packs, you buy 932 USD and use 614 USD. Fasteners show the widest gap: you buy 219 USD and use 68 USD `[C]`.
 
-- Quitar unos pocos tornillos no ahorra nada. Lo que ahorra es **eliminar medidas enteras**.
-- Si tres equipos compran juntos, los 942 USD bajan a 679 USD por máquina `[C]`.
+- Removing a few screws saves nothing. **Removing whole sizes** does.
+- If three teams buy together, the 942 USD drops to 679 USD per machine `[C]`.
 
-Fuentes: [primeros pasos][getting-started], [tamaño del proyecto][hw-index], [catálogo generado][catalog].
+Sources: [getting started][getting-started], [project size][hw-index], [generated catalog][catalog].
 
-## 5. Inventario de los archivos STEP
+## 5. Inventory of the STEP files
 
-Los diez archivos se exportaron a mano el 23 de diciembre de 2026, entre las 20:54 y las 21:03 UTC. Todos usan el esquema AP242 `[F]`.
+The ten files were exported by hand on 23 December 2026, between 20:54 and 21:03 UTC. All of them use the AP242 schema `[F]`.
 
-«Instancia» es una pieza colocada dentro de un conjunto. «Cuerpo» es un sólido o una superficie. Algunos cuerpos cuelgan directamente de un subconjunto, sin instancia propia, así que **contar solo instancias da un inventario incompleto**.
+An "instance" is a part placed inside an assembly. A "body" is a solid or a surface. Some bodies hang directly from a subassembly with no instance of their own, so **counting only instances gives an incomplete inventory**.
 
-| Archivo | Normal | Con ocultos | Productos | Instancias | Cuerpos colocados |
+| File | Normal | With hidden | Products | Instances | Placed bodies |
 |---|---:|---:|---|---|---|
-| `0001_Main` | 49,8 MB | 50,4 MB | 209 → 210 | 1.881 → 1.891 | 2.553 → 2.566 |
-| `000_distribution_system_reference_assembly` | 12,7 MB | 12,6 MB | 102 → 103 | 547 → 551 | 1.273 → 1.276 |
-| `000_interface_layer_assembly` | 13,9 MB | 13,9 MB | 27 = 27 | 252 = 252 | 452 = 452 |
-| `01_c_channel` | 0,13 MB | 21,0 MB | 2 → 281 | No es un conjunto | 1 → 280 sólidos |
-| `Orange Pi 5 Pro housing` | 1,0 MB | — | Carcasa e insertos | — | 20 |
-| `Chute stepper support block` | 0,02 MB | — | 1 | — | 1 |
+| `0001_Main` | 49.8 MB | 50.4 MB | 209 → 210 | 1,881 → 1,891 | 2,553 → 2,566 |
+| `000_distribution_system_reference_assembly` | 12.7 MB | 12.6 MB | 102 → 103 | 547 → 551 | 1,273 → 1,276 |
+| `000_interface_layer_assembly` | 13.9 MB | 13.9 MB | 27 = 27 | 252 = 252 | 452 = 452 |
+| `01_c_channel` | 0.13 MB | 21.0 MB | 2 → 281 | Not an assembly | 1 → 280 solids |
+| `Orange Pi 5 Pro housing` | 1.0 MB | — | Housing and inserts | — | 20 |
+| `Chute stepper support block` | 0.02 MB | — | 1 | — | 1 |
 
-### Qué estaba oculto en cada par `[C]`
+### What was hidden in each pair `[C]`
 
-| Archivo | Contenido oculto |
+| File | Hidden content |
 |---|---|
-| `0001_Main` | 10 repeticiones de piezas ya visibles: 2 embudos, 3 cajas de media, 4 soportes de esquina internos y 1 soporte a perfil. Además, 3 cuerpos sueltos: la base del plato giratorio inferior, la abrazadera del cable plano y su carcasa |
-| `000_distribution_system…` | 2 soportes de 90° y el cuerpo de un segundo servo. El archivo con ocultos pesa *menos*: el tamaño no indica cuánto contenido hay |
-| `000_interface_layer_assembly` | Nada. Los dos archivos se diferencian en 2 bytes |
-| `01_c_channel` | Casi todo, como se explica a continuación |
+| `0001_Main` | 10 repeats of parts already visible: 2 funnels, 3 half-size bins, 4 inner corner brackets and 1 extrusion mount. Also 3 loose bodies: the lower Lazy Susan base, the ribbon cable clamp and its housing |
+| `000_distribution_system…` | Two 90° brackets and the body of a second servo. The file with hidden parts is *smaller*: file size does not tell you how much content there is |
+| `000_interface_layer_assembly` | Nothing. The two files differ by 2 bytes |
+| `01_c_channel` | Almost everything, as explained below |
 
-### Por qué `01_c_channel.step` ocupa 133 KB
+### Why `01_c_channel.step` is only 133 KB
 
-El archivo procede de un *Part Studio*, el espacio de Onshape donde se modelan piezas. En la vista normal solo están visibles una tapa de carga (`Bulk Cap B`) y una curva. **El estator, los rotores y los engranajes están ocultos, así que el archivo normal no contiene el núcleo de singulación** `[C]`.
+The file comes from a *Part Studio*, the Onshape workspace where parts are modeled. In the normal view, only a bulk cap (`Bulk Cap B`) and a curve are visible. **The stator, rotors and gears are hidden, so the normal file does not contain the singulation core** `[C]`.
 
-La versión con ocultos trae 281 productos:
+The version with hidden parts has 281 products:
 
-- 209 se llaman `B0468` y son el CAD importado de una cámara comercial.
-- El resto incluye las piezas vigentes: estator, rotores facetado y con aletas, engranajes, soporte de motor y guías de salida.
-- También hay material descartado: un estator inclinado, patas y pies antiguos, postes de luz, marcadores ArUco y varias cámaras de prueba.
+- 209 are named `B0468` and are the imported CAD of an off-the-shelf camera.
+- The rest includes the current parts: stator, faceted and finned rotors, gears, motor bracket and output guides.
+- There is also discarded material: a tilted stator, old legs and feet, light posts, ArUco tags and several test cameras.
 
-Quien trabaje con el canal C debe usar siempre la exportación con ocultos y comprobar en el catálogo qué piezas siguen vigentes.
+Anyone working on the C-channel should always use the export with hidden parts and check the catalog to see which ones are still current.
 
-El conjunto de distribución es de una **generación anterior**: tiene dos capas, cada una con las dos variantes de servo, y ruedas con rodamientos que V2 ya abandonó `[C]`.
+The distribution assembly belongs to an **earlier generation**: it has two layers, each with both servo variants, and wheels with bearings that V2 has since abandoned `[C]`.
 
-## 6. Diferencias entre el CAD y el catálogo
+## 6. Differences between the CAD and the catalog
 
-El conjunto principal del CAD tiene 4 capas: 2 de tercio y 2 de media. Coincide con el catálogo en lo principal: 4 estatores, 4 núcleos de tolva, 60 soportes de 90°, caídas de 80,0 mm entre canales y 160,0 mm por capa `[C]`. Estas son las diferencias que importan:
+The main CAD assembly has 4 layers: 2 with third-size bins and 2 with half-size bins. It matches the catalog on the essentials: 4 stators, 4 chute cores, 60 brackets at 90°, 80.0 mm drops between channels and 160.0 mm per layer `[C]`. These are the differences that matter:
 
-| Elemento | CAD del 23-12-2026 | Catálogo | Consecuencia |
+| Item | CAD of 2026-12-23 | Catalog | Consequence |
 |---|---|---|---|
-| Tapa de carga | 251,2 mm de alto | 244,2 mm (v2, desde agosto) | El CAD conserva la versión anterior. El borde queda 512 mm sobre la placa, no 502 |
-| Rotor con aletas de C4 | Centro relleno | v1, con tapa central aparte | El CAD va por delante |
-| Placa superior | 672 × 764 × 9 mm | 672 × 770 × 10 mm | Hay que medir antes de cortar |
-| Altura del suelo a la placa, 4 capas | 1.087 mm | 1.110 mm | Las ruedas del CAD son solo de referencia |
-| Arandelas M5 | 102 | 6 | El catálogo pide muchas menos |
-| Tuercas M3 | 16, cuatro por tolva | 1 | Restos de otra versión |
-| Placas de la jaula de cable | Impresas | Cortadas con láser, 325 × 375 × 3 mm | Son variantes distintas |
-| Tornillos de varias uniones | M4×15, M3×14, M5×35 allen | M4×16, M3×16, M5×35 avellanado | Hay que comprar según el catálogo |
+| Bulk cap | 251.2 mm tall | 244.2 mm (v2, since August) | The CAD keeps the earlier version. The rim sits 512 mm above the plate, not 502 |
+| C4 finned rotor | Solid center | v1, with a separate center cap | The CAD is ahead |
+| Top plate | 672 × 764 × 9 mm | 672 × 770 × 10 mm | Measure before cutting |
+| Height from floor to plate, 4 layers | 1,087 mm | 1,110 mm | The casters in the CAD are only for reference |
+| M5 washers | 102 | 6 | The catalog asks for far fewer |
+| M3 nuts | 16, four per chute | 1 | Leftovers from another version |
+| Cable cage plates | Printed | Laser cut, 325 × 375 × 3 mm | They are different variants |
+| Screws in several joints | M4×15, M3×14, M5×35 socket head | M4×16, M3×16, M5×35 countersunk | Buy from the catalog |
 
-El CAD no modela toda la tornillería. Tiene 213 tornillos M5×16 donde el catálogo cuenta 377, así que un número menor en el CAD no es un error por sí mismo `[C]`. El propio repositorio avisa: «El CAD no está terminado» `[F]`.
+The CAD does not model every fastener. It has 213 M5×16 screws where the catalog counts 377, so a lower number in the CAD is not an error in itself `[C]`. The repository says so itself: "The CAD is not finished." `[F]`
 
-## 7. Qué cabe en cada impresora
+## 7. What fits on each printer
 
-Medimos la envolvente de los 107 STL girando cada pieza sobre la cama. La orientación modelada por V2 es la de impresión. Suponemos una altura útil de 180, 250 y 256 mm `[C]`.
+We measured the envelope of the 107 STL files, rotating each part on the bed. V2 models each part in its printing orientation. We assume a usable height of 180, 250 and 256 mm `[C]`.
 
-| Cama | Máquina de 1 capa: 101 diseños, 263 piezas | Cajas de tercio | Cajas de media |
+| Bed | 1-layer machine: 101 designs, 263 parts | Third-size bins | Half-size bins |
 |---|---|---|---|
-| 180 × 180 mm | **No caben 17 diseños**: 41 piezas, 5,2 kg, 130 h. Otro cabe solo si se cambia de orientación | Solo de pie | No caben |
-| 220 × 220 mm | **No caben 9 diseños** en su orientación: 17 piezas, 2,8 kg, 67 h | Caben | Solo reorientadas |
-| 256 × 256 mm | Cabe todo | Caben | Caben |
+| 180 × 180 mm | **17 designs do not fit**: 41 parts, 5.2 kg, 130 h. One more fits only in another orientation | Only standing up | Do not fit |
+| 220 × 220 mm | **9 designs do not fit** in their orientation: 17 parts, 2.8 kg, 67 h | Fit | Only reoriented |
+| 256 × 256 mm | Everything fits | Fit | Fit |
 
-En 220 mm, ocho de los nueve diseños cabrían de canto o en diagonal. No es práctico: son discos grandes que necesitarían muchos soportes. La tapa de carga no cabe de ninguna forma.
+At 220 mm, eight of the nine designs would fit on edge or diagonally. That is not practical: they are large discs that would need a lot of support material. The bulk cap does not fit in any position.
 
-| Pieza que no cabe en 220 mm | Medidas (mm) | Cantidad | ¿Sigue en `tinysorter`? |
+| Part that does not fit in 220 mm | Size (mm) | Quantity | Still in `tinysorter`? |
 |---|---|---:|---|
-| **Estator** | Ø240 × 69 | 4 | **Sí, 2 o 3** |
-| **Soporte del motor NEMA 17** | 211 × 256 × 35 (228 al girarlo) | 4 | Sí, pero se puede rediseñar sin afectar a la singulación |
-| Tapa de carga | 247 × 247 × 244 | 1 | Solo si se conserva C1 |
-| Guía de colocación | 249 × 233 × 28 | 3 | No, la sustituyen plantillas en madera |
-| Base del plato giratorio inferior | Ø250 × 25 | 1 | No |
-| Engranaje partido 1 | Ø244 × 10 | 1 | No |
-| Engranaje partido 3 | Ø225 × 95 | 1 | No |
-| Sección fija superior | Ø230 × 35 | 1 | No |
-| Carcasa trasera de la fuente | 225 × 162 × 55 | 1 | No |
+| **Stator** | Ø240 × 69 | 4 | **Yes, 2 or 3** |
+| **NEMA 17 motor bracket** | 211 × 256 × 35 (228 when rotated) | 4 | Yes, but it can be redesigned without affecting singulation |
+| Bulk cap | 247 × 247 × 244 | 1 | Only if C1 stays |
+| Layout guide | 249 × 233 × 28 | 3 | No, wooden templates replace it |
+| Lower Lazy Susan base | Ø250 × 25 | 1 | No |
+| Split gear 1 | Ø244 × 10 | 1 | No |
+| Split gear 3 | Ø225 × 95 | 1 | No |
+| Upper fixed section | Ø230 × 35 | 1 | No |
+| Rear power supply housing | 225 × 162 × 55 | 1 | No |
 
-En 180 mm tampoco caben los rotores (Ø205), los engranajes de salida (Ø198) ni el núcleo de la tolva (218 mm). Es decir, **una impresora de 180 mm no puede fabricar el núcleo de singulación**.
+At 180 mm, the rotors (Ø205), the output gears (Ø198) and the chute core (218 mm) do not fit either. In other words, **a 180 mm printer cannot make the singulation core**.
 
-Hay un conflicto real entre dos de nuestras ideas: no tocar el canal C y diseñar para camas de 220 mm. El estator mide 240 mm. Hay que encargarlo a quien tenga una cama de 256 mm o partirlo en dos, lo que cambia una geometría probada.
+There is a real conflict between two of our ideas: leaving the C-channel untouched and designing for 220 mm beds. The stator measures 240 mm. Either someone with a 256 mm bed prints it, or it is split in two, which changes a proven geometry.
 
-## 8. Dónde se mezclan estructura y función
+## 8. Where structure and function are mixed
 
-Una pieza **acoplada** sujeta la máquina y, a la vez, hace que funcione. Es cara de cambiar: ajustar la función obliga a rehacer la estructura.
+A **coupled** part holds the machine up and also makes it work. It is expensive to change: adjusting the function means redoing the structure.
 
-Reparto de la masa impresa, 1 capa `[C]`:
+Breakdown of the printed mass, 1 layer `[C]`:
 
-| Papel | Diseños | Piezas | Masa | Horas |
+| Role | Designs | Parts | Mass | Hours |
 |---|---:|---:|---:|---:|
-| Solo estructura | 22 | 128 | 4,9 kg (46 %) | 178 |
-| Estructura y función a la vez | 21 | 29 | 2,3 kg (22 %) | 60 |
-| Solo función | 24 | 36 | 2,0 kg (19 %) | 53 |
-| Carcasas de electrónica | 22 | 23 | 0,8 kg (7 %) | 28 |
-| Óptica: cámara y lámpara | 12 | 47 | 0,7 kg (6 %) | 32 |
+| Structure only | 22 | 128 | 4.9 kg (46%) | 178 |
+| Structure and function together | 21 | 29 | 2.3 kg (22%) | 60 |
+| Function only | 24 | 36 | 2.0 kg (19%) | 53 |
+| Electronics housings | 22 | 23 | 0.8 kg (7%) | 28 |
+| Optics: camera and lamp | 12 | 47 | 0.7 kg (6%) | 32 |
 
-En una máquina de 5 capas, la estructura pura sube al 57 %.
+In a 5-layer machine, pure structure rises to 57%.
 
-| Pieza acoplada | Masa | Qué sujeta | Qué función cumple |
+| Coupled part | Mass | What it holds | What it does |
 |---|---:|---|---|
-| Estator (×4) | 176 g | Motor, patas, lámpara y tapa de carga | Pared por la que se desliza la pieza y asiento del rodamiento. Aquí está el fallo P0 |
-| Tapa de carga | 620 g | El peso de todo el LEGO, que descarga en la cola de milano del estator | Depósito de entrada |
-| Lámpara de cámara (×3) | 210 g | Cuelga del estator | Fija el encuadre y la luz: si el estator se mueve, se pierde la calibración |
-| Núcleo de tolva | 235 g | Compuerta, servo, embudo, placa y todas las tolvas de abajo, con 21 insertos | Conduce la pieza |
-| Engranaje partido 3 | 213 g | Toda la pila de tolvas | Corona de arrastre y centrado del rodamiento |
-| Interfaz superior completa | 3,1 kg | La placa superior y todo el alimentador, sobre seis soportes de plástico con insertos | Accionamiento de la tolva, final de carrera y jaula del cable |
-| Nudos del marco hexagonal | 1,1 kg por marco | La torre | Es el apoyo sobre el que se colocan las cajas |
-| Montajes del plato inferior | 441 g | Peso axial de la pila | Centrado y giro |
-| Carcasa de la fuente | 207 g | La fuente | Aislamiento de la tensión de red |
+| Stator (×4) | 176 g | Motor, legs, lamp and bulk cap | Wall the piece slides along, and bearing seat. This is where the P0 fault is |
+| Bulk cap | 620 g | The weight of all the LEGO, which rests on the stator's dovetail | Input hopper |
+| Camera lamp (×3) | 210 g | Hangs from the stator | Sets the framing and the light: if the stator moves, calibration is lost |
+| Chute core | 235 g | Door, servo, funnel, board and every chute below, with 21 inserts | Guides the piece |
+| Split gear 3 | 213 g | The whole chute stack | Drive ring and bearing centering |
+| Complete top interface | 3.1 kg | The top plate and the whole feeder, on six plastic brackets with inserts | Chute drive, limit switch and cable cage |
+| Hexagonal frame joints | 1.1 kg per frame | The tower | They are the shelf the bins sit on |
+| Lower Lazy Susan mounts | 441 g | Axial load of the stack | Centering and rotation |
+| Power supply housing | 207 g | The power supply | Mains insulation |
 
-V2 ya separó algunas cosas, y con buen resultado: la placa superior es de contrachapado, los retenedores de las cajas son opcionales y C1 se apoya en perfil de aluminio porque «las patas impresas se tambaleaban con esa carga». Después, dos constructores probaron patas impresas más largas y las dieron por estables `[F]`.
+V2 has already separated some things, with good results: the top plate is plywood, the bin retainers are optional, and C1 stands on aluminum extrusion because "printed legs wobbled under that load". Later, two builders tried longer printed legs and reported them stable `[F]`.
 
-**Un argumento en contra que hay que tener presente:** los primeros marcos de V2 eran de contrachapado. Se abandonaron porque el material varía, es difícil de conseguir igual en todas partes, es más débil, exige una CNC grande y se comba `[F]`. Volver a la madera solo tiene sentido con cortes rectos y sin que ninguna medida crítica dependa de su espesor.
+**One counterargument to keep in mind:** V2's first frames were plywood. They were dropped because plywood varies, is hard to source consistently, is weaker, needs a big CNC machine and can warp `[F]`. Going back to wood only makes sense with straight cuts and with no critical dimension that depends on its thickness.
 
-Fuentes: [piezas impresas][printed-parts], [variantes][variants], [catálogo generado][catalog].
+Sources: [printed parts][printed-parts], [variants][variants], [generated catalog][catalog].
 
-## 9. Partes móviles montadas sobre partes móviles
+## 9. Moving parts mounted on moving parts
 
-El alimentador está limpio: cada rotor gira sobre un estator fijo. Las lámparas y las cámaras tampoco se mueven. **Todas las infracciones están en la torre**, sobre la pila de tolvas que gira:
+The feeder is clean: each rotor turns on a fixed stator. The lamps and cameras do not move either. **Every violation is in the tower**, on the rotating chute stack:
 
-| # | Qué viaja sobre la tolva | Consecuencia documentada por V2 | Etiqueta |
+| # | What travels on the chute | Consequence documented by V2 | Tag |
 |---:|---|---|---|
-| 1 | Un servo MG995 por capa, con su brazo y un soporte de 4 piezas | Los primeros servos, de 9 g, se calaban con el peso de la compuerta | `[F]` |
-| 2 | La compuerta, con 2 rodamientos 6704 | Un módulo de 12 impresiones por capa, con ajuste manual del ángulo | `[F]` `[C]` |
-| 3 | Una placa adaptadora por capa | Conectar J4 en vez de J3 deja esa placa sin señal y «cada capa por debajo mueve la compuerta equivocada» | `[F]` |
-| 4 | Un cable plano entre tolvas (`RIB2`) | Los conectores quedan «difíciles de alcanzar» dentro de la torre | `[F]` |
-| 5 | Un cable plano de 1,2 a 1,5 m hasta la placa de control (`RIB1`) | Se flexiona en cada giro. Necesita jaula y abrazadera | `[F]` |
-| 6 | El embudo, sujeto con guías flexibles | Se coloca con la torre ya montada | `[F]` |
+| 1 | One MG995 servo per layer, with its arm and a 4-piece bracket | The first servos, 9 g ones, stalled under the weight of the door | `[F]` |
+| 2 | The door, with two 6704 bearings | A module of 12 prints per layer, with manual angle adjustment | `[F]` `[C]` |
+| 3 | One adapter board per layer | A board fed on J4 instead of J3 gets no signal, "and every layer below it moves the wrong door" | `[F]` |
+| 4 | A ribbon cable between chutes (`RIB2`) | The sockets are "hard to reach" inside the tower | `[F]` |
+| 5 | A 1.2 to 1.5 m ribbon cable to the control board (`RIB1`) | It flexes on every turn. It needs a cage and a clamp | `[F]` |
+| 6 | The funnel, held by brackets that flex | It is fitted once the tower is standing | `[F]` |
 
-Y tiene efectos en cadena:
+And this has knock-on effects:
 
-- **La tolva no puede dar la vuelta completa.** Hay un tope a 350° porque un giro continuo rompería el cable `[F]`.
-- **La tolva sube y baja cerca de 1 mm por vuelta.** Es la altura de un diente, así que hubo que añadir un engranaje loco para no perder el contacto `[F]`.
-- **No hay prueba por módulos.** Las tolvas se colocan dentro de la torre cerrada y «nada es ajustable una vez apilada» `[F]`.
-- **El motor crece.** El NEMA 23 se eligió pensando en diez capas y una vuelta en menos de 3 segundos `[F]`.
+- **The chute cannot turn all the way round.** There is a hard stop at 350° because continuous rotation would break the cable `[F]`.
+- **The chute rises and falls about 1 mm per turn.** That is the height of a gear tooth, so an idler gear had to be added to keep contact `[F]`.
+- **There is no module-by-module testing.** The chutes are fitted inside the closed tower, and "Nothing here is adjustable once the tower is stacked." `[F]`
+- **The motor grows.** The NEMA 23 was chosen with ten layers and one turn in under 3 seconds in mind `[F]`.
 
-Fuentes: [servos y placas][servos], [motores][motors], [cómo está hecho el sorter][sorter], [apilado de capas][stacking].
+Sources: [servos and boards][servos], [motors][motors], [how the sorter is put together][sorter], [stacking the layers][stacking].
 
-## 10. Fallos y cambios pendientes
+## 10. Open faults and pending changes
 
-`parts.json` registra 19 cambios, de los que 9 están terminados `[F]`. Los abiertos son:
+`parts.json` records 19 changes, 9 of them finished `[F]`. The open ones are:
 
-| Prioridad | Identificador | Problema | Qué supone para nosotros |
+| Priority | Identifier | Problem | What it means for us |
 |---|---|---|---|
-| **P0** | `open-stator-bracket-holes` ([#405](https://github.com/basicallysource/sorter-v2/issues/405)) | Los 4 taladros que fijan el motor al estator miden Ø2,40 mm. El núcleo de una rosca M3 mide 2,459 mm, así que el tornillo patina o raja el plástico. Los demás taladros M3 del conjunto son de Ø2,80 | Nos afecta. Se arregla repasando los 4 taladros con una broca de 2,8 mm antes de montar `[E]` |
-| **P1** | `orange-pi-base-corner-insert-access` ([#1162](https://github.com/basicallysource/sorter-v2/issues/1162)) | Un inserto queda a 3,4 mm de dos paredes de 31 mm y el soldador no entra recto | No nos afecta si el ordenador es un portátil |
-| P2 | `snap-on-bin-retainers` | Cada retenedor lleva 2 tornillos, 2 tuercas y 2 arandelas; un clip evitaría unas 200 piezas | Desaparece con vasos o cajas de cartón |
-| P2 | `top-plate-for-layout-guides` ([#1072](https://github.com/basicallysource/sorter-v2/issues/1072)) | La placa superior no tiene taladros para colocar los canales | Nuestra placa debe llevarlos desde el principio |
-| P2 | `retain-nema23-motor-mounting-screws` ([#411](https://github.com/basicallysource/sorter-v2/issues/411)) | Los tornillos del motor de la tolva se aflojan solos. Lo vio una máquina con más de 280.000 piezas clasificadas | Hay que diseñar uniones que no dependan solo de la fricción |
-| P3 | `improve-interface-bracket-design` | Soporte voluminoso y difícil de atornillar | Desaparece |
-| P3 | `upgrade-interface-lazy-susan-fasteners` | V2 quiere pasar esas uniones de M4 a M5 | Respalda usar solo M3 y M5 |
-| P3 | `split-top-plate-puzzle` | Partir la placa superior en piezas menores | Interesante para transportar la máquina |
-| P3 | `count-bins-and-funnels-in-the-tree` | El árbol del catálogo no cuenta cajas ni embudos | Solo afecta a los recuentos |
-| P4 | `retain-interface-spacer` | Un separador se cae del perfil | Desaparece |
+| **P0** | `open-stator-bracket-holes` ([#405](https://github.com/basicallysource/sorter-v2/issues/405)) | The 4 holes that fix the motor to the stator measure Ø2.40 mm. The core of an M3 thread is 2.459 mm, so the screw slips or cracks the plastic. The other M3 holes in the assembly are Ø2.80 | It affects us. The fix is to re-drill the 4 holes with a 2.8 mm bit before assembly `[E]` |
+| **P1** | `orange-pi-base-corner-insert-access` ([#1162](https://github.com/basicallysource/sorter-v2/issues/1162)) | One insert sits 3.4 mm from two 31 mm walls, and the soldering iron cannot go in straight | It does not affect us if the computer is a laptop |
+| P2 | `snap-on-bin-retainers` | Each retainer takes 2 screws, 2 nuts and 2 washers; a clip would remove about 200 parts | Goes away with cups or cardboard bins |
+| P2 | `top-plate-for-layout-guides` ([#1072](https://github.com/basicallysource/sorter-v2/issues/1072)) | The top plate has no holes for positioning the channels | Our plate must have them from the start |
+| P2 | `retain-nema23-motor-mounting-screws` ([#411](https://github.com/basicallysource/sorter-v2/issues/411)) | The chute motor screws work loose. Seen on a machine with more than 280,000 pieces sorted | Design joints that do not rely on friction alone |
+| P3 | `improve-interface-bracket-design` | Bulky bracket that is hard to screw in | Goes away |
+| P3 | `upgrade-interface-lazy-susan-fasteners` | V2 wants to move those joints from M4 to M5 | Supports using only M3 and M5 |
+| P3 | `split-top-plate-puzzle` | Split the top plate into smaller pieces | Interesting for transporting the machine |
+| P3 | `count-bins-and-funnels-in-the-tree` | The catalog tree does not count bins or funnels | Only affects the counts |
+| P4 | `retain-interface-spacer` | A spacer falls out of the extrusion | Goes away |
 
-La guía `install-bins.md` (septiembre de 2026) sigue advirtiendo sobre la incidencia [#1137](https://github.com/basicallysource/sorter-v2/issues/1137) —la caja de cartón de tercio trasera derecha sin pared frontal—, aunque `foldable-bin-generator` ya reexportó `bin_third_right.step` el 28 de octubre de 2026 (`6b52c71`) para corregirla; conviene verificarla antes de cortar `[F]`.
+The `install-bins.md` guide (September 2026) still warns about issue [#1137](https://github.com/basicallysource/sorter-v2/issues/1137), the right-back third-size cardboard bin with no front wall, although `foldable-bin-generator` re-exported `bin_third_right.step` on 28 October 2026 (`6b52c71`) to fix it. Check it before cutting `[F]`.
 
-Un fallo ya resuelto que conviene recordar: **en C4 no se monta la guía de salida**, porque choca con las aletas del rotor `[F]`.
+One fault already solved that is worth remembering: **the output guide is not fitted on C4**, because it clashes with the rotor fins `[F]`.
 
-Fuente: [`parts.json`][partsjson].
+Source: [`parts.json`][partsjson].
 
-## 11. Ideas que V2 ya descartó
+## 11. Ideas V2 has already dropped
 
-Evitan que repitamos experimentos. Los motivos proceden de la [sección de ideas abandonadas][abandoned] `[F]`; la última columna es nuestra.
+They save us from repeating experiments. The reasons come from the [abandoned ideas section][abandoned] `[F]`; the last column is ours.
 
-| Idea | Por qué se abandonó | Qué aprendemos |
+| Idea | Why it was dropped | What we learn |
 |---|---|---|
-| Plataforma giratoria con cámara cerrada | Se atascaba y la cámara inferior veía mal; un cuarto canal C hacía lo mismo con menos piezas | Reutilizar un módulo probado gana a uno especializado |
-| Fotografiar la pieza en varios canales | Las fotos en caída salían borrosas y los relevos entre cámaras mezclaban piezas | Una sola cámara de identificación basta |
-| Reconocer piezas comparando «huellas» de imagen | Una foto mala estropeaba toda una clase | No entrenar modelos propios al principio |
-| Color con aprendizaje automático | Cambiaba con la luz de cada sala | Conservar la tarjeta de color |
-| Disposición lineal con cinta y cajas basculantes | Más ampliable, pero con correas que ajustar | Un motor que orienta una tolva es más simple |
-| Ruedas locas al pie de la pila | Desgastaban la pista y se aflojaban | Cuidado con los rodillos del trómel: hay que ensayar su desgaste |
-| Placas sueltas atornilladas al perfil, y caja de fuente de tres placas | Las sustituyeron carcasas cerradas; la tapa de la fuente no quedaba firme | Usar una fuente externa certificada |
-| Firmata | Codificación poco fiable y proyecto parado | Conservar el protocolo propio de V2 |
-| Marcadores ArUco | La luz los borraba y la detección temblaba | Zonas dibujadas a mano sobre la imagen |
-| Disco en espiral y mesa plana giratoria | Los grupos seguían juntos. **Los prototipos pequeños engañaban** | El trómel debe ensayarse a escala real |
-| Canal en V con vibración | Separaba bien, pero era ruidoso | El ruido puede descartar una idea que funciona |
-| Alimentador de escalones | No servía para toda la variedad de piezas | Vale para carga a granel, no para singular |
-| Rotor redondo | Tocaba las piezas largas en un solo punto | Mantener las facetas |
-| Cinco canales | La mejora se detenía hacia el tercero | No añadir etapas |
-| Postes de luz y soporte de cámaras elevado | Soldaduras y ajustes; la lámpara de cámara los unificó | Conservar la lámpara |
-| Pies y patas impresos apilados | Inestables | Llevar las cargas a la estructura plana |
-| Compuerta anterior, en el lado opuesto | Caían piezas en capas equivocadas y el servo trabajaba más | Con una sola capa no hay compuerta |
+| Carousel with a closed camera chamber | It jammed and the lower camera saw poorly; a fourth C-channel did the same job with fewer parts | Reusing a proven module beats a specialized one |
+| Photographing the piece in several channels | Pictures taken mid-fall were blurred, and handing over between cameras mixed pieces up | One identification camera is enough |
+| Recognizing pieces by comparing image embeddings | One bad photo could poison a whole class | Do not train our own models at first |
+| Color by machine learning | It changed with the lighting of each room | Keep the color card |
+| Linear layout with a conveyor and tipping bins | More expandable, but with belts to tune | One motor aiming a chute is simpler |
+| Idler wheels at the foot of the stack | They wore the races and came unscrewed | Watch the trommel's rollers: their wear must be tested |
+| Boards on plates screwed to the extrusion, and a three-plate power supply box | Closed housings replaced them; the supply's cap was not secure | Use a certified external power supply |
+| Firmata | Unreliable encoding and a dead project | Keep V2's own protocol |
+| ArUco tags | Light washed them out and detection jittered | Zones drawn by hand on the image |
+| Spiral turntable and flat rotating table | Clumps stayed clumped. **Small prototypes were misleading** | The trommel must be tested at full scale |
+| Vibrating V-channel | It separated well, but it was loud | Noise can rule out an idea that works |
+| Stair-step feeder | It did not suit the full range of pieces | Fine for bulk loading, not for singulating |
+| Round rotor | It touched long pieces at only one point | Keep the facets |
+| Five channels | The improvement levelled off at about the third | Do not add stages |
+| Light posts and overhead camera mount | Soldering and adjustments; the camera lamp unified them | Keep the lamp |
+| Stacked printed feet and legs | Unstable | Take the loads to the flat structure |
+| Previous door, on the opposite side | Pieces fell into the wrong layers and the servo worked harder | With a single layer there is no door |
 
-En las primeras pruebas de caída, el 78 % de las piezas acabó en su sitio: 54 de 69 lanzamientos. Con paredes más altas y una solapa blanda, 20 de 20 `[F]`. **V2 no tiene datos de la geometría actual**, así que habrá que medir la nuestra.
+In the first drop tests, 78% of pieces landed in the right place: 54 of 69 drops. With taller walls and a soft flap, 20 of 20 `[F]`. **V2 has no data for the current geometry**, so we will have to measure ours.
 
-## 12. El concepto `floating-chute-stack`
+## 12. The `floating-chute-stack` concept
 
-Es una propuesta publicada en la documentación de V2 (versión 0.1, 10 de octubre de 2026) y firmada por soran82. **Nadie la ha construido** `[F]`. Persigue lo mismo que nosotros: que nada eléctrico gire.
+This is a proposal published in V2's documentation (version 0.1, 10 October 2026) and signed by soran82. **Nobody has built it** `[F]`. It pursues the same goal as we do: nothing electrical should rotate.
 
-| Propuesta | Ventaja | Riesgo según su autor | ¿Nos sirve? |
+| Proposal | Advantage | Risk according to its author | Useful to us? |
 |---|---|---|---|
-| Cada capa es un módulo que se monta y prueba en la mesa | Se cambia una capa sin desmontar la torre | Bajo | Sí, desde el primer diseño |
-| Apoyo en dos puntos: uno axial abajo y uno radial arriba | No hay que alinear un rodamiento por capa | Bajo | Solo con varias capas |
-| Unión cónica hexagonal entre tolvas, con el motor abajo | El peso elimina la holgura | Bajo o medio | El motor abajo, sí; la unión, solo con varias capas |
-| **Actuador fijo al bastidor**, que empuja una palanca de la compuerta | Ningún cable gira | **Alto**: hay poco espacio | Solo para 2 capas |
+| Each layer is a module that is built and tested on the bench | A layer can be swapped without taking the tower apart | Low | Yes, from the first design |
+| Two-point support: one axial at the bottom and one radial at the top | No need to line up one bearing per layer | Low | Only with several layers |
+| Tapered hex coupling between chutes, with the motor at the bottom | Weight removes the backlash | Low to medium | The motor at the bottom, yes; the coupling, only with several layers |
+| **Actuator fixed to the frame**, pushing a lever on the door | No cable rotates | **High**: space is tight | Only for 2 layers |
 
-El punto débil está bien descrito: la palanca recorre entre 18 y 21 mm y el hueco libre entre embudos es de unos 20 mm `[F]`. Hay que comprobarlo en CAD antes de prometer dos capas.
+The weak point is well described: the lever travels 18 to 21 mm, and the free band between funnels is about 20 mm `[F]`. It must be checked in CAD before promising two layers.
 
-**Una simplificación que el concepto no recoge** `[C]`: en V2, una compuerta cerrada desvía la pieza a su capa y una abierta la deja pasar. La capa más baja puede desviar siempre. Por tanto, *N* capas necesitan *N* − 1 compuertas: **una capa, ninguna; dos capas, una**. A cambio se pierde la bandeja de descarte del fondo, y su papel tiene que asumirlo una caja.
+**A simplification the concept does not mention** `[C]`: in V2, a closed door diverts the piece into its layer and an open one lets it through. The lowest layer can always divert. So *N* layers need *N* − 1 doors: **one layer, none; two layers, one**. The price is losing the reject tray at the bottom, so a bin has to take over its role.
 
-Fuente: [`floating-chute-stack`][floating].
+Source: [`floating-chute-stack`][floating].
 
-## 13. Qué conservar y qué no
+## 13. What to keep and what to drop
 
-| Conservar | Sustituir | Descartar |
+| Keep | Replace | Drop |
 |---|---|---|
-| Rotores, estatores y caídas de 80 mm | Marco de perfil y nudos impresos, por tablero plano | Compuerta, servo, placa por capa y cables planos, con 1 capa |
-| Lámpara de cámara | Orange Pi, por un ordenador existente | Jaula y abrazadera de cable |
-| Tolva a 30° o más | Placa de control propia, por una SKR Pico | Interfaz superior de 3,1 kg |
-| Homing con final de carrera | Fuente abierta de 350 W, por una externa de 120 W | NEMA 23 y su tren de engranajes |
-| Firmware, protocolo y detección de V2 | Cajas impresas, por cartón o vasos | Ruedas |
+| Rotors, stators and 80 mm drops | Frame of extrusion and printed joints, with flat board | Door, servo, board per layer and ribbon cables, with 1 layer |
+| Camera lamp | Orange Pi, with an existing computer | Cable cage and clamp |
+| Chute at 30° or more | V2's own control board, with an SKR Pico | The 3.1 kg top interface |
+| Homing with a limit switch | Open 350 W power supply, with an external 120 W one | NEMA 23 and its gear train |
+| V2's firmware, protocol and detection | Printed bins, with cardboard or cups | Casters |
 
-## 14. Límites de esta auditoría
+## 14. Limits of this audit
 
-- **No se ha construido ni ensayado nada.** Todo procede de archivos, documentación y cálculo.
-- El reparto entre estructura y función es un criterio nuestro, pieza por pieza. Otra persona podría clasificar de otro modo algunas de las 101.
-- Los pesos y las horas son los del catálogo: PLA, 15 % de relleno y una Bambu Lab A1. En PETG o ASA cambian.
-- Los precios son de septiembre y octubre de 2026 y no incluyen envío.
-- La jerarquía del CAD refleja el estado del 23 de diciembre de 2026. Los documentos siguen cambiando.
+- **Nothing has been built or tested.** Everything comes from files, documentation and calculation.
+- The split between structure and function is our own judgment, part by part. Someone else could classify some of the 101 differently.
+- Masses and hours are the catalog's: PLA, 15% infill and a Bambu Lab A1. They change with PETG or ASA.
+- Prices are from September and October 2026 and do not include shipping.
+- The CAD hierarchy reflects the state on 23 December 2026. The documents keep changing.
 
 [v2]: https://github.com/basicallysource/sorter-v2/tree/767e94b1789fe7e40f5cbba011f35b667406f727
 [sorter]: https://github.com/basicallysource/sorter-v2/blob/767e94b1789fe7e40f5cbba011f35b667406f727/docs/src/content/lab/sorter.md

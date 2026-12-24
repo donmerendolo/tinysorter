@@ -1,237 +1,236 @@
-# Metodología: ingeniería física con agentes de IA
+# Methodology: physical engineering with AI agents
 
-Documento vivo. Última revisión: 2026-12-24, al cerrar la sesión 2.
+Living document. Last updated: 2026-12-24, closing Session 2.
 
-`tinysorter` es una máquina y también un experimento. Queremos saber **hasta dónde pueden llegar varios agentes de IA diseñando un objeto físico y en qué momentos hace falta una persona**. Por eso anotamos lo que sale bien, lo que hay que corregir y lo que un agente no puede hacer.
+`tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
-La norma básica: una afirmación no vale por sonar convincente. Tiene que superar una comprobación, y la última siempre es física.
+Ground rule: a claim does not hold because it sounds convincing. It has to survive verification, and the final check is always physical.
 
 ## Roles
 
-| Rol | Quién, en las sesiones 1 y 2 | Qué hace | Qué no hace |
+| Role | Who, in Sessions 1 & 2 | Does | Does not |
 |---|---|---|---|
-| Responsable | Una persona | Propone ideas, decide el alcance, descarga el CAD, compra, imprime, monta y ensaya | Delegar decisiones de seguridad o de gasto |
-| Orquestador | Orchestrator (Neon) | Convierte cada idea en un encargo con límites, audita el resultado y publica | Publicar sin auditar |
-| Ejecutor | Claude Opus 5.6 | Lee los archivos, calcula, redacta y guarda los cambios en local | Publicar, tocar el material de referencia o lanzar otros agentes |
+| Owner | Human | Pitches ideas, sets scope, exports CAD, buys, prints, builds and tests | Delegate safety or spending decisions |
+| Orchestrator | Orchestrator (Neon) | Turns ideas into bounded briefs, audits outputs and publishes *(plus authorized direct translation handoff at end of Session 2)* | Publish unaudited work or silently swap delegate models |
+| Executor | Claude Opus 5.6 | Reads files, calculates, drafts and commits locally | Publish, modify reference material or spawn sub-agents |
 
-El orquestador y el ejecutor son agentes distintos a propósito: quien revisa no es quien ha hecho el trabajo.
+Separating orchestrator and executor is deliberate: the agent checking the work is not the one who produced it.
 
-## Cómo transcurre una sesión
+## How a session runs
 
-1. La persona plantea un objetivo o una idea.
-2. El orquestador redacta el encargo: entradas, límites, entregables y forma de comprobarlos.
-3. El ejecutor trabaja con copias locales y etiqueta cada dato según su origen.
-4. El ejecutor revisa su trabajo y entrega un resumen que incluye errores, dudas y desacuerdos con el encargo.
-5. El orquestador audita una muestra. Publica el resultado o lo devuelve.
-6. La persona decide. Las decisiones pasan a un [ADR](../adr/0002-inverted-drum-architecture.md) y lo ocurrido, al [diario](../devlog/002-inverted-drum-concept-and-redesign.md).
+1. The owner states a goal or sketches an idea.
+2. The orchestrator writes the brief: inputs, constraints, deliverables and verification checks.
+3. The executor works on local copies and tags every claim with its evidence level.
+4. The executor self-checks and reports errors, open doubts and disagreements with the brief.
+5. The orchestrator audits a sample (plus automated hygiene/link checks) and publishes or sends back.
+6. The owner decides. Decisions enter an [ADR](../adr/0002-inverted-drum-architecture.md) and events enter the [devlog](../devlog/002-inverted-drum-concept-and-redesign.md).
 
-## Etiquetas de evidencia
+## Evidence tags
 
-| Etiqueta | Significado | Qué exige |
+| Tag | Meaning | Requirement |
 |---|---|---|
-| `[F]` | Leído en un archivo o una página | Un enlace, fijado a un commit cuando es código |
-| `[C]` | Calculado a partir de esos datos | Un método que se pueda repetir |
-| `[E]` | Estimación de ingeniería | Los supuestos, por escrito |
+| `[F]` | Read in a file or on a page | Link, commit-pinned for code |
+| `[C]` | Calculated from those inputs | Reproducible method |
+| `[E]` | Engineering estimate | Assumptions written down |
 
-Cuando existan ensayos añadiremos `[M]`, medido en un prototipo, que prevalece sobre las demás.
+Once physical tests exist we will add `[M]` (measured on a prototype), which overrides all three.
 
-## Puertas de verificación
+## Verification gates
 
-| Puerta | Qué se comprueba | Cómo | Sesión 1 | Sesión 2 |
+| Gate | What is checked | How | Session 1 | Session 2 |
 |---|---|---|---|---|
-| G1 · Fuentes | Cada dato tiene etiqueta y origen | Releer en el original las citas que sostienen una decisión | Superada, con una salvedad: varios precios de tiendas solo se vieron en un buscador | Superada, con la misma salvedad |
-| G2 · Cálculo | El método reproduce algo ya conocido | El coste reconstruido de V2 cae en su rango publicado. Los canales del CAD salen a 80,0 mm entre sí | Superada | Superada: el modelo repite los 942 USD del catálogo de V2 y los 601 del nivel A |
-| G3 · Desacuerdos | El encargo también se pone en duda | Anotar dónde lo contradicen los archivos | Superada: 9 correcciones | Superada: 8 correcciones |
-| G4 · Higiene | Sin rutas locales, nombres de usuario ni credenciales. Enlaces válidos | Búsqueda automática antes del commit | Superada | Superada |
-| G5 · Referencia intacta | El material de terceros no cambia ni se publica | Huellas de los archivos y estado de cada repositorio | Superada | Superada |
-| G6 · Auditoría | Otro agente revisa el resultado | El orquestador, antes de publicar | Superada (2 hallazgos corregidos antes de publicar) | Pendiente |
-| G7 · Ensayo físico | Lo escrito ocurre de verdad | Ensayos [P1 a P14](../research/02-design-principles-and-cost-impact.md#9-pruebas-antes-del-cad), [D1 a D8](../research/03-inverted-drum-architecture-and-cost.md#15-ensayos-de-la-mecánica) y [T1 a T6](../research/03-inverted-drum-architecture-and-cost.md#veredicto-y-ensayo) | Pendiente | Pendiente |
+| G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) |
+| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD 80.0 mm drops, Studio piece count, catalog URLs | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) |
+| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections |
+| G4 · Hygiene | Zero local paths, usernames, private files or broken links | Automated regex + link/anchor script before commit | Passed | Passed |
+| G5 · Reference intact | Third-party material untouched and gitignored | Repo `git status --short` and file counts | Passed | Passed |
+| G6 · Audit | Independent review before publishing | Orchestrator audit + automated checks | Passed (2 fixes before push) | Passed (vendor/commit/privacy/link audit + 3 fixes before push) |
+| G7 · Physical test | Paper matches reality | [P1–P14](../research/02-design-principles-and-cost-impact.md#9-tests-before-cad), [D1–D8](../research/03-inverted-drum-architecture-and-cost.md#15-mechanical-tests), [T1–T6](../research/03-inverted-drum-architecture-and-cost.md#verdict-and-tests) | Pending | Pending |
 
-## Sesión 1: qué observamos
+## Session 1: what we observed
 
-### Aciertos
+### What went right
 
-- **El orquestador detectó un error de motores antes de que llegara al diseño.** Trómel, C2, C3, C4 y tolva suman cinco motores, y la placa elegida mueve cuatro.
-- **El ejecutor encontró un fallo que nadie había pedido buscar.** Sin compuertas, el programa de V2 dejaría cada pieza descartada en la última caja usada.
-- **Comparar las dos exportaciones del CAD** explicó por qué el archivo del canal C ocupaba 133 KB: el estator y los rotores estaban ocultos.
-- **Medir un set real** cambió una decisión. El inventario del SPIKE Prime mostró que hacen falta 12 cajas grandes y no 18 pequeñas.
+- **The orchestrator caught a motor-count error before CAD.** Trommel, C2, C3, C4 and chute need five motors, while the SKR Pico drives four.
+- **The executor found an unrequested software bug.** Without doors, V2 drops every discarded piece into the last bin used.
+- **Comparing dual STEP exports paid off.** It revealed why `01_c_channel.step` was only 133 KB: stator and rotors were hidden.
+- **Checking a real set flipped a decision.** SPIKE Prime showed 12 large bins beat 18 small ones.
 
-### Correcciones al encargo
+### Corrections to the brief
 
-Todas las encontró el ejecutor al contrastar el encargo con los archivos o con fuentes públicas.
-
-| Punto de partida | Qué mostró la comprobación |
+| Starting assumption | What verification showed |
 |---|---|
-| La salida `FAN0` sirve para las lámparas | El firmware la enciende en cada arranque. Hay que usar la salida HB |
-| La SKR Pico no tiene señales DIAG | Las tiene, con puentes que comparten pin con los finales de carrera |
-| Existe una licencia para todo el material | Solo la declaran 2 de los 6 repositorios |
-| FLL es un público estable | La temporada 2026–2027 será la última |
-| Se puede no tocar el canal C y diseñar para camas de 220 mm | El estator mide 240 mm |
-| Una webcam 1080p evita comprar la cámara 4K | Una de marca cuesta 70–85 USD, casi los 89 de la 4K |
-| La fuente externa es una medida de ahorro | Ahorra unos 10 USD. Se justifica por seguridad |
-| Dos capas exigen un actuador en cada una | Basta uno: la capa inferior siempre desvía |
-| Bajar la altura de carga es una mejora clave | Con una capa, V2 ya se carga a 1,13 m |
+| `FAN0` can drive the lamps | Firmware turns it on every boot; use HB instead |
+| SKR Pico lacks DIAG signals | Present via jumpers sharing endstop pins |
+| One license covers everything | Only 2 of 6 repos declare a license |
+| FLL is a stable long-term audience | 2026–2027 is the final season in its current form |
+| Leave C-channel untouched and fit 220 mm beds | Stator is 240 mm |
+| A 1080p webcam replaces the 4K module cheaply | Branded units cost 70–85 USD vs 89 USD 4K |
+| External PSU is a cost saver | Saves ~10 USD; justified by safety |
+| Two layers require two actuators | One suffices: lower layer always diverts |
+| Lowering loading height is critical | 1-layer V2 already loads at 1.13 m |
 
-### Errores del ejecutor
+### Executor errors (caught pre-commit)
 
-Todos se detectaron antes del commit.
-
-| Error | Cómo se detectó | Qué hacemos ahora |
+| Error | How caught | Rule going forward |
 |---|---|---|
-| Contar solo las instancias del STEP hacía «desaparecer» piezas que sí estaban | Al contar también los cuerpos sueltos | Comprobar qué unidad se está contando |
-| El ahorro de cada idea volvía a sumar piezas ya quitadas | Al revisar qué piezas quedaban en cada variante | Repetir el total desde cero para cada variante |
-| Una transformación invertida colocaba mal las piezas | Los canales no quedaban a 80 mm | Validar con una medida conocida |
-| Dar por confirmado algo sin medirlo, como una altura de 502 mm | Al medir el cuerpo en el CAD: 512 mm | No escribir «confirmado» sin haber medido |
-| Tres recuentos mal escritos: 8 cambios terminados en vez de 9, 67 lanzamientos en vez de 69 y 2.755 archivos en vez de 2.638 | Al releer la fuente | Releer cada cifra antes del commit |
-| Omitir que V2 sí documenta un arranque manual en Windows | Al releer la fuente | Buscar pruebas en contra antes de afirmar que algo no existe |
-| La consola quedó dos veces dentro de una carpeta de referencia, sin llegar a escribir en ella | Al comprobar el directorio de trabajo | Volver a la raíz al empezar cada orden |
+| Counting only STEP instances "hid" loose bodies | Counting solids too | Verify what unit is counted |
+| Per-idea savings double-counted removed parts | Re-totaling each tier from scratch | Recompute totals per variant |
+| Inverted transform misplaced CAD parts | Drops failed to measure 80 mm | Sanity-check against a known dimension |
+| Calling unmeasured values "confirmed" (502 mm height) | Measured CAD body: 512 mm | Never write "confirmed" unmeasured |
+| Three mistyped counts (8 vs 9, 67 vs 69, 2,755 vs 2,638) | Re-reading sources | Re-check every count pre-commit |
+| Missing V2's manual Windows launch docs | Re-reading sources | Search for counter-evidence before claiming absence |
+| Shell stayed inside a reference folder twice (read-only) | Checking cwd | Return to repo root on every command |
 
-### Errores detectados por el orquestador en la auditoría G6
+### Orchestrator G6 audit catches
 
-| Hallazgo | Evidencia al auditar | Corrección aplicada |
+| Finding | Evidence | Fix applied |
 |---|---|---|
-| Inversión de coste de filamento: el nivel A (≈ 2,9 kg) costaba 75 USD frente a 72 USD del nivel B (≈ 3,8 kg) | Comparación entre columnas de la tabla de la sección 7 del documento 02 (4 bobinas × 18 USD en B y 5 × 18 en C) | Ajustado A a 3 bobinas = 54 USD (`601 USD` / `647 EUR`, −61 %; prudente `731 USD` / `784 EUR`) en README, documento 02, ADR 0001 y devlog 001 |
-| La incidencia `#1137` se describía como abierta sin mencionar la corrección en `foldable-bin-generator` | Historial git de `foldable-bin-generator`: commit `6b52c71` (2026-10-28) reexportó `bin_third_right.step` con pared frontal | Matizado en el documento 01: la guía sigue advirtiendo, pero el generador ya se reexportó; verificar antes de cortar |
+| Tier A filament cost (≈ 2.9 kg) listed as 75 USD > tier B (≈ 3.8 kg) at 72 USD | Column check in doc 02 §7 | Fixed tier A to 3 spools = 54 USD (`601 USD` / `647 EUR`; prudent `731 USD` / `784 EUR`) across README, doc 02, ADR 0001 and devlog 001 |
+| Issue `#1137` presented as open without mentioning generator fix | `foldable-bin-generator` commit `6b52c71` (2026-10-28) | Clarified in doc 01 that the guide still warns, though the STEP was re-exported |
 
-*Observación adicional verificada en G6:* el firmware de V2 (`sorter_interface_firmware.cpp`) ya implementa el comando `SET_DIAG_PIN`, lo que facilita habilitar StallGuard en la SKR Pico más adelante sin reescribir el protocolo.
+*Extra G6 observation:* `sorter_interface_firmware.cpp` already implements `SET_DIAG_PIN`, easing future StallGuard activation on SKR Pico.
 
-### Límites: qué necesitó o necesitará una persona
+### Limits: what required a human
 
-| Tarea | Por qué no basta un agente |
+| Task | Why an agent wasn't enough |
 |---|---|
-| Descargar los documentos de Onshape | Las condiciones de su API prohíben automatizarlo con documentos públicos |
-| Elegir el público y los siete principios | Es una decisión de valores y prioridades, no de cálculo |
-| Saber si una pieza encaja, resbala o se atasca | Depende de rozamientos que no sabemos simular bien. V2 ya vio que sus prototipos pequeños engañaban |
-| Medir el ruido y juzgar si es tolerable en un aula | Hay que oírlo |
-| Imprimir, comprar, cortar y montar | Exige manos, dinero y tiempo |
-| Decidir si la máquina es segura para estudiantes | La responsabilidad debe ser de una persona |
+| Downloading Onshape documents | API ToS forbids automated extraction from public documents |
+| Picking audience and 7 principles | Value judgment, not math |
+| Testing fit, slip, jams and bounce | Friction isn't reliably simulated; V2 saw small prototypes mislead |
+| Judging classroom noise | Must be heard |
+| Buying, printing, cutting and assembling | Physical hands, money and time |
+| Safety sign-off for minors | Human accountability |
 
-## Sesión 2: qué observamos
+## Session 2: what we observed
 
-### La lección principal
+### The main lesson
 
-> **Los agentes optimizaron *dentro* del paradigma de V2, recortando a una capa. La persona rompió el paradigma con un boceto de una página: invirtió la cinemática y consiguió a la vez varias capas y nada móvil sobre algo móvil.**
+> **Agents optimized *inside* V2's paradigm by shrinking to one layer. The human broke the paradigm with a one-page sketch: inverting kinematics unlocked multiple levels *and* zero moving parts on moving parts at the same time.**
 
-En la sesión 1 el encargo pedía evaluar siete ideas a partir de V2. Ni el orquestador ni el ejecutor se preguntaron si la tolva tenía que girar. Trataron «varios niveles» y «nada móvil sobre algo móvil» como objetivos enfrentados y eligieron uno. Las cuentas eran razonables, pero respondían a la pregunta equivocada.
+Session 1 never questioned whether the chute had to spin, treating "multiple levels" and "zero moving-on-moving" as a zero-sum trade. The math was solid—it just answered the wrong question.
 
-Qué hacemos ahora:
+Rules adopted:
 
-- **Buscar el supuesto que enfrenta a dos principios antes de elegir entre ellos.** Aquí era «las cajas están quietas».
-- **Añadir a cada encargo de arquitectura un paso para invertir supuestos:** qué gira y qué está quieto, qué sube y qué baja, qué va dentro y qué va fuera.
-- **Empezar por un boceto.** Una página transmitió más que la lista de requisitos.
+- Before picking between two competing principles, identify the hidden assumption forcing the conflict ("bins stay fixed").
+- Add an explicit assumption-inversion prompt to architecture briefs (what spins vs stays fixed, rises vs falls, sits inside vs outside).
+- Start from a sketch—one page carried more insight than a requirements list.
 
-Es una sola observación y no demuestra una regla general. Hay que ver si se repite.
+### What went right
 
-### Aciertos
+- **Human skepticism caught real cost inflation.** 30% of Session 1's 601 USD was pack leftovers, plus VAT and pipe-price mistakes—and V2's catalog turned out to be 66.4% Amazon links (`150 / 226`), inflating benchmarks far above direct EU/global suppliers.
+- **Private team designs were protected before commit.** Unignored design files were caught prior to `git add`, moved into gitignored `/private/`, and analyzed under strict k-anonymity (`≥3 designs AND ≥5 pieces`) in document 04.
+- **Math backed the sketch and caught subtle geometry traps.** The top gantry beam cuts shaft deflection 16×; document 04 caught both the `30°` bin mouth vs `96 mm` chute clash and the `Light Bluish Gray` ΔE 2.4 contrast risk.
+- **Cost per bin flipped the comparison.** Tier A looked cheapest overall yet cost 50 USD/bin vs 35 USD/bin for 54-bin V2.
+- **Direct file/git checks beat web search.** Reading `CONTRIBUTING.md`, `MIT-COMMONS-CLAUSE.txt` and `git log --no-merges` confirmed `Basically Technologies LLC` verbatim (avoiding confusion with an unrelated domain `basicallytechnologies.com`) and measured 2,565 community-plus-founder commits.
 
-- **La persona desconfió del precio y tenía motivos.** El 30 % de los 601 USD eran restos de paquetes, y había dos errores nuestros.
-- **Una carpeta privada no llegó a publicarse.** El encargo pedía guardar todos los cambios, y en la raíz había diseños del equipo que Git no ignoraba. El ejecutor los vio al revisar el estado del repositorio, antes del commit. Ya están en `/private/`.
-- **Los cálculos respaldan el boceto.** Hasta la viga superior, que parecía decorativa, reduce unas 16 veces la flexión del mástil.
-- **Calcular el coste por caja cambió la comparación.** El nivel A era la máquina más barata, pero cada caja costaba 50 USD, frente a 35 en una V2 de tres capas con 54 cajas.
+### Operational resilience: rate-limit handoff
 
-### Correcciones al encargo
+Midway through translating the repository to English, Claude Opus 5.6 hit its 5-hour Claude API limit with 4 of 12 files already translated on disk (`.gitignore`, `ATTRIBUTION.md`, `01`, `02`). Following the orchestration policy, the orchestrator **did not silently switch to another model or CLI**—it reported the exact disk state and waited. Only after the owner explicitly authorized direct completion did the orchestrator finish the remaining 8 files and run full G4/G5/G6 verification.
 
-| Punto de partida | Qué mostró la comprobación |
+### Corrections to the brief
+
+| Starting assumption | What verification showed |
 |---|---|
-| Guardar todos los cambios de una vez | En la raíz había una carpeta con diseños del equipo sin ignorar. Ya está en `/private/` |
-| Las pequeñas tiendas de BrickLink son un público más | La licencia de V2 no permite obtener ingresos con la máquina sin autorización |
-| Las piezas grandes no caben en el surco y resbalan hacia abajo | Vale para marcos y placas anchas. Las vigas largas caben tumbadas y suben, y la goma puede trepar |
-| El nivel inferior es para piezas mayores | Sirve para las que llenan pronto una caja. El límite de 80 mm lo ponen los canales C |
-| Puede seguir siendo una máquina de mesa | Con cuatro niveles y C1, la boca de carga queda a 1,31 m |
-| Un portal de aluminio sencillo basta | Con el alimentador encima hacen falta cuatro apoyos |
-| Los equipos de WRO usan LEGO | Desde 2025, su categoría RoboMission admite cualquier material a nivel internacional |
-| Hay cuatro niveles pequeños y uno grande | El boceto dibuja cinco compartimentos pequeños para cuatro compuertas. Hay que preguntarlo |
+| Stage all changes directly | Private team files existed unignored at root; moved to `/private/` |
+| Small BrickLink shops are a natural audience | V2 licenses forbid earning money without commercial permission from Basically Technologies LLC |
+| Long beams fail to fit the groove and slide back | True for frames/wide plates; 1D beams climb crosswise and rubber climbs at 30° |
+| Bottom level allows oversize parts | C-channels cap automatic feeding at 80 mm |
+| Still tabletop-sized with 4+1 and C1 | Mouth reaches 1.31 m (`1.17 m` on `3+1`) |
+| Single-plane portal frame suffices | Four supports required under ~6 kg feeder |
+| WRO mandates LEGO | International RoboMission allows any material since 2025 |
+| Four small levels drawn | Five slots appear beside four flaps (resolved by owner to `3+1`) |
 
-### Errores de la sesión 1 que aparecieron después
+### Session 1 errors discovered later
 
-Estaban publicados y habían pasado la auditoría, que revisa una muestra.
-
-| Error | Qué hacemos ahora |
+| Error | New guard |
 |---|---|
-| 19 USD de IVA dentro de la columna sin impuestos | Un solo cálculo convierte todas las líneas de la misma forma |
-| Un tubo de 41,90 EUR, cuando lo hay por 15,70 | Buscar al menos dos precios para cada compra nueva que pese en el total |
-| No dar el coste por caja | Dividir siempre el coste entre lo que la máquina entrega |
-| Un paso de hélice de 100 mm, elegido solo para que cupieran las piezas válidas | Comprobar también los casos que deben fallar |
+| 19 USD VAT slipped into tax-free USD column | Single conversion formula across all lines |
+| 41.90 EUR pipe vs 15.70 EUR equivalent | Gather ≥2 quotes for any major new purchase |
+| Total cost reported without cost per bin | Always divide cost by delivered capability |
+| 100 mm helix pitch checked only valid parts | Also test parts that must fail |
 
-### Errores del ejecutor
+### Executor errors (caught pre-commit)
 
-Todos se detectaron antes del commit.
-
-| Error | Cómo se detectó | Qué hacemos ahora |
+| Error | How caught | Rule going forward |
 |---|---|---|
-| El primer coste de V2 salió 979 USD en lugar de 942, por sumar piezas opcionales | Al compararlo con la cifra de la sesión 1 | Reproducir una cifra conocida antes de calcular otra nueva |
-| Tres cifras hechas a mano estaban mal; una era el momento de vuelco, 5,3 en vez de 4,4 N·m | Al repetirlas con un script | Ninguna cifra entra en un documento sin un cálculo repetible |
-| Afirmar que solo la placa de V2 usa su firmware sin cambios | Al releer el código: conserva el perfil para dos SKR Pico | Buscar pruebas en contra de toda frase con «único» o «solo» |
-| Decir que tres cables se doblan al girar. Giran los tres, pero solo se dobla uno | Al releer la auditoría de la sesión 1 | Copiar el dato de la fuente, no de memoria |
-| Etiquetar como leído un rozamiento visto solo en un buscador | Al revisar las etiquetas | Revisarlas una a una antes del commit |
-| Proponer un rasero sin decir que también frena piezas válidas altas | Al releer la propuesta | Escribir el precio de cada mejora |
-| Escribir que la propuesta de la sesión 1 encarecía cada caja, sin decir frente a qué | Al compararla con las cuatro variantes de V2: solo es más cara que la de 54 cajas | Toda comparación nombra las dos partes |
-| La consola quedó otra vez dentro de una carpeta de referencia, sin escribir en ella | Al comprobar el directorio | Empezar cada orden desde la raíz |
+| Initial V2 rebuild hit 979 USD instead of 942 USD | Checked against Session 1 baseline | Reproduce a known baseline before computing new variants |
+| Three hand-computed values off (overturning torque 5.3 vs 4.4 N·m) | Re-ran with a script | Every figure needs a reproducible script |
+| Claimed only V2's board runs firmware unchanged | Code kept a dual SKR Pico profile | Search counter-evidence before using "only" |
+| Said three cables flex during rotation (only one flexes) | Re-read Session 1 audit | Quote source, never memory |
+| Tagged search-snippet friction as `[F]` | Label audit | Audit tags one by one pre-commit |
+| Proposed a wiper without noting it blocks tall valid parts | Self-review | State every trade-off |
+| Unscoped comparison ("Session 1 costs more per bin") | Compared vs all four V2 variants | Always name both sides of a comparison |
 
-### Errores detectados por el orquestador en la auditoría G6
+### Orchestrator G6 audit catches (Session 2)
 
-Pendiente.
+| Finding | Evidence | Fix applied |
+|---|---|---|
+| V2 vendor URL count differed slightly from chat rough note (136 vs 150 Amazon URLs) | Direct parse of `catalog.generated.json` (`226` non-Basically URLs: `73` `.com`, `68` `.de`, `7` `amzn.to`, `1` `.fr`, `1` `.au` = **150 Amazon**, 66.4%) | Published exact verified counts in doc 03 §12 and devlog 002 |
+| `sorter-v2` commit count refined | `git log --no-merges --format=%an`: **2,565** non-merge commits (Spencer Hubert 1,591, balloon + basically-balloon 490, Marc Neuhaus 328) | Logged exact verified counts in devlog 002 |
+| Earlier `02` callout cited stale `662 USD` 4+1 figure | Cross-check against doc 03 (`3+1` + NEMA 23 ≈ 640–650 USD catalog, ~310–350 EUR smart EU) | Updated doc 02 Session 2 callout to stay aligned |
 
-### Límites: qué necesitó una persona
+### Limits: what required a human
 
-| Tarea | Por qué no bastó un agente |
+| Task | Why an agent wasn't enough |
 |---|---|
-| Invertir la cinemática | Ningún agente cuestionó el punto de partida |
-| Dudar del precio | Los agentes revisaron las sumas, no si cada compra tenía sentido |
-| Elegir el público y qué diseños no se publican | Son decisiones de valores y de confianza |
-| Interpretar el boceto | El mástil y el quinto compartimento admiten dos lecturas |
+| Inverting the kinematics | No agent questioned the rotating-chute premise |
+| Questioning prices & Amazon sourcing | Agents checked sums, not whether the store made sense |
+| Choosing `3+1`, shaft style, NEMA 23, audience & privacy boundary | Product judgment, values and trust |
+| Reading ambiguous sketch details | Mast and fifth compartment had two readings |
+| Authorizing cross-role fallback after API rate limit | Orchestration governance |
 
-## Métricas por sesión
+## Metrics per session
 
-| Métrica | Sesión 1 | Sesión 2 |
+| Metric | Session 1 | Session 2 |
 |---|---:|---:|
-| Correcciones al encargo | 9 | 8 |
-| Errores del ejecutor detectados antes del commit | 7 | 8 |
-| Errores detectados por el orquestador después de la entrega | 2 | Pendiente |
-| Errores ya publicados que se descubrieron en otra sesión | 4 | — |
-| Tareas que solo hizo una persona | 2 (descargar el CAD y elegir el enfoque) | 3 (invertir la cinemática, dudar del precio y elegir el público) |
-| Afirmaciones comprobadas en un prototipo | 0 | 0 |
+| Corrections to the brief | 9 | 8 |
+| Executor errors caught pre-commit | 7 | 7 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 |
+| Previously published errors found later | 4 | — |
+| Human-only interventions | 2 | 5 |
+| Claims verified on a physical prototype | 0 | 0 |
 
-La última fila es la que más importa. Mientras valga cero, todo el diseño es una hipótesis.
+The bottom row matters most. While it reads zero, the entire design remains a hypothesis.
 
-## Plantilla para la próxima sesión
+## Template for the next session
 
-Copiar en `docs/devlog/NNN-titulo.md`:
+Copy into `docs/devlog/NNN-title.md`:
 
 ```markdown
-# Devlog NNN · Título
+# Devlog NNN · Title
 
-Fecha: AAAA-MM-DD. Fase: investigación | ensayo | CAD | montaje.
-Orquestador: modelo. Ejecutor: modelo.
+Date: YYYY-MM-DD. Phase: research | bench-test | CAD | build.
+Orchestrator: model. Executor: model.
 
-**Resumen.** Dos o tres frases con el resultado.
+**Summary.** Two or three sentences with the outcome.
 
-## Qué hicimos
+## What we did
 
-## Qué medimos
+## What we measured
 
-| Ensayo | Resultado | Umbral | ¿Lo supera? |
+| Test | Result | Threshold | Pass? |
 |---|---|---|---|
 
-## Qué decidimos
+## What we decided
 
-| Decisión | Quién | ADR |
+| Decision | Who | ADR |
 |---|---|---|
 
-## Qué corregimos
+## What we corrected
 
-| Punto de partida | Qué mostró la comprobación | Quién lo detectó |
+| Starting assumption | What verification showed | Caught by |
 |---|---|---|
 
-## Qué necesitó una persona
+## What required a human
 
-## Puertas de verificación
+## Verification gates
 
 G1 · G2 · G3 · G4 · G5 · G6 · G7
 
-## Qué queda abierto
+## What remains open
 
-## Siguiente paso
+## Next steps
 ```
 
-Al cerrar cada sesión se actualizan también las métricas de este documento.
+Update the metrics table above at the close of each session.

@@ -1,545 +1,559 @@
-# 02 · Principios de diseño e impacto en coste
+# 02 · Design principles and cost impact
 
-Fecha: 2026-12-23. Parte de los datos de la [auditoría de Sorter V2](01-sorter-v2-audit.md).
+Date: 2026-12-23. Built on the data in the [Sorter V2 audit](01-sorter-v2-audit.md).
 
-Este documento evalúa siete ideas para una máquina pensada para equipos de FIRST LEGO League (FLL). De cada una se indica qué ahorra, qué arriesga y si conviene adoptarla.
+This document evaluates seven ideas for a machine designed for FIRST LEGO League (FLL) teams. For each one, it states what it saves, what it risks and whether it is worth adopting.
 
-**Etiquetas de evidencia**
+> **Session 1 document, kept as published.** Its figures are historical. Session 2 replaced the one-layer concept with the [inverted drum](03-inverted-drum-architecture-and-cost.md), which lists its [corrections to this document](03-inverted-drum-architecture-and-cost.md#16-corrections-to-session-1). [Document 04](04-part-distributions-and-bin-sizing.md#7-what-changes-in-the-earlier-documents) refines the piece counts with real data. Notes marked **Session 2** point to what changed.
 
-- `[F]`: leído directamente en un archivo o una página.
-- `[C]`: calculado por nosotros a partir de esos datos.
-- `[E]`: estimación de ingeniería. Se indican los supuestos.
+**Evidence tags**
 
-Los importes en USD no llevan impuestos. Los importes en EUR incluyen IVA cuando el precio de origen lo incluye.
+- `[F]`: read directly in a file or on a page.
+- `[C]`: calculated by us from that data.
+- `[E]`: engineering estimate. Assumptions are stated.
 
-## 1. Resultado
+USD amounts exclude tax. EUR amounts include VAT when the source price does.
 
-| Idea | Veredicto | Motivo principal |
+## 1. Result
+
+| Idea | Verdict | Main reason |
 |---|---|---|
-| 1. Separar función y estructura | **Adoptar** | Elimina 3,9 kg y 137 h de impresión |
-| 2. Menos cosas que se mueven | **Adoptar: 1 capa y 0 servos** | Desaparecen compuerta, servo, placa por capa, cables planos y jaula |
-| 3. Nada móvil sobre algo móvil | **Adoptar como norma** | Cada módulo se puede probar en la mesa |
-| 4. No tocar el núcleo de canales C | **Adoptar para C2–C4** | Es lo único probado con miles de piezas |
-| 5. Trómel con hélice interior | **Prototipar antes del CAD** | Baja la boca de carga unos 40 cm. No ahorra dinero ni, por sí solo, un motor |
-| 6. Más pequeño | **Adoptar, con una excepción** | El estator de 240 mm no cabe en camas de 220 mm |
-| 7. Piezas simples y baratas | **Adoptar** | Es donde está el mayor ahorro |
+| 1. Separate function from structure | **Adopt** | Removes 3.9 kg and 137 h of printing |
+| 2. Fewer moving things | **Adopt: 1 layer and 0 servos** | The door, servo, board per layer, ribbon cables and cage disappear |
+| 3. Nothing that moves on something that moves | **Adopt as a rule** | Every module can be tested on the bench |
+| 4. Leave the C-channel core untouched | **Adopt for C2–C4** | It is the only thing proven with thousands of pieces |
+| 5. Trommel with an internal helix | **Prototype before CAD** | Lowers the loading mouth by about 40 cm. It saves neither money nor, on its own, a motor |
+| 6. Smaller | **Adopt, with one exception** | The 240 mm stator does not fit on 220 mm beds |
+| 7. Simple, cheap parts | **Adopt** | This is where the biggest saving is |
 
-Coste estimado de los materiales, sin impresora, herramientas ni envío. V2 incluye su Orange Pi; A, B y C suponen que el equipo ya tiene un portátil:
+Estimated cost of materials, without printer, tools or shipping. V2 includes its Orange Pi; A, B and C assume the team already has a laptop:
 
-| | V2, 1 capa | A · Lite | B · Core | C · 2 capas |
+| | V2, 1 layer | A · Lite | B · Core | C · 2 layers |
 |---|---:|---:|---:|---:|
-| USD | 1.534 | **601** | **732** | **904** |
-| EUR | 1.689 | **647** | **782** | **953** |
-| Diferencia | — | −61 % | −52 % | −41 % |
+| USD | 1,534 | **601** | **732** | **904** |
+| EUR | 1,689 | **647** | **782** | **953** |
+| Difference | — | −61% | −52% | −41% |
 
-Son estimaciones con un margen de ±20 % `[E]`. El detalle está en la [sección 7](#7-listas-de-materiales-comparadas).
+These are estimates with a ±20% margin `[E]`. Details are in [section 7](#7-bills-of-materials-compared).
 
-## 2. Para quién diseñamos
+> **Session 2:** the inverted drum's whole-pack catalog benchmark is about 640–650 USD (for 3+1 levels with a NEMA 23 motor), or roughly 310–350 EUR with smart non-Amazon EU/global sourcing, holding 24–40 modular bins instead of 12. See [document 03](03-inverted-drum-architecture-and-cost.md#12-what-it-costs-and-why).
 
-V2 está pensado para clasificar mucho volumen, como lo haría quien vende piezas sueltas en BrickLink. Admite hasta diez capas, lleva su propio ordenador y trabaja a granel `[F]`. Un equipo de FLL necesita otra cosa:
+## 2. Who we are designing for
 
-| | Venta de piezas en BrickLink | Equipo de FLL o club escolar |
+V2 is designed to sort large volumes, as someone selling loose parts on BrickLink would. It supports up to ten layers, carries its own computer and works in bulk `[F]`. An FLL team needs something else:
+
+| | Selling parts on BrickLink | FLL team or school club |
 |---|---|---|
-| Objetivo | Separar miles de referencias y colores | Devolver cada pieza a su compartimento |
-| Volumen | Decenas de miles de piezas | Uno o varios sets de unas 500 piezas |
-| Cajas útiles | 54 con 3 capas, 90 con 5 | 12 por pasada; 24 si hace falta |
-| Altura de carga | 1,45 m con 3 capas; 1,77 m con 5 | Al alcance de una persona de 9 a 16 años |
-| Ordenador | Dedicado, siempre encendido | El portátil del equipo |
-| Quién la mantiene | Un aficionado con experiencia | Estudiantes, con un adulto |
-| Espacio | Un taller | Un aula compartida: hay que poder guardarla |
+| Goal | Separate thousands of part numbers and colors | Return each piece to its compartment |
+| Volume | Tens of thousands of pieces | One or several sets of about 500 pieces |
+| Useful bins | 54 with 3 layers, 90 with 5 | 12 per pass; 24 if needed |
+| Loading height | 1.45 m with 3 layers; 1.77 m with 5 | Within reach of someone aged 9 to 16 |
+| Computer | Dedicated, always on | The team's laptop |
+| Who maintains it | An experienced hobbyist | Students, with an adult |
+| Space | A workshop | A shared classroom: it must be possible to put it away |
 
-### Un cambio importante en FLL
+### An important change in FLL
 
-La temporada 2026–2027, BIOGLOW, será **la última de FIRST LEGO League** `[F]`. FIRST anunció nuevos programas para 2027–2028, compatibles con los sets SPIKE hasta 2028–2029. LEGO Education organizará su propia competición. Los productos SPIKE se retiraron de la venta el 30 de junio de 2026.
+The 2026–2027 season, BIOGLOW, will be **the last FIRST LEGO League season** `[F]`. FIRST has announced new programs for 2027–2028, compatible with SPIKE sets until 2028–2029. LEGO Education will run its own competition. SPIKE products were withdrawn from sale on 30 June 2026.
 
-Para `tinysorter` tiene dos lecturas:
+For `tinysorter` this has two sides:
 
-- Los sets ya no se reponen con facilidad, así que **mantenerlos completos vale más que antes**.
-- El público puede reducirse. Conviene definirlo como «equipos de FLL, sus sucesores y robótica escolar con LEGO», no solo como FLL.
+- Sets are no longer easy to replace, so **keeping them complete is worth more than before**.
+- The audience may shrink. It is better defined as "FLL teams, their successors and school robotics with LEGO", not just FLL.
 
-Fuentes: [FIRST LEGO League](https://www.firstinspires.org/programs/fll/), [programas K-8 de FIRST](https://www.firstinspires.org/programs/k-8), [LEGO Education](https://education.lego.com/en-us/first-lego-league/partnership-update/).
+Sources: [FIRST LEGO League](https://www.firstinspires.org/programs/fll/), [FIRST K-8 programs](https://www.firstinspires.org/programs/k-8), [LEGO Education](https://education.lego.com/en-us/first-lego-league/partnership-update/).
 
-### Cuánto tardaría con un set
+### How long one set would take
 
-De un set SPIKE Prime, unas 490 piezas pueden pasar por la máquina ([sección 3](#3-qué-piezas-de-un-set-fll-admite)). A 4 piezas por minuto (PPM) son 2 horas; a 5,5 PPM, hora y media; a 7 PPM, 1 hora y 10 minutos `[C]`.
+About 490 pieces of a SPIKE Prime set can go through the machine ([section 3](#3-which-pieces-of-an-fll-set-it-accepts)). At 4 pieces per minute (PPM) that is 2 hours; at 5.5 PPM, an hour and a half; at 7 PPM, 1 hour and 10 minutes `[C]`.
 
-Un equipo ordenando a mano puede ser más rápido `[E]`. La máquina aporta otra cosa: trabaja sin supervisión constante, no se cansa y es un proyecto educativo en sí misma. **No debemos venderla como un ahorro de tiempo sin haberlo medido.**
+A team sorting by hand may be faster `[E]`. The machine offers something else: it works without constant supervision, it does not get tired and it is an educational project in itself. **We should not sell it as a time saver without having measured it.**
 
-## 3. Qué piezas de un set FLL admite
+## 3. Which pieces of an FLL set it accepts
 
-V2 acepta piezas de hasta **80 mm en cualquier dirección**. El embudo de media (12 cajas) está pensado para piezas de 64 mm de ancho y el de tercio (18 cajas) para 48 mm `[F]`. El software usa como límite 80 mm con 12 cajas y 50 mm con 18; por encima, descarta la pieza `[F]`.
+V2 accepts pieces up to **80 mm in any direction**. The half-size funnel (12 bins) is designed for pieces 64 mm wide and the third-size one (18 bins) for 48 mm `[F]`. The software uses a limit of 80 mm with 12 bins and 50 mm with 18; above that, it discards the piece `[F]`.
 
-Contrastamos ese límite con el [inventario del set SPIKE Prime 45678](https://brickset.com/inventories/45678-1). Lista 557 piezas de 98 diseños; LEGO declara 528. Un módulo Technic (M) mide 8 mm `[C]`:
+We checked that limit against the [inventory of the SPIKE Prime set 45678](https://brickset.com/inventories/45678-1). It lists 557 pieces of 98 designs; LEGO states 528. One Technic module (M) is 8 mm `[C]`:
 
-| Dimensión mayor | Piezas | Ejemplos | ¿Pasa por la máquina? |
+| Largest dimension | Pieces | Examples | Does it go through the machine? |
 |---|---:|---|---|
-| Hasta 48 mm | 434 (78 %) | Pasadores, casquillos, engranajes, ejes cortos, ladrillos | Sí |
-| De 49 a 80 mm | 64 (11 %) | Vigas 7M y 9M, ejes 7M a 9M, vigas en ángulo, marco 5×7 | **Sí, con 12 cajas.** Con 18, V2 las descarta. Se exceptúan 8 ruedas de Ø56 |
-| Más de 80 mm | 32 (6 %) | Vigas 11M (88 mm), 13M (104) y 15M (120); eje 11M; marcos 7×11 y 11×15; panel 11×19; placa 2×16 | **No.** Se guardan a mano |
-| Nunca, por material o tipo | 27 (5 %) | Neumáticos, correas, mangueras, amortiguadores, bola, motores, sensores, hub, batería y cable | **No.** Se apartan antes |
+| Up to 48 mm | 434 (78%) | Pins, bushings, gears, short axles, bricks | Yes |
+| 49 to 80 mm | 64 (11%) | 7M and 9M beams, 7M to 9M axles, angled beams, 5×7 frame | **Yes, with 12 bins.** With 18, V2 discards them. The exception is 8 Ø56 wheels |
+| Over 80 mm | 32 (6%) | 11M (88 mm), 13M (104) and 15M (120) beams; 11M axle; 7×11 and 11×15 frames; 11×19 panel; 2×16 plate | **No.** They are put away by hand |
+| Never, because of material or type | 27 (5%) | Tires, belts, hoses, shock absorbers, ball, motors, sensors, hub, battery and cable | **No.** They are set aside first |
 
-Conclusiones:
+Conclusions:
 
-- **El 88 % del set, 490 piezas, puede pasar por la máquina** `[C]`. Las 67 restantes son las más grandes y las más fáciles de reconocer a simple vista.
-- **Hay que usar 12 cajas, no 18.** Con 18 se perderían las vigas y los ejes medianos.
-- **Hay 16 piezas de 72 mm en zona dudosa**: vigas 9M, ejes 9M y vigas dobles en ángulo. El software de V2 las admite con 12 cajas, pero su documentación recomienda no pasar de 64 mm en ese embudo `[F]`. Hay que ensayarlas.
-- **La goma es el mayor riesgo.** Un neumático se frena contra la pared fija del canal y no cae solo. V2 lo describe como «la forma más repetida en que se para una máquina» `[F]`.
-- Las 8 ruedas de Ø56 parecen llevar la goma moldeada en la llanta. Hay que confirmarlo con el set en la mano `[E]`.
-- **Las piezas unidas no se identifican.** Un pasador metido en una viga se ve como un solo objeto.
+- **88% of the set, 490 pieces, can go through the machine** `[C]`. The other 67 are the largest and the easiest to recognize at a glance.
+- **Use 12 bins, not 18.** With 18, the medium beams and axles would be lost.
+- **There are 16 pieces of 72 mm in a doubtful zone**: 9M beams, 9M axles and double angled beams. V2's software accepts them with 12 bins, but its documentation recommends staying at 64 mm or less in that funnel `[F]`. They need testing.
+- **Rubber is the biggest risk.** A tire stalls against the channel's fixed wall and does not drop on its own. V2 describes this as "the most frequently reported way a machine stops" `[F]`.
+- The 8 Ø56 wheels seem to have the rubber molded onto the rim. This must be confirmed with the set in hand `[E]`.
+- **Joined pieces are not identified.** A pin inside a beam looks like a single object.
 
-No hemos auditado los sets EV3 ni los modelos de misión de Challenge. Se les aplica la misma regla de 80 mm.
+We have not audited the EV3 sets or the Challenge mission models. The same 80 mm rule applies to them.
 
-### Reparto propuesto con 12 cajas
+> **Session 2:** [document 04](04-part-distributions-and-bin-sizing.md) repeats this check on 7,200 real pieces from 13 designs and on thousands of public sets.
 
-Once categorías y una caja de revisión cubren las 490 piezas que pueden pasar `[C]`:
+### Proposed layout with 12 bins
 
-| Caja | Contenido | Piezas |
+Eleven categories and one review bin cover the 490 pieces that can go through `[C]`:
+
+| Bin | Contents | Pieces |
 |---:|---|---:|
-| 1 | Pasadores | 191 |
-| 2 | Ladrillos, placas y azulejos | 66 |
-| 3 | Bloques cruzados y conectores | 63 |
-| 4 | Ejes cortos | 32 |
-| 5 | Vigas en ángulo y en T | 29 |
-| 6 | Casquillos, juntas y engranajes | 27 |
-| 7 | Ejes largos y bielas | 21 |
-| 8 | Marcos y paneles pequeños | 20 |
-| 9 | Vigas cortas | 13 |
-| 10 | Vigas medianas | 12 |
-| 11 | Llantas sin goma | 5 |
-| 12 | **Revisar a mano**: minifiguras, varios y todo lo no identificado | 11 o más |
+| 1 | Pins | 191 |
+| 2 | Bricks, plates and tiles | 66 |
+| 3 | Cross blocks and connectors | 63 |
+| 4 | Short axles | 32 |
+| 5 | Angled beams and T-beams | 29 |
+| 6 | Bushings, joints and gears | 27 |
+| 7 | Long axles and links | 21 |
+| 8 | Small frames and panels | 20 |
+| 9 | Short beams | 13 |
+| 10 | Medium beams | 12 |
+| 11 | Rims without rubber | 5 |
+| 12 | **Review by hand**: minifigures, miscellaneous and everything unidentified | 11 or more |
 
-Los pasadores son el 39 % de las piezas. Una **segunda pasada solo con la caja 1** los separa por tipo en unos 48 minutos a 4 PPM. Así se llega a más de 20 categorías con una sola capa y sin ningún servo.
+Pins are 39% of the pieces. A **second pass with only bin 1** separates them by type in about 48 minutes at 4 PPM. That gives more than 20 categories with a single layer and no servo.
 
-### Preparación antes de cargar
+### Preparation before loading
 
-1. Guardar aparte la electrónica y los cables.
-2. Retirar toda la goma: neumáticos, correas, mangueras y amortiguadores.
-3. Separar las piezas que estén unidas.
-4. Comprobar las piezas dudosas con una **plantilla de 80 mm**. Vale una bandeja con ese hueco interior o un eje 10L, que mide justo 80 mm.
-5. Cargar como máximo 1 kg cada vez `[E]`.
+1. Put away the electronics and cables.
+2. Remove all the rubber: tires, belts, hoses and shock absorbers.
+3. Separate any pieces that are joined.
+4. Check doubtful pieces with an **80 mm gauge**. A tray with that inside gap works, and so does a 10L axle, which is exactly 80 mm long.
+5. Load 1 kg at a time at most `[E]`.
 
-Fuentes: [preparar el LEGO][preparing], [cajas y límites en el software][binlayout].
+Sources: [preparing the LEGO][preparing], [bins and limits in the software][binlayout].
 
-## 4. Las siete ideas
+## 4. The seven ideas
 
-### Efecto de cada idea sobre una V2 de 1 capa
+### Effect of each idea on a 1-layer V2
 
-Se quitan los elementos del árbol de piezas y se recalcula la compra con paquetes enteros `[C]`. El neto suma lo que los sustituye y las partidas sin precio `[E]`.
+We remove the items from the parts tree and recalculate the purchase with whole packs `[C]`. The net figure adds what replaces them and the items without a price `[E]`.
 
-| Idea | Qué se elimina de V2 | USD | EUR | kg | Horas | Impresiones | Tornillos | Neto con sustitutos |
+| Idea | What is removed from V2 | USD | EUR | kg | Hours | Prints | Screws | Net, with replacements |
 |---|---|---:|---:|---:|---:|---:|---:|---:|
-| 1 | Marco y patas impresos, ruedas y conectores | −78 | −32 ¹ | −3,9 | −137 | −90 | −102 | ≈ −190 USD |
-| 2 y 3 | Compuerta, servo, placa de capa, cables planos, jaula y abrazadera | −88 | −58 | −0,3 | −14 | −21 | −32 | ≈ −110 USD |
-| 4 | Nada en C2–C4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
-| 5 | C1 y su tapa de carga; entra el trómel | −11 | −16 | −1,2 | −29 | −11 | −14 | **≈ +45 USD** |
-| 6 | Pasar de 3 capas a 1 | −79 | −98 | −4,6 | −167 | −132 | −226 | — |
-| 6 | Cajas impresas; entran vasos o cartón | 0 | 0 | −2,1 | −61 | −18 | 0 | ≈ −25 USD |
-| 7 | Orange Pi, su carcasa y accesorios | −115 | −333 ² | −0,2 | −8 | −12 | −22 | ≈ −245 USD |
-| 7 | Placa de control y su carcasa | −65 | −95 | −0,2 | −8 | −6 | −16 | ≈ −100 USD |
-| 7 | Fuente abierta y su carcasa | −63 | −56 | −0,4 | −12 | −5 | −16 | ≈ −10 USD |
-| 7 | NEMA 23 y sus engranajes | −43 | −39 | −0,1 | −3 | −5 | −15 | ≈ −20 USD |
+| 1 | Printed frame and legs, casters and connectors | −78 | −32 ¹ | −3.9 | −137 | −90 | −102 | ≈ −190 USD |
+| 2 and 3 | Door, servo, layer board, ribbon cables, cage and clamp | −88 | −58 | −0.3 | −14 | −21 | −32 | ≈ −110 USD |
+| 4 | Nothing in C2–C4 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| 5 | C1 and its bulk cap; the trommel comes in | −11 | −16 | −1.2 | −29 | −11 | −14 | **≈ +45 USD** |
+| 6 | Going from 3 layers to 1 | −79 | −98 | −4.6 | −167 | −132 | −226 | — |
+| 6 | Printed bins; cups or cardboard come in | 0 | 0 | −2.1 | −61 | −18 | 0 | ≈ −25 USD |
+| 7 | Orange Pi, its housing and accessories | −115 | −333 ² | −0.2 | −8 | −12 | −22 | ≈ −245 USD |
+| 7 | Control board and its housing | −65 | −95 | −0.2 | −8 | −6 | −16 | ≈ −100 USD |
+| 7 | Open power supply and its housing | −63 | −56 | −0.4 | −12 | −5 | −16 | ≈ −10 USD |
+| 7 | NEMA 23 and its gears | −43 | −39 | −0.1 | −3 | −5 | −15 | ≈ −20 USD |
 
-¹ El catálogo no da precio en euros para las ruedas. ² Incluye los 245 EUR del Orange Pi, que en dólares no tiene precio.
+¹ The catalog gives no euro price for the casters. ² Includes the 245 EUR for the Orange Pi, which has no dollar price.
 
-**Las filas no se pueden sumar.** Varias comparten tornillos y paquetes. El único total válido es el de las listas de la sección 7.
+**The rows cannot be added up.** Several share screws and packs. The only valid totals are those of the lists in section 7.
 
-### Idea 1. Lo que funciona no es lo que sujeta
+### Idea 1. What works is not what holds things up
 
-**Regla.** Las cargas van por material plano, rígido y barato. Solo se imprime lo que toca, guía, mueve o coloca piezas con precisión. Las piezas impresas son pequeñas y se cambian sin desmontar la estructura.
+**Rule.** Loads go through flat, stiff, cheap material. Only what touches, guides, moves or precisely locates pieces is printed. Printed parts are small and can be swapped without taking the structure apart.
 
-En V2, el 46 % de la masa impresa es estructura pura y otro 22 % mezcla las dos cosas `[C]`.
+In V2, 46% of the printed mass is pure structure and another 22% mixes both things `[C]`.
 
-- **Montaje.** Una base y una placa superior de contrachapado o MDF de 10 mm, unidas por laterales rectos. Desaparecen 39 de los 45 cortes de perfil y 54 tuercas en T `[C]`.
-- **Mantenimiento.** Cambiar un canal no afloja el marco. Las piezas se fijan con dos o tres tornillos y topes de posición.
-- **Riesgos.** V2 empezó con marcos de contrachapado y los abandonó: el material varía, es más débil, se comba y exigía una CNC grande `[F]`. Lo evitamos con cortes rectos que hace cualquier tienda, uniones con holgura ajustable y ninguna medida crítica que dependa del espesor del tablero. Hay que sellar los cantos contra la humedad.
-- **Excepción.** El estator seguirá sujetando su motor y su lámpara, porque la idea 4 pide no tocarlo.
-- **Veredicto.** Adoptar. Quien tenga perfil 2020 puede usarlo: la regla es separar funciones, no el material.
+- **Assembly.** A base and a top plate of 10 mm plywood or MDF, joined by straight side panels. 39 of the 45 extrusion cuts and 54 T-nuts disappear `[C]`.
+- **Maintenance.** Changing a channel does not loosen the frame. Parts are held with two or three screws and locating stops.
+- **Risks.** V2 started with plywood frames and dropped them: the material varies, is weaker, warps and needed a big CNC machine `[F]`. We avoid this with straight cuts that any shop can make, joints with adjustable clearance, and no critical dimension that depends on the board's thickness. The edges must be sealed against moisture.
+- **Exception.** The stator will still hold its motor and its lamp, because idea 4 asks us not to touch it.
+- **Verdict.** Adopt. Anyone who has 2020 extrusion can use it: the rule is about separating functions, not about the material.
 
-### Idea 2. Reducir lo que se mueve
+### Idea 2. Reduce what moves
 
-**Con una capa no hace falta ninguna compuerta.** La compuerta de V2 decide si la pieza se queda en una capa o sigue bajando. Si no hay más capas, una tolva de inclinación fija que gira hacia la caja correcta hace el mismo trabajo.
+**With one layer, no door is needed.** V2's door decides whether a piece stays in a layer or keeps falling. If there are no more layers, a chute with a fixed slope that turns toward the right bin does the same job.
 
-Desaparecen a la vez el servo, la compuerta y sus rodamientos, la placa adaptadora, `RIB1`, `RIB2`, la jaula y la abrazadera. También desaparece la razón del tope a 350°: ya no hay cable que romper. Además:
+The servo, the door and its bearings, the adapter board, `RIB1`, `RIB2`, the cage and the clamp all disappear at once. So does the reason for the hard stop at 350°: there is no cable left to break. In addition:
 
-- El motor de la tolva puede ir **debajo, fijo a la base**. Sobra el tren de engranajes superior con su ajuste vertical.
-- Un NEMA 17 debería bastar. El concepto `floating-chute-stack` estima 0,24 N·m por capa y ese motor da 0,42 N·m sin moverse `[F]`. Hay que comprobarlo en marcha `[E]`.
+- The chute motor can go **underneath, fixed to the base**. The top gear train and its vertical adjustment are no longer needed.
+- A NEMA 17 should be enough. The `floating-chute-stack` concept estimates 0.24 N·m per layer, and that motor gives 0.42 N·m at standstill `[F]`. It must be checked in motion `[E]`.
 
-**Cambio de software obligatorio.** V2 permite desactivar los servos con `--disable servos` `[F]`. Pero cuando descarta una pieza abre todas las compuertas y da la orden por cumplida **sin mover la tolva**. Lo hace si la pieza es demasiado grande, si no tiene caja, si no la identifica o si hay otra suelta en el canal. Sin compuertas, esa pieza caería en la última caja usada `[F]` `[C]`. Las cuatro ramas de [`positioning.py`][positioning] que descartan piezas deben apuntar antes a la caja de revisión.
+**Required software change.** V2 allows the servos to be disabled with `--disable servos` `[F]`. But when it discards a piece it opens every door and considers the order done **without moving the chute**. It does this if the piece is too big, if it has no bin, if it is not identified or if there is another loose piece in the channel. Without doors, that piece would fall into the last bin used `[F]` `[C]`. The four branches of [`positioning.py`][positioning] that discard pieces must first aim at the review bin.
 
-| Opción | Cajas | Servos | Riesgo |
+| Option | Bins | Servos | Risk |
 |---|---:|---:|---|
-| **1 capa, 1 pasada** | 12 | 0 | Bajo |
-| **1 capa, 2 pasadas** | Más de 20 categorías | 0 | Bajo. Cuesta tiempo, no piezas |
-| 2 capas con actuador fijo | 24 | **1** | Alto: poco espacio para la palanca |
+| **1 layer, 1 pass** | 12 | 0 | Low |
+| **1 layer, 2 passes** | More than 20 categories | 0 | Low. It costs time, not parts |
+| 2 layers with a fixed actuator | 24 | **1** | High: little room for the lever |
 
-Con dos capas basta **un** servo, no dos: la capa inferior siempre desvía, así que solo la superior necesita compuerta `[C]`. El software marca como inutilizable una capa sin servo, de modo que haría falta un pequeño sustituto que responda «cerrada» `[F]`.
+With two layers, **one** servo is enough, not two: the lower layer always diverts, so only the upper one needs a door `[C]`. The software marks a layer without a servo as unusable, so a small stand-in that answers "closed" would be needed `[F]`.
 
-**Veredicto.** Adoptar una capa y cero servos. Dejar las dos capas para después.
+**Verdict.** Adopt one layer and zero servos. Leave two layers for later.
 
-Fuentes: [`floating-chute-stack`][floating], [motores de V2][motorsdoc], [opciones de arranque][globalcfg], [`positioning.py`][positioning].
+Sources: [`floating-chute-stack`][floating], [V2 motors][motorsdoc], [startup options][globalcfg], [`positioning.py`][positioning].
 
-### Idea 3. Nada móvil sobre algo móvil
+> **Session 2:** the drum gives several layers with nothing moving on something that moves. Its servos are fixed, and its base motor is a NEMA 23.
 
-**Regla.** Ningún motor, sensor, cable, placa ni ajuste puede ir montado en una parte que gira.
+### Idea 3. Nothing that moves on something that moves
 
-La auditoría encontró [seis infracciones en V2](01-sorter-v2-audit.md#9-partes-móviles-montadas-sobre-partes-móviles), todas en la pila de tolvas:
+**Rule.** No motor, sensor, cable, board or adjustment may be mounted on a part that rotates.
 
-| Infracción de V2 | Con 1 capa | Con 2 capas y actuador fijo |
+The audit found [six violations in V2](01-sorter-v2-audit.md#9-moving-parts-mounted-on-moving-parts), all of them in the chute stack:
+
+| V2 violation | With 1 layer | With 2 layers and a fixed actuator |
 |---|---|---|
-| Servo sobre la tolva | Desaparece | Pasa al bastidor |
-| Compuerta con rodamientos | Desaparece | Queda una, sin electricidad |
-| Placa adaptadora | Desaparece | Desaparece |
-| `RIB2` entre tolvas | Desaparece | Desaparece |
-| `RIB1` flexionándose | Desaparece | Desaparece |
-| Embudo sujeto con guías flexibles | Se integra en la tolva | Se integra en cada tolva |
+| Servo on the chute | Goes away | Moves to the frame |
+| Door with bearings | Goes away | One remains, with no electricity |
+| Adapter board | Goes away | Goes away |
+| `RIB2` between chutes | Goes away | Goes away |
+| `RIB1` flexing | Goes away | Goes away |
+| Funnel held by brackets that flex | Built into the chute | Built into each chute |
 
-Con una capa se cumple al 100 %. Con dos queda una pieza móvil sobre otra, la compuerta, pero sin cables ni ajustes eléctricos.
+With one layer, the rule is met 100%. With two, one moving part remains on another, the door, but with no cables or electrical adjustments.
 
-En una V2 de 2 capas, quitar las compuertas y todo lo eléctrico que gira elimina 111 USD, 33 impresiones y 56 tornillos `[C]`. El concepto [`floating-chute-stack`](01-sorter-v2-audit.md#12-el-concepto-floating-chute-stack) explica cómo hacerlo, con el riesgo de espacio que describe su autor.
+In a 2-layer V2, removing the doors and everything electrical that rotates eliminates 111 USD, 33 prints and 56 screws `[C]`. The [`floating-chute-stack`](01-sorter-v2-audit.md#12-the-floating-chute-stack-concept) concept explains how to do it, with the space risk its author describes.
 
-**Veredicto.** Adoptar como norma de revisión: cualquier diseño que la incumpla necesita una justificación escrita.
+**Verdict.** Adopt as a review rule: any design that breaks it needs a written justification.
 
-### Idea 4. No tocar el núcleo de singulación
+### Idea 4. Leave the singulation core untouched
 
-Se conservan los rotores facetado y con aletas, el estator, las caídas de 80 mm y la lámpara de cámara. Son 21 diseños, 68 piezas, 2,1 kg y unas 71 horas para C2, C3 y C4 `[C]`. No incluyen las patas ni las guías de colocación, porque esas sí cambian: pasan a la estructura plana de la idea 1.
+The faceted and finned rotors, the stator, the 80 mm drops and the camera lamp stay. They are 21 designs, 68 parts, 2.1 kg and about 71 hours for C2, C3 and C4 `[C]`. That does not include the legs or layout guides, because those do change: they move to the flat structure of idea 1.
 
-| Configuración | Caídas que separan | Evidencia | Uso |
+| Configuration | Drops that separate | Evidence | Use |
 |---|---:|---|---|
-| C1 → C2 → C3 → C4 (V2) | 3 | Más del 99 % de separación, según V2 `[F]` | Referencia |
-| Trómel → C2 → C3 → C4 | 3 | Sin probar; conserva las etapas de V2 | Nivel B |
-| Trómel → C2 → C4 | 2 | V2 dice que «2 probablemente bastan». Una variante con cinta + un canal + C4 llegó a 2–4 PPM, y un segundo constructor informa de unas 4 PPM con menos dobles `[F]` | Nivel A |
+| C1 → C2 → C3 → C4 (V2) | 3 | More than 99% separation, according to V2 `[F]` | Reference |
+| Trommel → C2 → C3 → C4 | 3 | Untested; keeps V2's stages | Tier B |
+| Trommel → C2 → C4 | 2 | V2 says "2 likely sufficient". A variant with a belt + one channel + C4 reached 2–4 PPM, and a second builder reports about 4 PPM with fewer doubles `[F]` | Tier A |
 
-La variante de cinta es la mejor pista que tenemos: ya funciona con **un elevador que dosifica, un canal facetado y C4**, la misma disposición que el nivel A.
+The belt variant is the best lead we have: it already works with **an elevator that meters, one faceted channel and C4**, the same layout as tier A.
 
-- **Ahorro por quitar C3.** Solo 19 USD en compras, porque los paquetes ya están pagados, pero 0,9 kg, 30 horas y 29 impresiones `[C]`. También libera un motor y una cámara.
-- **Fallo P0 del estator.** Los cuatro taladros de Ø2,40 mm que fijan el motor están mal. Hay que repasarlos a Ø2,80 mm antes de montar ([detalle](01-sorter-v2-audit.md#10-fallos-y-cambios-pendientes)).
-- **Riesgo.** El programa enlaza la salida de C2 con la entrada de C3 `[F]`. Quitar C3 exige modificarlo.
-- **Veredicto.** Adoptar C2 y C4 sin cambios. Decidir C3 con un ensayo, dejando su hueco reservado en la placa.
+- **Saving from removing C3.** Only 19 USD in purchases, because the packs are already paid for, but 0.9 kg, 30 hours and 29 prints `[C]`. It also frees a motor and a camera.
+- **P0 stator fault.** The four Ø2.40 mm holes that hold the motor are wrong. They must be re-drilled to Ø2.80 mm before assembly ([details](01-sorter-v2-audit.md#10-open-faults-and-pending-changes)).
+- **Risk.** The program links C2's exit to C3's entrance `[F]`. Removing C3 means modifying it.
+- **Verdict.** Adopt C2 and C4 unchanged. Decide on C3 with a test, keeping its place reserved on the plate.
 
-Fuentes: [singulación][singulation], [variante de cinta][variants], obra de Marc y de otro constructor, y [control del alimentador][flow].
+Sources: [singulation][singulation], [belt variant][variants], by Marc and another builder, and [feeder control][flow].
 
-### Idea 5. Trómel con hélice interior
+### Idea 5. Trommel with an internal helix
 
-Tiene su propia sección: [5. El trómel](#5-el-trómel).
+It has its own section: [5. The trommel](#5-the-trommel).
 
-### Idea 6. Hacerla más pequeña
+### Idea 6. Make it smaller
 
-**La altura no es el problema con una sola capa.** Una V2 de 1 capa se carga a 1,13 m del suelo `[C]`, una altura que alcanza la mayoría de los estudiantes. Lo que mejora es la superficie, el peso y poder guardarla.
+**Height is not a problem with a single layer.** A 1-layer V2 is loaded at 1.13 m above the floor `[C]`, a height most students can reach. What improves is the footprint, the weight and being able to put it away.
 
-El tamaño de V2 lo fijan sus cajas. Para un set de 500 piezas sobran vasos de medio litro `[E]`:
+V2's size is set by its bins. For a 500-piece set, half-liter cups are more than enough `[E]`:
 
-| Vasos | Diámetro de cada uno | Diámetro exterior del anillo `[C]` |
+| Cups | Diameter of each | Outer diameter of the ring `[C]` |
 |---:|---:|---:|
 | 12 | 95 mm | **462 mm** |
 | 12 | 110 mm | 535 mm |
 | 18 | 95 mm | 642 mm |
 
-El alimentador de V2 ocupa 556 × 546 mm `[C]`, así que el anillo de 12 vasos cabe debajo sin sobresalir.
+V2's feeder occupies 556 × 546 mm `[C]`, so the ring of 12 cups fits underneath without sticking out.
 
-| | V2, 1 capa | `tinysorter`, nivel A `[E]` |
+| | V2, 1 layer | `tinysorter`, tier A `[E]` |
 |---|---|---|
-| Planta | 784 × 836 mm `[C]` | 560 × 560 mm, más unos 450 mm del trómel |
-| Placa del alimentador | 630 mm sobre el suelo `[C]` | Unos 330 mm sobre la mesa |
-| Boca de carga | 1.132 mm sobre el suelo `[C]` | Entre 300 y 400 mm sobre la mesa |
-| Punto más alto | 1.132 mm sobre el suelo `[C]` | Entre 690 y 740 mm sobre la mesa |
+| Footprint | 784 × 836 mm `[C]` | 560 × 560 mm, plus about 450 mm for the trommel |
+| Feeder plate | 630 mm above the floor `[C]` | About 330 mm above the table |
+| Loading mouth | 1,132 mm above the floor `[C]` | Between 300 and 400 mm above the table |
+| Highest point | 1,132 mm above the floor `[C]` | Between 690 and 740 mm above the table |
 
-En una mesa de 75 cm, la boca quedaría entre 1,05 y 1,15 m: **casi igual que en V2**. En un banco de 45 a 50 cm bajaría a 0,75–0,90 m, más cómodo para los más pequeños. Los supuestos son un vaso de 120 mm, una tolva a 35° y un trómel de 500 mm a 25° o 30°.
+On a 75 cm table, the mouth would be between 1.05 and 1.15 m: **almost the same as in V2**. On a 45 to 50 cm bench it would drop to 0.75–0.90 m, more comfortable for the youngest. The assumptions are a 120 mm cup, a chute at 35° and a 500 mm trommel at 25° or 30°.
 
-**Ese resultado depende del trómel.** Con C1 en su lugar, la boca subiría a unos 750 mm sobre la mesa, es decir, a 1,50 m del suelo `[C]` `[E]`. Son unos 40 cm más, y obligaría a usar un banco bajo.
+**That result depends on the trommel.** With C1 in its place, the mouth would rise to about 750 mm above the table, that is, 1.50 m above the floor `[C]` `[E]`. That is about 40 cm more, and it would force the use of a low bench.
 
-**Impresoras.** De los 21 diseños del núcleo, solo dos no caben en 220 mm: el estator y el soporte del motor `[C]`. El soporte se puede rediseñar. El estator hay que encargarlo a quien tenga una cama de 256 mm, o partirlo y volver a ensayar la singulación. En 180 mm no caben tampoco los rotores ni sus engranajes.
+**Printers.** Of the 21 core designs, only two do not fit in 220 mm: the stator and the motor bracket `[C]`. The bracket can be redesigned. The stator must be printed by someone with a 256 mm bed, or split and singulation tested again. In 180 mm, the rotors and their gears do not fit either.
 
-**Veredicto.** Adoptar. Todo lo nuevo se diseña para 220 × 220 mm; el estator es la única excepción declarada.
+**Verdict.** Adopt. Everything new is designed for 220 × 220 mm; the stator is the only declared exception.
 
-### Idea 7. Piezas simples y procesos baratos
+### Idea 7. Simple parts and cheap processes
 
-| Cambio | Ahorro | Condición o riesgo |
+| Change | Saving | Condition or risk |
 |---|---|---|
-| **Portátil en lugar de Orange Pi** | ≈ 245 USD | Hay instalador para Debian 12, Ubuntu 24.04 y Raspberry Pi OS. En Windows solo se documenta el arranque manual, y parte de los controles de cámara existen solo en Linux `[F]` |
-| **SKR Pico en lugar de la placa propia** | ≈ 100 USD | Cuatro motores en vez de cinco. Requiere cambios en el programa ([sección 6](#6-motores-y-skr-pico)) |
-| **Fuente externa de 24 V y 120 W** | ≈ 10 USD | El motivo es la **seguridad**: los estudiantes no manipulan la tensión de red. V2 midió 69,9 W de pico y recomienda 120 W `[F]` |
-| **Dos diámetros de tornillo** | 219 → 53–59 USD | M3 en 3 longitudes y M5 en 2, en vez de 18 medidas. V2 también prevé pasar uniones de M4 a M5 `[F]` |
-| **Menos cableado** | 170 → 70 USD | Lámparas y motor directos a los bornes de la placa |
-| **Probar una cámara barata en C4** | Hasta 89 USD | Primero, la tercera OV9732 del paquete, que V2 compra y no usa: coste cero. Después, una webcam del equipo |
-| **Cajas de cartón o vasos** | 2,1 kg y 61 h | V2 ya publica una [plantilla para cortar cartón][bins] `[F]` |
-| **Tableros cortados en 2D** | Incluido en la idea 1 | Cortes rectos y plantillas de taladrado |
+| **Laptop instead of the Orange Pi** | ≈ 245 USD | There is an installer for Debian 12, Ubuntu 24.04 and Raspberry Pi OS. On Windows only manual startup is documented, and some camera controls exist only on Linux `[F]` |
+| **SKR Pico instead of V2's own board** | ≈ 100 USD | Four motors instead of five. It needs changes in the program ([section 6](#6-motors-and-the-skr-pico)) |
+| **External 24 V, 120 W power supply** | ≈ 10 USD | The reason is **safety**: students do not handle mains voltage. V2 measured a 69.9 W peak and recommends 120 W `[F]` |
+| **Two screw diameters** | 219 → 53–59 USD | M3 in 3 lengths and M5 in 2, instead of 18 sizes. V2 also plans to move joints from M4 to M5 `[F]` |
+| **Less wiring** | 170 → 70 USD | Lamps and motor straight to the board's terminals |
+| **Try a cheap camera at C4** | Up to 89 USD | First, the third OV9732 in the pack, which V2 buys and does not use: zero cost. Then, a webcam the team already has |
+| **Cardboard bins or cups** | 2.1 kg and 61 h | V2 already publishes a [template for cutting cardboard][bins] `[F]` |
+| **Boards cut in 2D** | Included in idea 1 | Straight cuts and drilling templates |
 
-**Rendimiento del portátil.** V2 publica medidas de su detector en un Mac Mini (60–76 imágenes por segundo sin aceleración) y en un Orange Pi 5 (12–21 sin ella, 42–46 con ella) `[F]`. No las hay de un portátil corriente. Lo esperable es que supere al Orange Pi sin aceleración, pero hay que medirlo `[E]`.
+**Laptop performance.** V2 publishes measurements of its detector on a Mac Mini (60–76 images per second without acceleration) and on an Orange Pi 5 (12–21 without it, 42–46 with it) `[F]`. There are none for an ordinary laptop. We would expect it to beat the Orange Pi without acceleration, but it must be measured `[E]`.
 
-Tres precisiones que cambian lo que parecía obvio:
+Three details that change what seemed obvious:
 
-- **Una webcam 1080p de marca no es una alternativa barata.** La Logitech C920 cuesta unos 70–85 USD, casi como el módulo 4K de 89 USD. Una 720p como la C270 cuesta 20–25 USD `[F]`.
-- **La fuente externa no ahorra casi nada.** Se elige por seguridad y por evitar una carcasa.
-- **Quitar algunos tornillos no ahorra; quitar una medida, sí.** V2 paga 219 USD de tornillería y usa 68 USD `[C]`.
+- **A branded 1080p webcam is not a cheap alternative.** The Logitech C920 costs about 70–85 USD, almost as much as the 89 USD 4K module. A 720p one such as the C270 costs 20–25 USD `[F]`.
+- **The external power supply saves almost nothing.** We choose it for safety and to avoid a housing.
+- **Removing some screws saves nothing; removing a size does.** V2 pays 219 USD for fasteners and uses 68 USD `[C]`.
 
-Autorroscar en plástico ahorra insertos, pero solo sirve para uniones que se abren pocas veces `[E]`. Lo que un equipo desmonte cada semana debe llevar inserto o tuerca. V2 tiene un caso ambiguo: en una variante los tornillos autorroscantes funcionaron y en otra no agarraron `[F]`.
+Self-tapping into plastic saves inserts, but it only suits joints that are opened a few times `[E]`. Whatever a team takes apart every week should have an insert or a nut. V2 has an ambiguous case: in one variant the self-tapping screws worked and in another they did not hold `[F]`.
 
-**Veredicto.** Adoptar todo salvo la cámara, que depende de un ensayo.
+**Verdict.** Adopt everything except the camera, which depends on a test.
 
-Fuentes: [medida de consumo][kvdd], [instalación en Linux][linux], [arranque manual][swreadme], [rendimiento del detector][detector], [variantes][variants], [piezas impresas][printed].
+Sources: [power measurement][kvdd], [Linux installation][linux], [manual startup][swreadme], [detector performance][detector], [variants][variants], [printed parts][printed].
 
-## 5. El trómel
+## 5. The trommel
 
-### Qué es y qué sustituye
+> **Session 2:** "trommel" is the wrong name, because this tube does not sieve. [Document 03](03-inverted-drum-architecture-and-cost.md#9-the-rotary-tube-with-an-internal-helix) renames it, corrects its cost and tests its geometry. It also adds a second candidate, the tilted open spiral cone.
 
-Un tubo inclinado que gira, con una **hélice pegada en su interior**. Recoge piezas de un depósito bajo y las sube poco a poco hasta el primer canal. Es lo contrario de un tornillo de Arquímedes: gira el tubo entero, no un eje central. Una sola pieza en movimiento, sin eslabones.
+### What it is and what it replaces
 
-| | C1 con tapa de carga (V2) | Cinta con topes (variante) | Trómel |
+A tilted tube that rotates, with a **helix fixed to its inside wall**. It picks pieces up from a low hopper and lifts them little by little to the first channel. It is the opposite of an Archimedes screw: the whole tube turns, not a central shaft. A single moving part, with no links.
+
+| | C1 with bulk cap (V2) | Belt with catches (variant) | Trommel |
 |---|---|---|---|
-| Sustituye a | — | C1 y C2 | C1 |
-| Boca de carga sobre el bastidor de V2 de 1 capa | 1,13 m | Baja | Unos 0,70 m `[C]` |
-| Impresión | 1,2 kg y 29 h `[C]` | Eslabones, pasadores y bastidor | Unos 0,5 kg `[E]` |
-| Evidencia | La configuración estándar | 200 h de ensayo y 2–4 PPM | **Ninguna** |
-| Problemas conocidos | Hay que cargar a 1,13 m | La cinta patinaba y un atasco partió el eje `[F]` | Dosificación, ruido y enredos `[E]` |
-| Coste frente a C1 | — | Sin datos | **Unos 45 USD más** `[E]` |
+| Replaces | — | C1 and C2 | C1 |
+| Loading mouth on the frame of a 1-layer V2 | 1.13 m | Low | About 0.70 m `[C]` |
+| Printing | 1.2 kg and 29 h `[C]` | Links, pins and frame | About 0.5 kg `[E]` |
+| Evidence | The standard configuration | 200 h of testing and 2–4 PPM | **None** |
+| Known problems | Must be loaded at 1.13 m | The belt slipped and a jam broke the shaft `[F]` | Metering, noise and tangles `[E]` |
+| Cost compared with C1 | — | No data | **About 45 USD more** `[E]` |
 
-### Geometría
+### Geometry
 
-Diseño de partida: tubo de PVC de desagüe de 200 mm, unos 192 mm de interior y 500 mm de largo.
+Starting design: 200 mm PVC drainpipe, about 192 mm inside and 500 mm long.
 
-- **Paso de la hélice: 100 mm o más.** Una pieza de 80 mm debe caber entre dos aletas.
-- **Núcleo libre: 113 mm o más.** Es la diagonal de una pieza de 80 × 80 mm. Un tubo de 200 mm admite aletas de hasta 39 mm. Uno de 160 mm solo admite aletas de 20 mm.
-- **Holgura entre aleta y tubo: 1 mm como máximo.** El elemento LEGO más fino mide 3,2 mm y se colaría por una rendija mayor. Conviene sellar la unión.
-- **Elevación.** A 25°, un tubo de 500 mm sube 211 mm; a 30°, 250 mm `[C]`.
+- **Helix pitch: 100 mm or more.** An 80 mm piece must fit between two flights.
+- **Free core: 113 mm or more.** That is the diagonal of an 80 × 80 mm piece. A 200 mm tube allows flights up to 39 mm. A 160 mm one only allows 20 mm flights.
+- **Gap between flight and tube: 1 mm at most.** The thinnest LEGO element is 3.2 mm and would slip through a larger gap. The joint should be sealed.
+- **Lift.** At 25°, a 500 mm tube lifts 211 mm; at 30°, 250 mm `[C]`.
 
-### Física
+### Physics
 
-**Velocidad.** La velocidad crítica es aquella a la que las piezas se pegan a la pared por efecto centrífugo: *n* = 42,3 / √*D*, con *D* en metros. Para 192 mm son 96 rpm `[C]`. A 6 rpm o menos estamos en el 6 %: las piezas resbalan y ruedan, no se centrifugan.
+**Speed.** The critical speed is the one at which pieces stick to the wall by centrifugal effect: *n* = 42.3 / √*D*, with *D* in meters. For 192 mm that is 96 rpm `[C]`. At 6 rpm or less we are at 6%: the pieces slide and roll, they are not centrifuged.
 
-**Sin aletas no hay ascenso.** En la tolva de V2 las piezas se atascaban a 13°; a 25°, una pieza que perdía velocidad ya no volvía a resbalar; por eso se eligieron 30° `[F]`. Un tubo liso inclinado más de unos 25° empieza a devolverlas abajo `[E]`. Es la aleta radial la que forma un bolsillo y evita el retroceso.
+**Without flights there is no climb.** On V2's chute, pieces got stuck at 13°; at 25°, a piece that lost speed would not slide again, which is why 30° was chosen `[F]`. A smooth tube tilted more than about 25° starts to send them back down `[E]`. It is the radial flight that forms a pocket and prevents the slide back.
 
-**Ángulo máximo.** Con aletas, el límite no es que la pieza ruede hacia atrás: la hélice la retiene en teoría hasta unos 80° `[C]`. El límite es que **el bolsillo se vacía por encima de la aleta** a medida que aumenta la inclinación. Volumen útil por vuelta, en cm³, con tubo de 192 mm y paso de 100 mm `[C]`:
+**Maximum angle.** With flights, the limit is not the piece rolling back: in theory the helix holds it up to about 80° `[C]`. The limit is that **the pocket empties over the flight** as the tilt increases. Useful volume per turn, in cm³, with a 192 mm tube and a 100 mm pitch `[C]`:
 
-| Altura de la aleta | 15° | 20° | 25° | 30° | 35° | 45° |
+| Flight height | 15° | 20° | 25° | 30° | 35° | 45° |
 |---:|---:|---:|---:|---:|---:|---:|
 | 15 mm | 24 | 17 | **14** | 11 | 9 | 6 |
 | 25 mm | 84 | 61 | **48** | 39 | 32 | 22 |
 | 40 mm | 249 | 195 | **152** | 122 | 100 | 69 |
 
-Entre 25° y 35° es un intervalo razonable. Proponemos 25° de partida y un soporte ajustable de 15° a 35°.
+Between 25° and 35° is a reasonable range. We propose 25° as a starting point and a stand adjustable from 15° to 35°.
 
-**El problema es dosificar, no la capacidad.** Con unos 3 cm³ por pieza a granel `[E]`, un bolsillo lleno lleva hasta 5 piezas con aletas de 15 mm y hasta 16 con aletas de 25 mm. Como cada vuelta descarga un bolsillo, bastan entre **0,25 y 1,5 rpm** de media para alimentar 4–7 PPM `[C]`. Un trómel demasiado eficaz inundaría C2. Por eso conviene usar aletas bajas y mover el tubo a impulsos, solo cuando la cámara vea libre la entrada de C2. El programa de V2 ya trata C1 así, y prevé que ese motor mueva algo distinto de un rotor, como una cinta `[F]`.
+**The problem is metering, not capacity.** At about 3 cm³ per piece in bulk `[E]`, a full pocket carries up to 5 pieces with 15 mm flights and up to 16 with 25 mm flights. Since each turn unloads one pocket, between **0.25 and 1.5 rpm** on average is enough to feed 4–7 PPM `[C]`. A trommel that works too well would flood C2. That is why low flights are better, moving the tube in pulses only when the camera sees C2's entrance clear. V2's program already treats C1 this way, and it allows for that motor to move something other than a rotor, such as a belt `[F]`.
 
-**Piezas difíciles** `[E]`:
+**Difficult pieces** `[E]`:
 
-- Las placas y los azulejos planos pueden pegarse a una pared lisa. Los empuja la aleta; una pared con textura ayuda.
-- Los pasadores pequeños se cuelan por cualquier rendija entre la aleta y el tubo.
-- Marcos, ganchos y ejes con engranajes pueden enredarse. Hay que cargar poco y retirar antes las piezas grandes.
+- Flat plates and tiles can stick to a smooth wall. The flight pushes them; a textured wall helps.
+- Small pins slip through any gap between the flight and the tube.
+- Frames, hooks and axles with gears can tangle. Load a little at a time and remove large pieces first.
 
-**Ruido.** V2 descartó los canales vibratorios porque eran ruidosos, aunque separaban bien `[F]`. El plástico rodando dentro de un tubo de PVC puede sonar mucho. Ayudan girar despacio, forrar el tubo por fuera y usar aletas flexibles. Hay que medirlo antes de decidir.
+**Noise.** V2 dropped vibrating channels because they were loud, even though they separated well `[F]`. Plastic rolling inside a PVC tube can be very loud. Turning slowly, lining the outside of the tube and using flexible flights all help. It must be measured before deciding.
 
-**Par y motor.** Un kilo de piezas desplazado del centro pide unos 0,5 N·m. Sumando el arranque desde el depósito y un margen de tres, el tubo necesita entre 2 y 5 N·m `[C]` `[E]`. Un motorreductor de 24 V con tornillo sin fin y un rodillo de fricción los da de sobra. Un NEMA 17 con rodillo de 25 mm daría unos 2 N·m, justo en el límite: sirve para ensayar.
+**Torque and motor.** A kilogram of pieces off-center needs about 0.5 N·m. Adding the pull out of the hopper and a margin of three, the tube needs between 2 and 5 N·m `[C]` `[E]`. A 24 V worm gearmotor and a friction roller provide that easily. A NEMA 17 with a 25 mm roller would give about 2 N·m, right at the limit: good enough for testing.
 
-**Seguridad.** Un tubo que gira junto a un depósito puede atrapar dedos. Proponemos arrastre por **fricción**, que patina si algo se bloquea, una protección transparente y un botón de parada accesible.
+**Safety.** A tube turning next to a hopper can trap fingers. We propose a **friction** drive, which slips if something blocks, a clear guard and an accessible stop button.
 
-### ¿Puede cribar las piezas grandes?
+### Can it screen out large pieces?
 
-En parte. Unos agujeros de 50–54 mm en el tramo superior dejarían caer las piezas buenas y llevarían las demás a una bandeja de rechazo. Pero un agujero selecciona por la **segunda** dimensión más grande, no por la longitud. Una viga de 15M mide 120 × 8 × 8 mm y pasa de punta.
+Partly. Holes of 50–54 mm in the upper section would let the good pieces fall and take the rest to a reject tray. But a hole selects by the **second** largest dimension, not by length. A 15M beam measures 120 × 8 × 8 mm and goes through end first.
 
-En el set SPIKE, solo **6 de las 32 piezas largas (19 %)** se rechazarían de forma fiable `[C]`. Las ruedas de Ø56 y los neumáticos grandes también quedarían fuera, pero no los pequeños. **La criba es una ayuda, no un sustituto de la plantilla de 80 mm.**
+In the SPIKE set, only **6 of the 32 long pieces (19%)** would be rejected reliably `[C]`. The Ø56 wheels and the large tires would also stay out, but not the small ones. **Screening helps, but it does not replace the 80 mm gauge.**
 
-### Construcción barata
+### Cheap construction
 
-| Elemento | Propuesta |
+| Element | Proposal |
 |---|---|
-| Tubo | PVC de desagüe de 200 mm. Un retal de 500 mm basta |
-| Hélice | Segmentos impresos atornillados, o tira flexible de TPU o goma pegada. Los segmentos caben en cualquier cama |
-| Apoyo | Cuatro rodillos con rodamientos 608. V2 compra 20 y usa 5 |
-| Arrastre | Rodillo de goma o junta tórica sobre el tubo. Evita imprimir una corona dentada grande |
-| Cuna | Contrachapado, con ángulo ajustable |
+| Tube | 200 mm PVC drainpipe. A 500 mm offcut is enough |
+| Helix | Printed segments screwed in place, or a glued flexible strip of TPU or rubber. The segments fit on any bed |
+| Support | Four rollers with 608 bearings. V2 buys 20 and uses 5 |
+| Drive | Rubber roller or O-ring on the tube. It avoids printing a large ring gear |
+| Cradle | Plywood, with adjustable angle |
 
-### Veredicto
+### Verdict
 
-**Prototipar antes de dibujar la máquina.** La idea baja la boca de carga unos 40 cm y encaja con las ideas 1 y 3. Pero no ahorra dinero y no tiene ninguna prueba detrás. Un prototipo a escala real cuesta unos 80 USD y responde las tres dudas: dosificación, ruido y enredos.
+**Prototype it before drawing the machine.** The idea lowers the loading mouth by about 40 cm and fits ideas 1 and 3. But it does not save money and has no evidence behind it. A full-scale prototype costs about 80 USD and answers the three doubts: metering, noise and tangles.
 
-Si falla, **se vuelve a C1 sin cambiar el resto**, aunque la boca de carga sube unos 40 cm. En V2, C1 solo avanza o se detiene, así que puede moverse con el mismo motorreductor.
+If it fails, **we go back to C1 without changing the rest**, although the loading mouth rises by about 40 cm. In V2, C1 only moves forward or stops, so the same gearmotor can drive it.
 
-Fuentes: [ángulo de la tolva de V2][sorterdoc], [variante de cinta][variants], [primeros alimentadores][feederexp], [control del alimentador][flow] y [su configuración][flowcfg].
+Sources: [V2 chute angle][sorterdoc], [belt variant][variants], [first feeders][feederexp], [feeder control][flow] and [its configuration][flowcfg].
 
-## 6. Motores y SKR Pico
+## 6. Motors and the SKR Pico
 
-La SKR Pico controla **cuatro** motores paso a paso. V2 necesita cinco. Por eso sus primeras máquinas usaban dos de estas placas `[F]`.
+> **Session 2:** the control board is an [open decision](03-inverted-drum-architecture-and-cost.md#11-electronics-an-open-decision). This section stays as a reference for the SKR Pico.
 
-### La cuenta
+The SKR Pico drives **four** stepper motors. V2 needs five. That is why its first machines used two of these boards `[F]`.
 
-| Configuración | Trómel o C1 | C2 | C3 | C4 | Tolva | Total | ¿Cabe? |
+### The count
+
+| Configuration | Trommel or C1 | C2 | C3 | C4 | Chute | Total | Does it fit? |
 |---|---|:-:|:-:|:-:|:-:|:-:|---|
-| V2 | Paso a paso | ● | ● | ● | ● | **5** | No |
-| Trómel paso a paso con el resto intacto | Paso a paso | ● | ● | ● | ● | **5** | **No** |
-| **Opción 1:** trómel paso a paso, sin C3 | Paso a paso | ● | — | ● | ● | **4** | Sí, sin margen |
-| **Opción 2:** trómel de corriente continua, con C3 | Corriente continua | ● | ● | ● | ● | **4** | Sí, sin margen |
-| Nivel A con trómel de corriente continua | Corriente continua | ● | — | ● | ● | **3** | Sí, y sobra uno |
+| V2 | Stepper | ● | ● | ● | ● | **5** | No |
+| Stepper trommel, everything else intact | Stepper | ● | ● | ● | ● | **5** | **No** |
+| **Option 1:** stepper trommel, no C3 | Stepper | ● | — | ● | ● | **4** | Yes, with no spare |
+| **Option 2:** DC trommel, with C3 | DC motor | ● | ● | ● | ● | **4** | Yes, with no spare |
+| Tier A with a DC trommel | DC motor | ● | — | ● | ● | **3** | Yes, with one spare |
 
-**Sustituir C1 por un trómel no ahorra un motor por sí solo.** Hay que quitar C3 o usar un motor de corriente continua.
+**Replacing C1 with a trommel does not save a motor on its own.** You have to remove C3 or use a DC motor.
 
-| | Opción 1: paso a paso | Opción 2: corriente continua |
+| | Option 1: stepper | Option 2: DC motor |
 |---|---|---|
-| A favor | Velocidad exacta, puede girar al revés para desatascar y tiene límite de corriente | Libera un driver y es barato |
-| En contra | Obliga a renunciar a C3 | Solo arranca y para. No invierte el giro sin un puente en H |
-| Conexión | Conector E0 | Salida de potencia HE0, con diodo de protección y fusible |
+| For | Exact speed, can reverse to clear jams and has a current limit | Frees a driver and is cheap |
+| Against | Forces us to give up C3 | Only starts and stops. It cannot reverse without an H-bridge |
+| Connection | E0 connector | HE0 power output, with a flyback diode and a fuse |
 
-**Recomendación.** Ensayar el trómel con un motor paso a paso, porque permite explorar velocidades. Montar la máquina con la opción 2: deja un driver libre en el nivel A y permite añadir C3 después **sin cambiar de placa**.
+**Recommendation.** Test the trommel with a stepper, because it lets us explore speeds. Build the machine with option 2: it leaves a free driver in tier A and lets us add C3 later **without changing the board**.
 
-### Cambios necesarios en el programa
+### Changes needed in the program
 
-- El arranque exige los cinco motores por su nombre: `c_channel_1`, `c_channel_2`, `c_channel_3`, `carousel` y `chute`. Si falta alguno, se detiene con el error «Missing required steppers» `[F]`. **Las dos opciones necesitan ese parche** en [`motors.py`][motorspy].
-- El firmware asigna los nombres por perfil: alimentador o distribución, no los dos a la vez. Hace falta un perfil nuevo con ambos.
-- Sin C3, el control de C2 debe mirar la entrada de C4.
+- Startup requires all five motors by name: `c_channel_1`, `c_channel_2`, `c_channel_3`, `carousel` and `chute`. If one is missing, it stops with the error "Missing required steppers" `[F]`. **Both options need that patch** in [`motors.py`][motorspy].
+- The firmware assigns names by profile: feeder or distribution, not both at once. A new profile with both is needed.
+- Without C3, C2's control must look at C4's entrance.
 
-### Diferencias entre las placas
+### Differences between the boards
 
-Comparamos el [perfil de V2 para la SKR Pico][skrh], el de su [placa propia][v12h] y la [documentación del fabricante](https://github.com/bigtreetech/SKR-Pico):
+We compared [V2's profile for the SKR Pico][skrh], the one for its [own board][v12h] and the [manufacturer's documentation](https://github.com/bigtreetech/SKR-Pico):
 
-| Función | Placa de V2 | SKR Pico | Solución |
+| Function | V2's board | SKR Pico | Solution |
 |---|---|---|---|
-| Motores | 5 | 4 | Ver la cuenta anterior |
-| Detección de bloqueo (StallGuard) | 5 señales DIAG | El perfil de V2 la desactiva: `STEPPER_DIAG_PINS = {-1, -1, -1, -1}` | Desactivarla también en la configuración de C4, donde V2 la activa por defecto |
-| Referencia de la tolva | Final de carrera | Final de carrera. Entrada 3, GPIO16 (E0-STOP) | Funciona sin cambios |
-| Salidas para LED | 2 reguladas | `LED_OUTPUT_COUNT = 0` | Conectar las lámparas a **HB (GPIO21)**. Para regular el brillo desde la interfaz hace falta un cambio pequeño en el firmware |
-| Motor del trómel | — | **HE0 (GPIO23)** | Diodo de protección externo y fusible |
-| Ventilador | — | GPIO17 | Queda **siempre encendido**. Reservarlo para refrigerar los drivers |
-| Servos | PCA9685 en la placa | Módulo PCA9685 externo en GPIO0 y GPIO1, o conector SERVOS (GPIO29) con un parche | Solo en el nivel C |
+| Motors | 5 | 4 | See the count above |
+| Stall detection (StallGuard) | 5 DIAG signals | V2's profile disables it: `STEPPER_DIAG_PINS = {-1, -1, -1, -1}` | Also disable it in C4's configuration, where V2 enables it by default |
+| Chute homing | Limit switch | Limit switch. Input 3, GPIO16 (E0-STOP) | Works unchanged |
+| LED outputs | 2, dimmable | `LED_OUTPUT_COUNT = 0` | Connect the lamps to **HB (GPIO21)**. Dimming from the interface needs a small firmware change |
+| Trommel motor | — | **HE0 (GPIO23)** | External flyback diode and fuse |
+| Fan | — | GPIO17 | It stays **always on**. Reserve it for cooling the drivers |
+| Servos | PCA9685 on the board | External PCA9685 module on GPIO0 and GPIO1, or the SERVOS connector (GPIO29) with a patch | Tier C only |
 
-Cuatro trampas que conviene conocer:
+Four traps worth knowing:
 
-1. **`FAN0` no sirve para las lámparas.** El firmware lo enciende en cada arranque para refrigerar la placa `[F]`.
-2. **Los nombres no coinciden.** El `FAN0` del firmware está rotulado **FAN1** en la placa `[F]`.
-3. **Un comentario de V2 es erróneo.** Llama «neopixel» a la salida GPIO21, que es la de la cama caliente (HB). El conector RGB es GPIO24 `[F]`.
-4. **La placa sí puede detectar bloqueos.** Tiene puentes DIAG para cada motor, pero comparten pin con el final de carrera de ese eje: se usa una cosa o la otra `[F]`. Como solo necesitamos un final de carrera, en el futuro se podrían habilitar tres ejes con un cambio en el firmware `[E]`.
+1. **`FAN0` is no good for the lamps.** The firmware turns it on at every start to cool the board `[F]`.
+2. **The names do not match.** The firmware's `FAN0` is labeled **FAN1** on the board `[F]`.
+3. **One V2 comment is wrong.** It calls the GPIO21 output "neopixel", but that is the heated bed output (HB). The RGB connector is GPIO24 `[F]`.
+4. **The board can detect stalls.** It has DIAG jumpers for each motor, but they share a pin with that axis's limit switch: you use one or the other `[F]`. Since we only need one limit switch, three axes could be enabled in the future with a firmware change `[E]`.
 
-**Potencias.** El fabricante da un máximo de 70 W para HE0 y 240 W para HB a 24 V `[F]`. Las tres lámparas suman unos 27 W `[C]`. No publica el límite de las salidas de ventilador, así que no las usamos para cargas. También recomienda ventilación a partir de 0,8 A por motor; la tolva usa unos 0,94 A con el ajuste de V2 `[C]`.
+**Power ratings.** The manufacturer gives a maximum of 70 W for HE0 and 240 W for HB at 24 V `[F]`. The three lamps add up to about 27 W `[C]`. It does not publish the limit of the fan outputs, so we do not use them for loads. It also recommends cooling from 0.8 A per motor; the chute uses about 0.94 A at V2's setting `[C]`.
 
-**Detalle de compra.** La fuente GST120A24-P1M lleva un conector de 5,5 × **2,5** mm. Los conectores que usa V2 son de 5,5 × 2,1 mm y no encajan bien.
+**Buying detail.** The GST120A24-P1M power supply has a 5.5 × **2.5** mm plug. The connectors V2 uses are 5.5 × 2.1 mm and do not mate well.
 
-Fuentes: [placa de control de V2][pico], [preguntas frecuentes de la SKR Pico](https://support.biqu3d.com/hc/en-us/articles/6339966579865-SKR-PICO-V1-0-FAQs), [firmware][firmware].
+Sources: [V2 control board][pico], [SKR Pico FAQ](https://support.biqu3d.com/hc/en-us/articles/6339966579865-SKR-PICO-V1-0-FAQs), [firmware][firmware].
 
-## 7. Listas de materiales comparadas
+## 7. Bills of materials compared
 
-### Qué es cada nivel
+### What each tier is
 
-| | V2, 1 capa | A · Lite | B · Core | C · 2 capas |
+| | V2, 1 layer | A · Lite | B · Core | C · 2 layers |
 |---|---|---|---|---|
-| Alimentador | C1–C4 | Trómel + C2 + C4 | Trómel (o C1) + C2 + C3 + C4 | Igual que B |
-| Cajas | 12 o 18 | 12 | 12 o 18 | 24 a 36 |
-| Servos | 1, sobre la tolva | **0** | **0** | 1, fijo al bastidor |
-| Motores paso a paso | 5 | 3 (o 4) | 4 | 4 |
-| Placa | Propia de V2 | SKR Pico | SKR Pico | SKR Pico |
-| Ordenador | Orange Pi 5 | Del equipo | Del equipo | Del equipo |
-| Cámara de C4 | 4K | La OV9732 sobrante | 4K, si la barata no basta | 4K |
-| Estructura | Perfil 2020 y nudos impresos | Tablero plano | Tablero plano | Tablero plano |
-| Impresión | 10,6 kg · 351 h `[C]` | ≈ 2,9 kg · 100 h `[E]` | ≈ 3,8 kg · 130 h `[E]` | ≈ 4,7 kg · 160 h `[E]` |
+| Feeder | C1–C4 | Trommel + C2 + C4 | Trommel (or C1) + C2 + C3 + C4 | Same as B |
+| Bins | 12 or 18 | 12 | 12 or 18 | 24 to 36 |
+| Servos | 1, on the chute | **0** | **0** | 1, fixed to the frame |
+| Stepper motors | 5 | 3 (or 4) | 4 | 4 |
+| Board | V2's own | SKR Pico | SKR Pico | SKR Pico |
+| Computer | Orange Pi 5 | The team's | The team's | The team's |
+| C4 camera | 4K | The spare OV9732 | 4K, if the cheap one is not enough | 4K |
+| Structure | 2020 extrusion and printed joints | Flat board | Flat board | Flat board |
+| Printing | 10.6 kg · 351 h `[C]` | ≈ 2.9 kg · 100 h `[E]` | ≈ 3.8 kg · 130 h `[E]` | ≈ 4.7 kg · 160 h `[E]` |
 
-El nivel B con C1 en lugar del trómel también cabe en la SKR Pico, pero solo si C1 usa el motor de corriente continua.
+Tier B with C1 instead of the trommel also fits on the SKR Pico, but only if C1 uses the DC motor.
 
-### Coste por partidas, en USD
+### Cost by item, in USD
 
-Precios del catálogo de V2 en paquetes enteros `[C]`, precios encontrados en tiendas `[F]` y estimaciones `[E]`:
+V2 catalog prices in whole packs `[C]`, prices found in shops `[F]` and estimates `[E]`:
 
-| Partida | V2, 1 capa | A | B | C |
+| Item | V2, 1 layer | A | B | C |
 |---|---:|---:|---:|---:|
-| Motores | 93 | 43 | 54 | 72 |
-| Placa de control y drivers | 147 | 45 | 45 | 53 |
-| Ordenador y accesorios | 256 | 21 | 21 | 21 |
-| Cámaras | 119 | 30 | 119 | 119 |
-| Alimentación | 45 | 55 | 55 | 64 |
-| Rodamientos y plato giratorio | 73 | 41 | 41 | 55 |
-| Tornillería | 219 | 53 | 59 | 69 |
-| Ruedas o pies | 60 | 6 | 6 | 6 |
-| Transmisión de la tolva | 10 | 10 | 10 | 10 |
-| Cableado, LED y conectores | 170 | 70 | 72 | 72 |
-| Estructura y protecciones | 155 | 106 | 106 | 192 |
-| Trómel, sin motor | 0 | 57 | 57 | 57 |
-| Cajas | 0 ³ | 10 | 15 | 25 |
-| Filamento | 187 | 54 | 72 | 90 |
-| **Total USD** | **1.534** | **601** | **732** | **904** |
-| **Total EUR** | **1.689** | **647** | **782** | **953** |
-| Diferencia frente a V2 | — | −61 % | −52 % | −41 % |
-| Parte estimada `[E]` | 26 % | 18 % | 16 % | 17 % |
-| **Presupuesto prudente**, USD ⁴ | 1.804 | **731** | **881** | **1.079** |
-| **Presupuesto prudente**, EUR ⁴ | 1.982 | **784** | **940** | **1.136** |
+| Motors | 93 | 43 | 54 | 72 |
+| Control board and drivers | 147 | 45 | 45 | 53 |
+| Computer and accessories | 256 | 21 | 21 | 21 |
+| Cameras | 119 | 30 | 119 | 119 |
+| Power | 45 | 55 | 55 | 64 |
+| Bearings and Lazy Susan | 73 | 41 | 41 | 55 |
+| Fasteners | 219 | 53 | 59 | 69 |
+| Casters or feet | 60 | 6 | 6 | 6 |
+| Chute transmission | 10 | 10 | 10 | 10 |
+| Wiring, LEDs and connectors | 170 | 70 | 72 | 72 |
+| Structure and guards | 155 | 106 | 106 | 192 |
+| Trommel, without motor | 0 | 57 | 57 | 57 |
+| Bins | 0 ³ | 10 | 15 | 25 |
+| Filament | 187 | 54 | 72 | 90 |
+| **Total USD** | **1,534** | **601** | **732** | **904** |
+| **Total EUR** | **1,689** | **647** | **782** | **953** |
+| Difference from V2 | — | −61% | −52% | −41% |
+| Estimated share `[E]` | 26% | 18% | 16% | 17% |
+| **Prudent budget**, USD ⁴ | 1,804 | **731** | **881** | **1,079** |
+| **Prudent budget**, EUR ⁴ | 1,982 | **784** | **940** | **1,136** |
 
-³ Sin las 18 cajas impresas, que suman 2,1 kg. ⁴ Total más un 15 % de imprevistos y 40 de envíos `[E]`. Los totales pueden variar en una unidad por el redondeo. Filamento en bobinas enteras de 1 kg a 18 USD: 3 bobinas en A (≈ 2,9 kg), 4 en B (≈ 3,8 kg) y 5 en C (≈ 4,7 kg).
+³ Without the 18 printed bins, which add 2.1 kg. ⁴ Total plus 15% for contingencies and 40 for shipping `[E]`. Totals may be off by one because of rounding. Filament in whole 1 kg spools at 18 USD: 3 spools in A (≈ 2.9 kg), 4 in B (≈ 3.8 kg) and 5 in C (≈ 4.7 kg).
 
-Para comparar: V2 declara entre 1.400 y 1.700 USD para 1 capa `[F]`.
+For comparison: V2 states 1,400 to 1,700 USD for 1 layer `[F]`.
 
-Si la cámara barata supera el ensayo, el nivel B baja a unos **643 USD**. La impresora y las herramientas no están incluidas en ningún caso. **Un equipo sin portátil debe sumar unos 245 USD** por el Orange Pi y sus accesorios.
+If the cheap camera passes its test, tier B drops to about **643 USD**. Printer and tools are never included. **A team without a laptop must add about 245 USD** for the Orange Pi and its accessories.
 
-### Precios nuevos utilizados
+### New prices used
 
-| Artículo | Precio usado | Otros precios vistos |
+| Item | Price used | Other prices seen |
 |---|---|---|
-| SKR Pico | 35,68 USD, [precio de lanzamiento](https://www.cnx-software.com/2022/01/27/btt-skr-pico-a-raspberry-pi-rp2040-based-3d-printer-control-board/); 28,25 EUR en [TinyTronics](https://www.tinytronics.nl/en/development-boards/3d-printing/bigtreetech-skr-pico-v1.0-3d-printer-motherboard) | 26,58 USD en oferta y 55,68 sin ella en la [tienda del fabricante](https://biqu.equipment/products/btt-skr-pico-v1-0), más envío |
-| Fuente GST120A24-P1M, 24 V y 120 W | 42,90 USD en [Bravo Electro](https://bravoelectro.com/gst120a24-p1m.html) | 47,35 USD en [Future Electronics](https://www.futureelectronics.com/p/electromechanical--power-supplies--ac-dc/gst120a24-p1m-mean-well-3139014) |
-| Motorreductor JGY-370 de 24 V | 17,42 USD en [eBay](https://www.ebay.com/itm/389472735954) | 15,29 USD en [Ozrobotics](https://ozrobotics.com/shop/worm-geared-motor-brush-motor-jgy-370-self-locking-low-speed-worm-gear-24v/) |
-| Contrachapado de 122 × 250 cm y 10 mm | 61,99 EUR en [Leroy Merlin](https://www.leroymerlin.es/productos/tablero-de-contrachapado-crudo-122x250x1-cm-anchoxaltoxgrosor-18896535.html) | 36 EUR el de 9 mm en [Obramat](https://www.obramat.es/productos/tablero-contrachapado-de-pino-fenolico-244x122x0-9cm-25150650.html) |
-| Tubo de PVC de 200 mm, 3 m | 41,90 EUR en [Leroy Merlin](https://www.leroymerlin.pt/produtos/tubo-de-pvc-saneamento-sn02-200mm-3m-19386465.html) | Solo se usan 0,5 m: un retal sale casi gratis |
-| Webcams, para el ensayo | No incluidas | [C270](https://www.walmart.com/ip/17616997), 19,98 USD; [C920](https://www.walmart.com/ip/Logitech-C920-HD-Pro-Webcam/19721137), 74 USD |
+| SKR Pico | 35.68 USD, [launch price](https://www.cnx-software.com/2022/01/27/btt-skr-pico-a-raspberry-pi-rp2040-based-3d-printer-control-board/); 28.25 EUR at [TinyTronics](https://www.tinytronics.nl/en/development-boards/3d-printing/bigtreetech-skr-pico-v1.0-3d-printer-motherboard) | 26.58 USD on sale and 55.68 regular price at the [manufacturer's shop](https://biqu.equipment/products/btt-skr-pico-v1-0), plus shipping |
+| GST120A24-P1M power supply, 24 V and 120 W | 42.90 USD at [Bravo Electro](https://bravoelectro.com/gst120a24-p1m.html) | 47.35 USD at [Future Electronics](https://www.futureelectronics.com/p/electromechanical--power-supplies--ac-dc/gst120a24-p1m-mean-well-3139014) |
+| 24 V JGY-370 gearmotor | 17.42 USD on [eBay](https://www.ebay.com/itm/389472735954) | 15.29 USD at [Ozrobotics](https://ozrobotics.com/shop/worm-geared-motor-brush-motor-jgy-370-self-locking-low-speed-worm-gear-24v/) |
+| 122 × 250 cm plywood, 10 mm | 61.99 EUR at [Leroy Merlin](https://www.leroymerlin.es/productos/tablero-de-contrachapado-crudo-122x250x1-cm-anchoxaltoxgrosor-18896535.html) | 36 EUR for the 9 mm one at [Obramat](https://www.obramat.es/productos/tablero-contrachapado-de-pino-fenolico-244x122x0-9cm-25150650.html) |
+| 200 mm PVC tube, 3 m | 41.90 EUR at [Leroy Merlin](https://www.leroymerlin.pt/produtos/tubo-de-pvc-saneamento-sn02-200mm-3m-19386465.html) | Only 0.5 m is used: an offcut is almost free |
+| Webcams, for the test | Not included | [C270](https://www.walmart.com/ip/17616997), 19.98 USD; [C920](https://www.walmart.com/ip/Logitech-C920-HD-Pro-Webcam/19721137), 74 USD |
 
-**Cómo se obtuvieron.** Los precios de CNX Software, Ozrobotics y Walmart se leyeron en su página. Los demás, y los límites de potencia de la SKR Pico, proceden de los resultados de un buscador, porque esas páginas bloquean la lectura automática. Hay que confirmarlos antes de comprar.
+**How we got them.** The CNX Software, Ozrobotics and Walmart prices were read on their pages. The others, and the SKR Pico's power limits, come from search engine results, because those pages block automated reading. Confirm them before buying.
 
-Estimaciones `[E]` incluidas en A, B y C: escuadras y tirafondos, 20 USD; protección transparente, 20; hub y cable USB, 21; conectores, 8; transmisión de la tolva, 10; rodillos y arrastre del trómel, 12; pies, 6; conector de alimentación, 5; vasos o cartón, 10 a 25. El nivel C lleva dos tableros, más escuadras y protecciones (30 USD cada partida) y un módulo PCA9685 (8 USD).
+Estimates `[E]` included in A, B and C: brackets and wood screws, 20 USD; clear guard, 20; USB hub and cable, 21; connectors, 8; chute transmission, 10; trommel rollers and drive, 12; feet, 6; power connector, 5; cups or cardboard, 10 to 25. Tier C has two boards, more brackets and guards (30 USD each) and a PCA9685 module (8 USD).
 
-### El efecto de los paquetes
+### The effect of packs
 
-Una sola máquina paga muchos restos. **Si tres equipos compran juntos, las piezas de V2 pasan de 942 a 679 USD por máquina y la tornillería, de 219 a 110 USD** `[C]`. Organizar una compra por club o por región ahorra tanto como varias decisiones de diseño.
+A single machine pays for a lot of leftovers. **If three teams buy together, V2's parts go from 942 to 679 USD per machine and the fasteners, from 219 to 110 USD** `[C]`. Organizing a purchase by club or region saves as much as several design decisions.
 
-### Qué pierde, qué conserva y qué hay que probar
+### What each tier loses and keeps, and what must be tested
 
-| Nivel | Conserva de V2 | Pierde | Probar antes de fijar el CAD |
+| Tier | Keeps from V2 | Loses | Test before freezing the CAD |
 |---|---|---|---|
-| **A** | C2, C4, lámparas, identificación y homing | C3, bandeja de descarte, detección de bloqueos y cámara 4K | Separación con dos caídas, trómel, cámara barata, tolva sin compuerta y caja de revisión |
-| **B** | Las tres caídas y toda la óptica | Bandeja de descarte y detección de bloqueos | Trómel, tolva sin compuerta y caja de revisión |
-| **C** | Lo mismo que B | Sencillez: vuelve una compuerta | Todo lo de B y la palanca del actuador en 20 mm de hueco |
+| **A** | C2, C4, lamps, identification and homing | C3, reject tray, stall detection and 4K camera | Separation with two drops, trommel, cheap camera, chute without a door and review bin |
+| **B** | All three drops and all the optics | Reject tray and stall detection | Trommel, chute without a door and review bin |
+| **C** | Same as B | Simplicity: a door comes back | Everything in B, and the actuator lever in a 20 mm gap |
 
-## 8. Montaje y mantenimiento
+## 8. Assembly and maintenance
 
-| Tarea | V2 | `tinysorter`, objetivo de diseño `[E]` |
+| Task | V2 | `tinysorter`, design target `[E]` |
 |---|---|---|
-| Orden de montaje | El marco completo primero y las tolvas después, dentro de la torre cerrada `[F]` | Módulos independientes que se prueban en la mesa |
-| Cable plano en la torre | Conectores difíciles de alcanzar; J3 y J4 se confunden `[F]` | No existe |
-| Fatiga por flexión | `RIB1` se dobla en cada giro `[F]` | Ningún cable cruza una unión giratoria |
-| Desatascar la tolva | Acceso a través de la torre | La tolva se levanta con la mano |
-| Cambiar un canal | Atornillado sobre una interfaz de 3,1 kg | Dos o tres tornillos y topes de posición |
-| Herramientas | Varias llaves para 18 medidas, y soldador para 115 insertos | Dos llaves y unos 40 insertos |
-| Tensión de red | Se cablea la toma con fusible `[F]` | Solo se enchufa una fuente certificada |
-| Atasco | StallGuard detiene el motor `[F]` | Al principio, por cámara y tiempo de espera |
+| Assembly order | The complete frame first and the chutes afterwards, inside the closed tower `[F]` | Independent modules tested on the bench |
+| Ribbon cable in the tower | Sockets are hard to reach; J3 and J4 get swapped `[F]` | Does not exist |
+| Bending fatigue | `RIB1` bends on every turn `[F]` | No cable crosses a rotating joint |
+| Clearing a jam in the chute | Access through the tower | The chute lifts out by hand |
+| Changing a channel | Screwed to a 3.1 kg interface | Two or three screws and locating stops |
+| Tools | Several wrenches for 18 sizes, and a soldering iron for 115 inserts | Two wrenches and about 40 inserts |
+| Mains voltage | The fused inlet is wired by hand `[F]` | You only plug in a certified power supply |
+| Jam | StallGuard stops the motor `[F]` | At first, by camera and timeout |
 
-**Requisito propuesto:** sustituir cualquier módulo en 10 minutos con una sola herramienta y sin tocar otro módulo.
+**Proposed requirement:** replace any module in 10 minutes with a single tool and without touching another module.
 
-La pérdida de StallGuard es un retroceso real. Un motor que se bloquea pierde la posición sin avisar. Lo compensamos volviendo a la referencia de la tolva cada cierto número de piezas y vigilando los tiempos.
+Losing StallGuard is a real step back. A motor that stalls loses its position without warning. We make up for it by re-homing the chute every so many pieces and watching the times.
 
-## 9. Pruebas antes del CAD
+## 9. Tests before CAD
 
-Los umbrales son propuestas `[E]` que el equipo debe confirmar. Las primeras cinco pruebas deciden la arquitectura.
+The thresholds are proposals `[E]` that the team must confirm. The first five tests decide the architecture.
 
-| # | Pregunta | Montaje mínimo | Se acepta si | Decide |
+| # | Question | Minimum setup | Accepted if | Decides |
 |---:|---|---|---|---|
-| **P1** | ¿Bastan dos caídas? | C2 y C4 de V2, alimentados a mano y a impulsos | Como mucho un 2 % de piezas dobles en 200 | Nivel A o B |
-| **P2** | ¿Dosifica el trómel? | Tubo de 200 mm, aletas de 15 y 25 mm, de 15° a 35°, motor paso a paso | Entre 1 y 6 piezas por impulso y ningún atasco en 30 minutos | Trómel o C1 |
-| **P3** | ¿Es tolerable el ruido? | El mismo tubo, con y sin forro | 60 dB(A) o menos a 1 m | Trómel o C1 |
-| **P4** | ¿Funciona la tolva sin compuerta? | Tolva a 30°, 35° y 40° con 12 vasos | 196 de 200 piezas en su vaso | Altura de la máquina |
-| **P5** | ¿Basta una cámara barata? | OV9732, webcam del equipo e IMX415 ante las mismas 100 piezas | Como mucho 3 aciertos menos que la 4K | 89 USD |
-| P6 | ¿Puede con ello un portátil corriente? | Detectores de V2 sin aceleración | 10 imágenes por segundo por cámara o más | Ordenador |
-| P7 | ¿Se descartan bien las piezas? | Parche de la caja de revisión | 50 de 50 descartes en su caja | Seguridad de los datos |
-| P8 | ¿Arranca con 4 motores? | SKR Pico con el parche de motores | Homing y giro de los cuatro, 100 arranques | Placa |
-| P9 | ¿Aguantan las salidas? | Lámparas en HB y motor en HE0, 1 hora | Menos de 60 °C | Cableado |
-| P10 | ¿Basta un NEMA 17 en la tolva? | Tolva con carga simulada | 1.000 movimientos sin perder pasos | Motor |
-| P11 | ¿Es rígido el tablero? | Placa de 560 mm con 10 kg | Menos de 0,5 mm de flecha | Espesor |
-| P12 | ¿Aguanta el taladro del estator? | Cilindros de prueba a Ø2,40 y Ø2,80 | 10 montajes sin rajarse | Fallo P0 |
-| P13 | ¿Pasa un set real? | Set SPIKE Prime completo, preparado según la sección 3 | Menos de 3 paradas por set | Validación final |
-| P14 | ¿Es seguro el arrastre? | Bloquear el tubo con una varilla de madera | El rodillo patina sin romperla | Protecciones |
+| **P1** | Are two drops enough? | V2's C2 and C4, fed by hand and in pulses | At most 2% doubles in 200 pieces | Tier A or B |
+| **P2** | Does the trommel meter? | 200 mm tube, 15 and 25 mm flights, 15° to 35°, stepper motor | 1 to 6 pieces per pulse and no jams in 30 minutes | Trommel or C1 |
+| **P3** | Is the noise tolerable? | The same tube, with and without lining | 60 dB(A) or less at 1 m | Trommel or C1 |
+| **P4** | Does the chute work without a door? | Chute at 30°, 35° and 40° with 12 cups | 196 of 200 pieces in their cup | Height of the machine |
+| **P5** | Is a cheap camera enough? | OV9732, the team's webcam and IMX415, with the same 100 pieces | At most 3 fewer hits than the 4K | 89 USD |
+| P6 | Can an ordinary laptop handle it? | V2's detectors without acceleration | 10 images per second per camera or more | Computer |
+| P7 | Are pieces discarded properly? | Review-bin patch | 50 of 50 discards in their bin | Data reliability |
+| P8 | Does it start with 4 motors? | SKR Pico with the motor patch | Homing and rotation of all four, 100 starts | Board |
+| P9 | Do the outputs hold up? | Lamps on HB and motor on HE0, 1 hour | Below 60 °C | Wiring |
+| P10 | Is a NEMA 17 enough for the chute? | Chute with a simulated load | 1,000 moves without losing steps | Motor |
+| P11 | Is the board stiff enough? | 560 mm plate with 10 kg | Less than 0.5 mm of deflection | Thickness |
+| P12 | Does the stator hole hold up? | Test cylinders at Ø2.40 and Ø2.80 | 10 assemblies without cracking | P0 fault |
+| P13 | Does a real set go through? | Complete SPIKE Prime set, prepared as in section 3 | Fewer than 3 stops per set | Final validation |
+| P14 | Is the drive safe? | Block the tube with a wooden dowel | The roller slips without breaking it | Guards |
 
-P1 y P4 no necesitan electrónica nueva. P2 y P3 comparten montaje. **Este primer bloque cuesta unos 80 USD para el trómel, más dos canales impresos**, y puede evitar rediseñar la máquina entera.
+P1 and P4 need no new electronics. P2 and P3 share a setup. **This first block costs about 80 USD for the trommel, plus two printed channels**, and it can save redesigning the whole machine.
 
-## 10. Límites del análisis
+> **Session 2:** the [mechanical tests in document 03](03-inverted-drum-architecture-and-cost.md#15-mechanical-tests) replace P2, P3, P4, P10 and P11.
 
-- No hay ningún prototipo. Las cifras de rendimiento son de V2 o de sus variantes.
-- El volumen por pieza, el llenado de los bolsillos, los umbrales y las alturas de la máquina nueva son estimaciones.
-- El reparto por tamaños depende de un inventario publicado por terceros. Conviene contar un set real.
-- La clasificación necesita internet. Las fotos de cada pieza se envían a un servicio externo `[F]`; muchos centros filtran la red.
-- Los precios cambian. Los del catálogo son de septiembre y octubre de 2026.
+## 10. Limits of the analysis
 
-Las decisiones que se derivan de este análisis se proponen en el [ADR 0001](../adr/0001-fll-scope-and-design-principles.md).
+- There is no prototype. The performance figures are V2's or its variants'.
+- Volume per piece, pocket filling, thresholds and the new machine's heights are estimates.
+- The breakdown by size depends on an inventory published by a third party. It is worth counting a real set.
+- Sorting needs the internet. Photos of each piece are sent to an external service `[F]`; many schools filter their network.
+- Prices change. The catalog's are from September and October 2026.
+
+The decisions that follow from this analysis are proposed in [ADR 0001](../adr/0001-fll-scope-and-design-principles.md).
 
 [preparing]: https://github.com/basicallysource/sorter-v2/blob/767e94b1789fe7e40f5cbba011f35b667406f727/docs/src/content/sorter/preparing-lego.md
 [binlayout]: https://github.com/basicallysource/sorter-v2/blob/767e94b1789fe7e40f5cbba011f35b667406f727/software/sorter/backend/irl/bin_layout.py

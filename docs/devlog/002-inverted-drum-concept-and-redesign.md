@@ -1,85 +1,92 @@
-# Devlog 002 · El tambor invertido
+# Devlog 002 · Inverted drum, real part data and English unification
 
-Fecha: 2026-12-24. Fase: investigación previa al CAD.
-Orquestador: Orchestrator (Neon). Ejecutor: Claude Opus 5.6.
+Date: 2026-12-24. Phase: pre-CAD research.
+Orchestrator: Orchestrator (Neon). Executors: Claude Opus 5.6 (analysis + 4 translated files), Orchestrator (Neon) with explicit owner approval (remaining 8 files after Opus rate limit).
 
-**Resumen.** Un [boceto de una página](../concepts/idea-tinysorter.pdf) cambió la arquitectura. En lugar de una tolva que gira entre cajas fijas, gira el tambor de cajas y todo lo demás se queda quieto. Los cálculos lo respaldan: 30 cajas por unos 647 USD todo nuevo, frente a 12 por 601 en la propuesta anterior. No se ha construido ni ensayado nada.
+**Summary.** A [one-page sketch](../concepts/idea-tinysorter.pdf) inverted the architecture: rotate the passive bin drum instead of the chute. Physics, cost checks and a 7,200-piece real-data study ([document 04](../research/04-part-distributions-and-bin-sizing.md)) back it up. After owner refinements (`3+1` levels, rotating 2020 shaft, NEMA 23, 24-slot modular grid, non-Amazon EU/global sourcing at **~310–350 EUR** all new `[E]`), the entire repository was unified in English and audited. Nothing has been physically built or tested yet.
 
-![Boceto del tambor invertido](../concepts/idea-tinysorter.png)
+![Inverted drum sketch](../concepts/idea-tinysorter.png)
 
-## Qué hicimos
+## What we did
 
-1. **Leer el boceto.** Comprobamos que el PDF no contiene datos personales, lo convertimos a imagen y anotamos lo que deja abierto: el número de columnas, si el mástil gira y qué es el quinto compartimento.
-2. **Calcular el tambor.** Masa, inercia, par, desequilibrio y flexión del mástil, con 6 y con 8 columnas. Un NEMA 17 con correa basta.
-3. **Calcular la caída.** Una pieza llega al cuarto nivel a 3,2 m/s. Sin forro rebotaría casi 19 cm.
-4. **Poner a prueba el tubo helicoidal.** La geometría dice que rechaza marcos y placas anchas, pero no vigas largas.
-5. **Abrir la factura.** Explicamos partida a partida los 601 USD de la sesión 1 y rehicimos el presupuesto de dos formas: todo nuevo y aprovechando lo que ya se tiene.
-6. **Comparar placas de control** sin elegir ninguna.
+1. **Parsed the concept sketch.** Verified the PDF held zero personal metadata, rendered the PNG and logged its open readings.
+2. **Modeled the drum and drop chute.** Checked mass, inertia, torque, imbalance, shaft bending and bounce (`4+1` modeled; `3+1` added). A 2020 gantry beam slashes bending from 2.1 mm to 0.13 mm.
+3. **Tested the helical tube mathematically.** Sagitta math shows it rejects wide frames and plates, **not** long 1D beams, and rubber climbs instead of sliding. Added the owner's **tilted open spiral cone** (~30–40°) as a co-candidate.
+4. **Analyzed real part distributions ([document 04](../research/04-part-distributions-and-bin-sizing.md)).** Parsed 13 anonymized competitive robotics attachment designs (7,200 pieces) and compared them against 584 official Rebrickable sets (286,682 pieces) using LDraw bounding geometry: **93.3% pass V2's untouched 80 mm C-channels** (90.4%–97.6% publicly), **67.1%** are black or gray, and **Light Bluish Gray (19.9%)** sits just ΔE 2.4 from V2's ash-gray channel.
+5. **Audited vendor markups and licensing.** Counted **150 Amazon links out of 226 vendor URLs (66.4%)** in V2's catalog, rebuilt a realistic non-Amazon EU/global estimate (**~310–350 EUR** all new `[E]`, with ~240–280 EUR noted only as an optimistic stretch scenario), and verified in `sorter-v2` git history (2,565 non-merge commits) and license files that **`Basically Technologies LLC`** is the licensor with substantial community contributions (Spencer Hubert 1,591, balloon/basically-balloon 490, Marc Neuhaus 328, plus others).
+6. **Unified the repository in English.** After Claude Opus 5.6 hit its 5-hour Claude API limit mid-translation (4 of 12 files finished on disk: `.gitignore`, `ATTRIBUTION.md`, `01`, `02`), the orchestrator paused without switching providers silently and—with explicit owner permission—finished translating and updating the remaining 8 files directly (`03`, `04`, `ADR 0001`, `ADR 0002`, `Devlog 001`, `Devlog 002`, `methodology.md`, `README.md`).
 
-El detalle está en el [documento 03](../research/03-inverted-drum-architecture-and-cost.md).
+## Why the architecture changed
 
-## Por qué cambió la arquitectura
+In Session 1, agents optimized *inside* V2's rotating-chute paradigm and cut down to one layer to avoid moving parts on moving parts. Total cost dropped, yet cost per bin stayed worse than a 54-bin V2.
 
-En la sesión 1, los agentes tomaron la tolva giratoria de V2 como punto de partida. Para no poner nada móvil sobre algo móvil recortaron la máquina hasta una sola capa. El resultado era más barato, pero cada caja costaba más que en una V2 de tres capas con 54 cajas.
+The owner stepped outside the paradigm: **flip what moves**. Spinning passive bins keeps every servo, flap, PCB and wire stationary across any number of levels.
 
-La persona responsable no recortó: **le dio la vuelta**. Si lo que gira son las cajas, los servos y los cables pueden estar quietos con uno, cuatro o cinco niveles. Es la lección más importante del experimento hasta ahora, y está explicada en la [metodología](../agents/methodology.md#sesión-2-qué-observamos).
+## What we measured
 
-## Qué medimos
+No hardware tests yet—only digital parsing, geometry and calculations. Cardboard tests D1–D3 and the hardened P5 camera test come next.
 
-Nada. Todo son cálculos y estimaciones. Los ensayos D1 a D3 se pueden hacer con cartón y un móvil.
+## What we decided
 
-## Qué decidimos
-
-| Decisión | Quién | ADR |
+| Decision | Who | ADR |
 |---|---|---|
-| Estudiar el tambor invertido como arquitectura principal | La persona responsable | [0002](../adr/0002-inverted-drum-architecture.md), `Proposed` |
-| No atarse todavía a una placa de control | La persona responsable | 0002 |
-| Aplazar el software | La persona responsable | 0002 |
-| Ampliar el público a robótica educativa, particulares y pequeñas tiendas | La persona responsable | 0002 |
-| No publicar nunca los diseños reales del equipo | La persona responsable | 0002 |
+| Adopt the inverted drum (`3+1` levels: 3 upper + 1 rotating multi-sector bottom) | Project owner | [0002](../adr/0002-inverted-drum-architecture.md), `Proposed` |
+| Rotating 2020 central shaft + wide base covering the drum | Project owner | 0002 |
+| NEMA 23 base motor (~1.8–2.0 A) for vertical-scaling headroom | Project owner | 0002 |
+| 24-slot (15°) combinable modular bin grid (`30°`/`45°`/`60°`/`90°`) | Project owner | 0002 |
+| Keep V2's 80 mm C-channels untouched (validated by doc 04) | Project owner + data | 0002 |
+| Add tilted open spiral cone (~30–40°) alongside helical tube as C1 alternative | Project owner | 0002 |
+| Keep control board open; defer software to a later phase | Project owner | 0002 |
+| Educational/hobby non-commercial scope; commercial BrickLink shops out of scope | Project owner + license check | 0002, [`ATTRIBUTION.md`](../../ATTRIBUTION.md) |
+| Publish only k-anonymized aggregates (`≥3 designs AND ≥5 pieces`) from `/private/` | Project owner | 0002, [04](../research/04-part-distributions-and-bin-sizing.md) |
+| Standardize all repository docs, ADRs, devlogs and commits in English | Project owner | 0002 |
 
-## Qué corregimos
+## What we corrected
 
-| Punto de partida | Qué mostró la comprobación | Quién lo detectó |
+| Starting assumption | What verification showed | Caught by |
 |---|---|---|
-| «Trómel» | Un trómel criba y este tubo no. Es un tubo giratorio con tornillo de Arquímedes inverso | La persona responsable |
-| La máquina de 601 USD parecía demasiado cara | El 30 % eran restos de paquetes. Había además 19 USD de IVA mal contado y un tubo a casi el triple del precio más bajo que hemos visto | La persona responsable dudó; el ejecutor encontró las causas |
-| El surco rechaza solo lo que es grande | Selecciona por la segunda dimensión. Una viga de 15 módulos cabe tumbada | El ejecutor |
-| El paso de la hélice, de 100 mm o más | Con ese paso suben también las vigas que se quieren rechazar | El ejecutor |
-| El nivel inferior permite piezas mayores | El límite de 80 mm lo ponen los canales C | El ejecutor |
-| Un marco de un solo plano sostiene la máquina | Con el alimentador encima hacen falta cuatro apoyos | El ejecutor |
-| Las tiendas de BrickLink son un público más | La licencia de V2 no permite ese uso sin autorización | El ejecutor |
+| "Trommel" | No sieving: internal-helix rotary tube (inverse Archimedes screw) | Project owner |
+| 601 USD looked unreasonably high | 30% pack leftovers, +19 USD VAT slip, 41.90 EUR pipe vs 15.70 EUR, and 66.4% Amazon vendor links in V2 | Owner questioned; executor & orchestrator audited |
+| Groove rejects all large parts | Selects by second dimension; 1D long beams climb crosswise | Executor |
+| ≥100 mm helix pitch | Carries 88–120 mm beams straight up | Executor |
+| `>80 mm` parts are unrepresentative | True by count (4.2%), false by volume (22%)—still right to leave C-channels untouched | Executor (doc 04) |
+| `30°` bins fit a 90 mm chute window | 93 mm bin mouth vs 96 mm outer window; narrow upper window to 64 mm, grow to Ø450, or use `8×45°` | Executor (doc 04) |
+| Bulk LEGO weighs 0.40 kg/L | Loose mixed Technic is 0.25–0.27 kg/L (full `4+1` ≈ 16 kg, not 22 kg) | Executor (doc 04) |
+| Commercial BrickLink shops fit easily | Violates V2's CC BY-NC-SA 4.0 / MIT + Commons Clause terms without a license | Executor + orchestrator |
+| "Basically" might not be an LLC | Confirmed verbatim: **Basically Technologies LLC** (`basically.website`), unrelated to `basicallytechnologies.com` | Orchestrator |
 
-La lista completa está en la [metodología](../agents/methodology.md#sesión-2-qué-observamos).
+The full list of errors and process notes lives in the [methodology](../agents/methodology.md#session-2-what-we-observed).
 
-## Qué necesitó una persona
+## What required a human
 
-- Ver que el problema estaba mal planteado y dibujar otro.
-- Desconfiar de un presupuesto que los agentes daban por bueno.
-- Llamar a las cosas por su nombre.
+- Seeing the paradigm flaw and drawing the inverted drum.
+- Questioning both the catalog price and the Amazon vendor bias.
+- Choosing `3+1` right-sizing, rotating 2020 shaft, NEMA 23 headroom and the tilted open spiral cone idea.
+- Securing private team files inside `/private/` and setting privacy and English-language rules.
+- Authorizing the orchestrator to finish translation directly after Opus hit its 5-hour API rate limit.
 
-## Puertas de verificación
+## Verification gates
 
-| Puerta | Resultado |
+| Gate | Status |
 |---|---|
-| G1 · Fuentes | Superada, con la misma salvedad que en la sesión 1: muchos precios solo se vieron en un buscador |
-| G2 · Cálculo | Superada. El modelo de coste reproduce los 942 USD del catálogo de V2 y los 601 del nivel A |
-| G3 · Desacuerdos | Superada: 8 correcciones al encargo |
-| G4 · Higiene | Superada: sin rutas locales ni datos personales, y con los enlaces relativos comprobados |
-| G5 · Referencia intacta | Superada: los seis repositorios siguen en el mismo commit y sin cambios |
-| G6 · Auditoría | Pendiente del orquestador |
-| G7 · Ensayo físico | Pendiente |
+| G1 · Sources | Passed (snippet-only prices explicitly flagged) |
+| G2 · Calculation | Passed (reproduced V2 942 USD, Session 1 601 USD, Studio 7,200 count, 226 catalog URLs & 2,565 commits) |
+| G3 · Disagreements | Passed (8+ corrections in Doc 03 + key catches in Doc 04) |
+| G4 · Hygiene | Passed (zero private strings, local paths, emails or broken relative links across all 12 Markdown files) |
+| G5 · Reference intact | Passed (`reference/`, `step/` and `private/` gitignored and unmodified) |
+| G6 · Audit | Passed (orchestrator checked Opus's 4 translations, vendor/commit counts, privacy regexes and all anchors) |
+| G7 · Physical test | Pending (`D1–D3`, `P5` hardened camera test, optional cone/tube test) |
 
-## Qué queda abierto
+## What remains open
 
-- Diez preguntas en el [ADR 0002](../adr/0002-inverted-drum-architecture.md#preguntas-abiertas). Cinco bloquean el CAD.
-- La licencia: si se quiere llegar a tiendas, hay que escribir a Basically.
-- Qué estadísticas de los diseños privados se podrán publicar.
+- Eight open questions in [ADR 0002](../adr/0002-inverted-drum-architecture.md#open-questions) (the first five block final CAD).
+- Original-content license for `tinysorter`.
+- Real-world physical validation.
 
-## Siguiente paso
+## Next steps
 
-1. Confirmar la lectura del boceto: mástil fijo, seis columnas y cuatro niveles.
-2. Montar la bajante de cartón y ensayar caída, rebote y rendija (D1 a D3).
-3. Si salen bien, dibujar una aleta, una columna de cajas y el tambor lastrado (D4 y D5).
-4. En paralelo, ensayar el tubo (T1 a T6).
-5. Aceptar o cambiar el ADR 0002 con esos resultados.
+1. Answer or accept defaults for ADR 0002 questions 1–5 (especially `64 mm` upper window + `30°` bin vs `8×45°`, and `Ø360` vs `Ø600` bottom ring).
+2. Run cardboard bench tests **D1–D3** (chute, bounce with EVA, overlapping lip gap, plus 64 mm window into 30° bin).
+3. Run the three doc 04 checks (1 L mixed weight, 0.72 L bin of 3×5 L-beams) and **P5** camera test (≥50% black/Light Bluish Gray; ash gray vs Nardo gray).
+4. Prototype the tilted open spiral cone and/or internal-helix tube in parallel if lower loading height (~0.74 m vs 1.17 m) is desired.
+5. Accept or revise ADR 0002 and start first CAD.

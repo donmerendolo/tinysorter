@@ -1,52 +1,52 @@
-# Devlog 001 · Arranque e investigación
+# Devlog 001 · Kickoff and research
 
-Fecha: 2026-12-23. Fase: investigación previa al CAD.
+Date: 2026-12-23. Phase: pre-CAD research.
 
-**Resumen.** Estudiamos Sorter V2, la clasificadora de LEGO de Basically, y cambiamos el objetivo del proyecto: una máquina pequeña y barata para equipos de FIRST LEGO League (FLL). Salimos con siete principios de diseño, un análisis de costes y una propuesta de arquitectura. No se ha construido ni ensayado nada.
+**Summary.** We studied Sorter V2, Basically's LEGO sorting machine, and reframed the project goal: a small, affordable machine for FIRST LEGO League (FLL) teams. We came away with seven design principles, a cost breakdown and an architecture proposal. Nothing has been built or tested yet.
 
-## Qué hicimos
+## What we did
 
-1. **Elegir las fuentes.** Clonamos seis repositorios de `basicallysource`: `sorter-v2`, que es la referencia principal; `sorter`, la primera versión; y `sorter-wiring`, `foldable-bin-generator`, `yolo-trainer` y `labeler` como apoyo. Anotamos el commit de cada uno para que el análisis se pueda repetir.
-2. **Reunir la geometría.** Del catálogo público de V2 salieron 107 STL, 3 DXF y 5 STEP de cajas.
-3. **Conseguir el CAD.** La primera idea fue exportar los documentos públicos de Onshape con su API. Sus [condiciones](https://onshape-public.github.io/docs/auth/limits/) prohíben extraer datos de documentos públicos por medios automáticos, así que se descargaron a mano.
-4. **Exportar dos veces.** Cuatro documentos se descargaron en versión normal y con las piezas ocultas. Mereció la pena: el archivo normal del canal C pesa 133 KB y no contiene ni el estator ni los rotores. El completo pesa 21 MB.
-5. **Auditar.** Reconstruimos el coste de una V2 de una capa: 1.534 USD, dentro del rango que declara V2. También medimos qué piezas caben en camas de 180, 220 y 256 mm.
+1. **Selected sources.** We cloned six `basicallysource` repositories: `sorter-v2` as the main reference; `sorter` (V1); and `sorter-wiring`, `foldable-bin-generator`, `yolo-trainer` and `labeler` as supporting repos. We pinned every commit so the audit stays reproducible.
+2. **Gathered geometry.** From V2's public catalog we pulled 107 STL files, 3 DXF files and 5 bin STEP files.
+3. **Obtained the CAD.** The initial plan was exporting Onshape's public documents through the API. Onshape's [terms](https://onshape-public.github.io/docs/auth/limits/) forbid automated data extraction from public documents, so we downloaded them manually.
+4. **Exported twice.** Four documents were saved both regularly and with hidden parts included. That paid off: the regular C-channel file is 133 KB and omits both stator and rotors, while the full version is 21 MB.
+5. **Audited.** We rebuilt the cost of a 1-layer V2: 1,534 USD, inside V2's published range. We also checked which parts fit on 180, 220 and 256 mm beds.
 
-## El cambio de rumbo
+## The pivot
 
-Los números mostraron que quitar capas apenas abarata la máquina: pasar de tres a una ahorra unos 79 USD. Lo caro es la base fija, pensada para clasificar grandes volúmenes.
+The numbers showed that dropping layers barely lowers cost: going from three layers to one saves only about 79 USD. The expensive part is the fixed base, built for high-volume sorting.
 
-El proyecto se centró entonces en un caso concreto: un equipo de FLL que quiere devolver las piezas de sus sets a su sitio. Para un set SPIKE Prime bastan 12 cajas, es decir, una sola capa. Y con una sola capa sobran la compuerta, el servo y todos los cables que giran.
+The project therefore focused on a concrete user: an FLL team putting pieces back after a session. One SPIKE Prime set fits cleanly in 12 bins—a single layer. With one layer, the door, servo and every rotating cable vanish.
 
-## Los siete principios y el trómel
+## The seven principles and the trommel
 
-La persona responsable propuso siete ideas de diseño. El [análisis](../research/02-design-principles-and-cost-impact.md) las respalda, con matices:
+The project owner proposed seven ideas. The [analysis](../research/02-design-principles-and-cost-impact.md) backs them up with caveats:
 
-- **Las que más ahorran** son usar una sola capa sin servos, llevar las cargas a tableros planos y aprovechar una placa comercial y un ordenador que ya exista.
-- **El trómel**, un tubo inclinado con una hélice en su interior, baja la boca de carga unos 40 cm. Pero cuesta unos 45 USD más que el canal al que sustituye y no hay ningún ensayo que lo respalde. Hay que hacer un prototipo antes de dibujar la máquina.
-- **Dos ideas chocan.** No tocar los canales C y diseñar para camas de 220 mm no es posible a la vez: el estator mide 240 mm. Lo aceptamos como única excepción.
+- **The biggest savings** come from a single servo-less layer, flat structural boards, an off-the-shelf controller and an existing laptop.
+- **The trommel**, an inclined tube with an internal helix, drops loading height by about 40 cm. However, it looked roughly 45 USD more expensive than the channel it replaces and had no test evidence behind it. It must be prototyped before drawing the machine.
+- **Two ideas collide.** Leaving the C-channels untouched and targeting 220 mm beds cannot both hold: the stator is 240 mm across. We accepted it as the lone exception.
 
-El nivel más sencillo se estima en 601 USD, un 61 % menos que V2, si el equipo ya tiene un portátil.
+The simplest tier came out at an estimated 601 USD—61% below V2—assuming the team already has a laptop.
 
-## Qué corregimos por el camino
+## What we corrected along the way
 
-- **Motores.** Trómel, C2, C3, C4 y tolva suman cinco, no cuatro. La SKR Pico solo mueve cuatro. O se quita C3, o el trómel lleva un motor de corriente continua.
-- **Descartes.** Sin compuertas, el programa de V2 dejaría cada pieza descartada en la última caja usada. Hace falta un parche.
-- **Lámparas.** La salida `FAN0` no sirve para alimentarlas, porque el firmware la enciende en cada arranque.
-- **Licencias.** Solo dos de los seis repositorios declaran una.
-- **FLL.** La temporada 2026–2027 será la última. Ampliamos el público a sus sucesores y a la robótica escolar con LEGO.
+- **Motors.** Trommel, C2, C3, C4 and chute sum to five, not four. The SKR Pico drives only four, so either C3 goes or the trommel runs on a DC motor.
+- **Discards.** Without doors, V2's software drops every discarded piece into the last bin used. A patch is required.
+- **Lamps.** `FAN0` cannot drive them because the firmware turns it on at every boot.
+- **Licenses.** Only two of the six repositories declare a license.
+- **FLL.** The 2026–2027 season will be the last in its current form. We broadened the audience to its successors and school LEGO robotics.
 
-La lista completa, con los errores propios, está en la [metodología](../agents/methodology.md#sesión-1-qué-observamos).
+The full list, including our own mistakes, lives in the [methodology](../agents/methodology.md#session-1-what-we-observed).
 
-## Qué queda abierto
+## What remains open
 
-- Doce preguntas en el [ADR 0001](../adr/0001-fll-scope-and-design-principles.md#preguntas-abiertas). Ocho bloquean el CAD.
-- Todas las cifras de la máquina nueva son estimaciones, con un margen de ±20 % en los costes.
+- Twelve questions in [ADR 0001](../adr/0001-fll-scope-and-design-principles.md#open-questions). Eight block the CAD.
+- Every figure for the new machine is an estimate, with a ±20% cost margin.
 
-## Siguiente paso
+## Next steps
 
-1. Responder esas ocho preguntas o aceptar sus valores por defecto.
-2. Ensayar la separación con dos caídas (P1) y la tolva sin compuerta (P4), que no necesitan electrónica nueva.
-3. Montar un trómel a escala real y medir dosificación y ruido (P2 y P3).
-4. Comparar una cámara barata con la 4K (P5).
-5. Aceptar o cambiar el ADR 0001 con esos resultados.
+1. Answer those eight questions or accept their defaults.
+2. Test two-drop singulation (P1) and the doorless chute (P4), neither needing new electronics.
+3. Build a full-scale trommel prototype and measure metering and noise (P2 and P3).
+4. Compare a cheap camera against the 4K module (P5).
+5. Accept or revise ADR 0001 based on those results.

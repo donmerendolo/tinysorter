@@ -1,9 +1,9 @@
-# Material de terceros, solo en local (ver ATTRIBUTION.md).
-# Con barra inicial para no ocultar un futuro cad/step/ propio.
+# Third-party material, local only (see ATTRIBUTION.md).
+# Leading slash so a future cad/step/ of our own is not hidden.
 /reference/
 /step/
 
-# Diseños privados de equipo (no publicar nunca).
+# Private team designs (never publish).
 /private/
 
 # Python
@@ -12,22 +12,22 @@ __pycache__/
 .venv/
 venv/
 
-# Node y artefactos
+# Node and build artifacts
 node_modules/
 dist/
 build/
 
-# Temporales y sistema
+# Temporary and system files
 *.tmp
 *.bak
 .DS_Store
 Thumbs.db
 
-# Editores
+# Editors
 .vscode/
 .idea/
 
-# Credenciales
+# Credentials
 *.env
 .env*
 access*.txt
