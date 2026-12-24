@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-24, closing Session 3 (CAD v0.1–v0.3).
+Living document. Last updated: 2026-12-24, CAD v0.4 (Session 3 complete).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -37,11 +37,11 @@ Once physical tests exist we will add `[M]` (measured on a prototype), which ove
 
 ## Verification gates
 
-| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.3) |
+| Gate | What is checked | How | Session 1 | Session 2 | Session 3 (CAD v0.1–v0.4) |
 |---|---|---|---|---|---|
 | G1 · Sources | Every claim has a tag and origin | Re-read original citations behind decisions | Passed (caveat: search-snippet shop prices) | Passed (same caveat) | Passed (caveat: scaled GT2 rating) |
-| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`, 91 `pytest` checks) |
-| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections | Passed (GT2 margin pushed back; stall pull flagged) |
+| G2 · Calculation | Method reproduces a known value | Rebuild V2 cost inside published range; verify CAD drops, Studio count, `report()` | Passed | Passed (V2 942 USD, Session 1 601 USD, 7,200 Studio pieces, 226 vendor URLs, 2,565 commits) | Passed (`tinysorter-cad report`, 120 `pytest` checks) |
+| G3 · Disagreements | The brief itself is challenged | Log every place files contradict the brief | Passed: 9 corrections | Passed: 8+ corrections | Passed (GT2 margin pushed back; 22° slant kept; 2 mm pilot recess) |
 | G4 · Hygiene | Zero local paths, usernames, private files or broken links | Automated regex + link/anchor script before commit | Passed | Passed | Passed |
 | G5 · Reference intact | Third-party material untouched and gitignored | Repo `git status --short` and file counts | Passed | Passed | Passed (6 repos clean; `private/` & `step/` untouched) |
 | G6 · Audit | Independent review before publishing | Orchestrator audit + automated checks | Passed (2 fixes before push) | Passed (vendor/commit/privacy/link audit + 3 fixes before push) | Passed (`pytest` re-run independently, leak scan, 4 PNGs reviewed) |
@@ -182,6 +182,8 @@ Midway through translating the repository to English, Claude Opus 5.6 hit its 5-
 
 ## Session 3: parametric CAD (v0.1 to v0.3)
 
+*(Extended through `v0.4` manufacturable detail in [Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md); metrics below cover `v0.1–v0.4`.)*
+
 ### The four-layer CAD feedback loop
 
 Rather than trusting a script exit code or a pretty render alone, every CAD change had to pass four independent layers ([Devlog 003](../devlog/003-parametric-cad-v01-to-v03.md)):
@@ -199,6 +201,8 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Standing auto-commit workflow.** At the owner's request, every executor CAD milestone that passes G6 is now committed and pushed automatically so the public git history faithfully preserves iterative engineering (including caught errors).
 - **No-threads CAD convention.** Owner established the explicit rule to never model helical threads on screws, nuts, or heat-set inserts—use nominal smooth cylinders and hex prisms only.
 
+- **No-threads & single-material leaf enforcement.** In `v0.4` ([Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md)), owner conventions became automated `pytest` guards: `test_fasteners_have_no_helical_threads` (smooth nominal cylinders/cones/hex prisms across `>100` fasteners) and `test_no_mixed_material_leaf_nodes` (single-material leaves across CAD, GLB, STEP AP242, and `viewer.html`).
+
 ### Executor catches (caught pre-commit)
 
 | Catch | How found | Rule / fix |
@@ -211,6 +215,13 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Missing discharge-guide flank (`v0.3`) | Visual PNG sheet inspection | Rebuilt flank + added solid-intersection guard |
 | Right-handed helix lifted load toward `C2` exit (`v0.3`) | Discharge path check | Switched to left-handed helix |
 | OpenCASCADE thread contention with `pytest-xdist` (`v0.3`) | Test runtime profiling | Capped kernel threads |
+| `180 mm` pitch left `48.9 mm` throat (`v0.4`) | Sphere passability test | Raised `level_pitch` to `184 mm` (`50.2 mm` throat) |
+| Mouth couldn't slide off closed/out of order (`v0.4`) | Removal sequence test | Flap-open bottom-up removal order tested & documented |
+| Motor pilot through-slot hit two bolt slots (`v0.4`) | Bracket geometry check | Switched to `2 mm`-deep pilot recess |
+| `1 mm` web beside AS5600 board screws (`v0.4`) | Wall-thickness check | Repositioned screw bosses (`5.0 mm` wall) |
+| Locator ring neck `0.05 mm` from bin fronts (`v0.4`) | Clearance test | Shortened necks |
+| `1.6 m` reference human visible by default (`v0.4`) | Visual viewer check | Re-hidden + tree regression test |
+| Misplaced render callouts & 4 stale README figures (`v0.4`) | Visual PNG & doc audit | Corrected callouts & synced README with `report()` |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -232,7 +243,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 1 |
-| Executor errors caught pre-commit | 7 | 7 | 8 |
+| Executor errors caught pre-commit | 7 | 7 | 15 |
 | Orchestrator G6 catches fixed pre-push | 2 | 3 | 1 |
 | Previously published errors found later | 4 | — | — |
 | Human-only interventions | 2 | 5 | 4 |

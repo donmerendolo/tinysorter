@@ -1,10 +1,10 @@
 # ADR 0002 · Inverted drum architecture
 
-- **Status:** `Proposed` *(parametric CAD `v0.3` complete; physical tests pending)*
+- **Status:** `Proposed` *(parametric CAD `v0.4` complete; physical tests pending)*
 - **Date:** 2026-12-24
 - **Decider:** project owner
 - **Supersedes:** [ADR 0001](0001-fll-scope-and-design-principles.md) on architecture, control board and audience
-- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md), [real part distributions](../research/04-part-distributions-and-bin-sizing.md) and [CAD v0.1–v0.3 devlog](../devlog/003-parametric-cad-v01-to-v03.md)
+- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md), [real part distributions](../research/04-part-distributions-and-bin-sizing.md), [CAD v0.1–v0.3 devlog](../devlog/003-parametric-cad-v01-to-v03.md) and [CAD v0.4 devlog](../devlog/004-cad-v04-manufacturable-detail.md)
 
 ## Summary
 
@@ -31,17 +31,17 @@ Nothing has been built yet. Cardboard bench tests D1 to D3 can validate—or bre
 
 | Part | Decision |
 |---|---|
-| Levels | **3 upper small-part levels + 1 rotating multi-sector bottom level (`3+1`)**, vertically scalable in **165 mm** increments *(raised from 140 mm in CAD v0.3 so straight-roofed closed mouths pass a `Ø48 mm` sphere)* |
-| Central shaft | **Rotating 2020 aluminum extrusion shaft**; plywood drum rings mount on compact T-slot clamp collars (`12 g`/level FDM, −86% vs spool). Supported axially and radially at the bottom (Lazy Susan coupled to drive wheel) and radially at the top via a printed collar inside a fixed **`6807` bearing** (`35 × 47 × 7 mm`, `3.79 mm` min collar wall) in the upper gantry beam, plus **AS5600** absolute magnetic encoder and slotted optical index sensor |
-| Base motor | **NEMA 23** (~1.8–2.0 A, ~1.2–1.5 N·m, TMC2209-compatible, ~+15 USD / +15 EUR over NEMA 17) driving a **`10 mm` GT2 belt** (`9.4:1`, `1.63×` conservative belt margin at `26.8 N` / `2 s`; TMC2209 current & accel limiting required for `94.2 N` stall pull), chosen for multi-level scaling headroom (≥2.4× torque margin up to 8 full levels in [document 04](../research/04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor)) |
+| Levels | **3 upper small-part levels + 1 rotating multi-sector bottom level (`3+1`)**, vertically scalable in **184 mm** increments *(raised from 165 mm in CAD v0.4 for `40°` laser-cut 3 mm birch plywood mouths passing a `Ø48 mm` sphere)* |
+| Central shaft | **Rotating 2020 aluminum extrusion shaft**; plywood drum rings mount on compact T-slot clamp collars (`12 g`/level FDM, −86% vs spool), positioned with a reusable laser-cut assembly gauge (`hub_assembly_gauge_3mm.dxf`). Supported axially and radially at the bottom (Lazy Susan coupled to drive wheel) and radially at the top via a printed collar inside a fixed **`6807` bearing** (`35 × 47 × 7 mm`, `3.79 mm` min collar wall, `5.0 mm` housing wall), plus a solid **`Ø8 × 2.5 mm` magnet cap** under a **2-part self-registering AS5600 holder** (`2 mm` round register, `1.5 mm` fixed gap) and slotted optical index sensor |
+| Base motor | **NEMA 23** (~1.8–2.0 A, ~1.2–1.5 N·m, TMC2209-compatible, ~+15 USD / +15 EUR over NEMA 17) on a **`5.0 mm`-wall bracket with `±9 mm` belt-tensioning slots** (`2 mm` pilot recess), driving a **`10 mm` GT2 belt** (`9.4:1`, `1.63×` conservative belt margin at `26.9 N` / `2 s`; TMC2209 current & accel limiting required for `94.2 N` stall pull), chosen for multi-level scaling headroom (≥2.4× torque margin up to 8 full levels in [document 04](../research/04-part-distributions-and-bin-sizing.md#mass-inertia-and-motor)) |
 | Bin grid | **24-slot (15°) combinable modular angular grid** (`45°`, `60°` or `90°` on upper `Ø360` levels; **`30°` dropped on upper levels** to keep a straight `90 × 90 mm` chute; **`12 × 30°` bottom ring at `Ø600`**, giving **36 total bins** in the `3+1` baseline) |
-| Bottom level | **Rotating `Ø600` multi-sector ring** (`12 × 30°`, no flap) sorting `49–80 mm` pieces automatically (verified with `Ø80 mm` sphere), with hole-free laser-cut bin floors located on `bottom_deck` *(keyed rings queued for CAD v0.4)*. Spare sectors hold hand-placed `> 80 mm` pieces |
+| Bottom level | **Rotating `Ø600` multi-sector ring** (`12 × 30°`, no flap) sorting `49–80 mm` pieces automatically (verified with `Ø80 mm` sphere), with hole-free laser-cut bin floors located by **12 interlocking `3 mm` ring segments** keyed through tabs rising from the 12 `deck_ribs` in `bottom_deck_6mm`. Spare sectors hold hand-placed `> 80 mm` pieces |
 | Base footprint | **Wide base** (`660 × 660 mm` frame, `686 × 668 mm` `c1_c4` / `693 × 692 mm` `helical`) covering at least the full bin-drum diameter for tipping stability |
-| Drop chute | Vertical, fixed alongside the drum (**straight `90 × 90 mm` inner width** throughout), with straight-roofed closed mouths (`50.4 mm` throat, `Ø48 mm` sphere passes) |
-| Diverter flaps | **3 fixed-servo flaps** (one per upper level), hinged at the bottom, normally closed; only one opens at a time *(upgrading to Ø3 mm steel rod, bushings/`683ZZ` pockets, external RC pushrod and `38°–42°` downward-shingled lip in CAD v0.4)* |
-| Frame | Straight-cut 90° 2020 aluminum extrusion and flat board panels; upper gantry beam braces the top of the rotating shaft; four supports carry the feeder (`783 mm` plate height) |
-| Feeder | **V2's 80 mm C1–C4 channels untouched** (`1.29 m` loading mouth). The **diagonal lift-off helical cartridge** (`Ø200 × 500 mm`, left-handed helix, gravity friction rollers, curved non-contact `C2` discharge guide, `0.79 m` seat height) is modeled as the co-primary variant on the same frame; tilted open spiral cone (~30–40°) remains a parallel bench-prototype idea |
-| Bins | **Laser-cut 3 mm birch plywood** (never MDF on hooks or hub rings), tab-and-slot, removable one-handed without tools; optional internal EVA/TPU pad (`eva_thickness = 0.0` default; back wall upper, floor-only bottom) |
+| Drop chute | Vertical, **laser-cut `3 mm` birch plywood** tab-and-slot chute bolted to `feeder_plate` and rear `chute_post` (**straight `90 × 90 mm` inner width** throughout), with **modular 5-panel laser-cut `3 mm` closed mouths** (`40.0°` lip, `50.2 mm` throat, `Ø48 mm` sphere passes; remove flap-open bottom-up) |
+| Diverter flaps | **3 fixed-servo flaps** (one per upper level), hinged at the bottom, normally closed; only one opens at a time. **`Ø3 mm` through steel rod** in **flanged bushings / `Ø7 mm` seats** (also fits `683ZZ`), **`0.5 mm` side gap + `1.7 mm` anti-wedge rebate** (PTFE/UHMW-PE tape spec), downward `3 mm` shingle overlap onto the `40°` lip, and **external `16 mm` RC pushrod linkage** |
+| Frame | Straight-cut 90° 2020 aluminum extrusion and flat board panels; upper gantry beam braces the top of the rotating shaft; four supports carry the feeder (**`832 mm` plate height**) |
+| Feeder | **V2's 80 mm C1–C4 channels untouched** (**`1.34 m`** loading mouth). The **diagonal lift-off helical cartridge** (`Ø200 × 500 mm`, left-handed helix, gravity friction rollers, curved non-contact `C2` discharge guide, **`0.84 m`** seat height) is modeled as the co-primary variant on the same frame; tilted open spiral cone (~30–40°) remains a parallel bench-prototype idea |
+| Bins | **Laser-cut 3 mm birch plywood** (never MDF on hooks or hub rings), tab-and-slot, `22°` upper slant (`0.52 L` heap / `0.475 L` flat brim-full; **`≥ 14.8 mm`** worst-case front-loaded tipping margin), removable one-handed without tools; optional internal EVA/TPU pad (`eva_thickness = 0.0` default; back wall upper, floor-only bottom) |
 
 Five checkable design rules:
 
@@ -67,7 +67,7 @@ Five checkable design rules:
 
 Same as V2 and nothing harder: 90° cut 2020 extrusion, FDM printing for functional parts only, straight/laser-cut **3 mm birch plywood** (no MDF for structural hooks, tabs or hub rings), optional cardboard prototype bins, and standard fasteners. Commercial PVC pipe enters with the lift-off helical cartridge. **No CNC, no welding and no heat-set inserts** in any new part.
 
-**CAD modeling rule:** **never model helical threads** on screws, nuts, or heat-set inserts. Represent fasteners with smooth nominal cylinders and hex prisms only to keep CAD, STEP, GLB and viewer meshes fast and clean.
+**CAD modeling rule:** **never model helical threads** on screws, nuts, or heat-set inserts. Represent fasteners with smooth nominal cylinders, cones, and hex prisms only to keep CAD, STEP, GLB and viewer meshes fast and clean (enforced by `test_fasteners_have_no_helical_threads`).
 
 ### Electronics and software
 

@@ -133,7 +133,7 @@ def _cradle(cfg: SorterConfig) -> Compound:
     xs, ys = -away * cos(a), away * sin(a)  # roller axis
     z0, z1 = cfg.roller_span
     yokes = ((z0 - 17, z0 - 5), (z1 + 5, z1 + 17))
-    parts = []
+    yoke_parts, rails, shafts, bearings, rollers, drive, stop = ([] for _ in range(7))
 
     # World height as a function of tube coordinates, to stand the parts on the plate
     o, tilt = f.origin.Z, radians(cfg.tube_tilt)
@@ -152,38 +152,38 @@ def _cradle(cfg: SorterConfig) -> Compound:
             yoke -= cyl(11.05, za - 1, zb + 1, xs, s * ys)
         if k:  # trim the tilted foot flush with the plate
             yoke = (f * yoke) & Pos(0, 0, 150) * Box(4000, 4000, 300)
-            parts.append(part(yoke, "yoke_high", "board"))
+            yoke_parts.append(part(yoke, "yoke_high", "board"))
         else:
-            parts.append(part(f * yoke, "yoke_low", "board"))
+            yoke_parts.append(part(f * yoke, "yoke_low", "board"))
         for s in (-1, 1):
             race = tube(11, 4, za + 2.5, za + 9.5, xs, s * ys)
-            parts.append(part(f * race, "bearing_608", "steel"))
+            bearings.append(part(f * race, "bearing_608", "steel"))
     for s in (-1, 1):
         rail = f * Plane(origin=(rail_x, s * 33, yokes[0][1]), x_dir=(1, 0, 0), z_dir=(0, 0, 1))
-        parts.append(part(extrude(rail * PROFILE_2020, amount=yokes[1][0] - yokes[0][1]),
+        rails.append(part(extrude(rail * PROFILE_2020, amount=yokes[1][0] - yokes[0][1]),
                           "cradle_rail", "aluminium"))
         shaft = cyl(4, yokes[0][0], yokes[1][1] + (12 if s > 0 else 2), xs, s * ys)
-        parts.append(part(f * shaft, "roller_shaft", "steel"))
-        parts.append(part(f * tube(rr - 4, 4, z0, z1, xs, s * ys), "roller_core", "print"))
-        parts.append(part(f * tube(rr, rr - 4, z0, z1, xs, s * ys), "friction_roller", "rubber"))
+        shafts.append(part(f * shaft, "roller_shaft", "steel"))
+        rollers.append(part(f * tube(rr - 4, 4, z0, z1, xs, s * ys), "roller_core", "print"))
+        rollers.append(part(f * tube(rr, rr - 4, z0, z1, xs, s * ys), "friction_roller", "rubber"))
 
     # NEMA 17 on the axis of the roller away from C3, turned so that a flat faces the tube
     zm = yokes[1][1] + 16
     place = Pos(xs, ys) * Rot(0, 0, cfg.roller_contact_deg * -1)
     motor = place * box(-21.1, 21.1, -21.1, 21.1, zm, zm + 40)
-    parts.append(part(f * motor, "roller_nema17", "motor"))
-    parts.append(part(f * (place * tube(9.5, 4, yokes[1][1] + 3, zm - 1)), "roller_coupler",
+    drive.append(part(f * motor, "roller_nema17", "motor"))
+    drive.append(part(f * (place * tube(9.5, 4, yokes[1][1] + 3, zm - 1)), "roller_coupler",
                       "aluminium"))
     for sx, sy in ((-1, -1), (-1, 1), (1, -1), (1, 1)):
         post = place * cyl(3, yokes[1][1], zm, sx * 15.5, sy * 15.5)
-        parts.append(part(f * post, "motor_standoff", "aluminium"))
+        drive.append(part(f * post, "motor_standoff", "aluminium"))
 
     # End stop: a 608 bearing rolls on the flat cap, on a pedestal screwed to the plate
     xt, zt = -cfg.thrust_roller_offset, -cfg.cap_thickness - 11.02
     wheel = Plane(origin=(xt - 3.5, 0, zt), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
-    parts.append(part(f * wheel * tube(11, 4, 0, 7), "thrust_roller", "steel"))
-    parts.append(part(f * Plane(origin=(xt - 9, 0, zt), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
-                      * cyl(3.95, 0, 18), "thrust_axle", "steel"))
+    stop.append(part(f * wheel * tube(11, 4, 0, 7), "thrust_roller", "steel"))
+    stop.append(part(f * Plane(origin=(xt - 9, 0, zt), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
+                     * cyl(3.95, 0, 18), "thrust_axle", "steel"))
     back = zt - 13
     fork = box(xt - 10, xt + 10, -11, 11, back - 14, back)
     for x in (xt - 9, xt + 4.5):
@@ -195,8 +195,11 @@ def _cradle(cfg: SorterConfig) -> Compound:
                   Plane.XZ, 11, both=True)
     axle = Plane(origin=(xt - 20, 0, zt), x_dir=(0, 1, 0), z_dir=(1, 0, 0)) * cyl(4, 0, 40)
     fork = f * (fork - axle) & Pos(0, 0, 150) * Box(4000, 4000, 300)
-    parts.append(part(fork, "thrust_pedestal", "print"))
-    return group("roller_cradle", parts)
+    stop.append(part(fork, "thrust_pedestal", "print"))
+    return group("roller_cradle", [
+        group("wood_yokes", yoke_parts), group("aluminum_rails", rails),
+        group("roller_shafts", shafts), group("roller_bearings", bearings),
+        group("rollers", rollers), group("nema17_drive", drive), group("thrust_stop", stop)])
 
 
 def c2_frame(cfg: SorterConfig) -> Location:

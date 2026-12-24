@@ -26,7 +26,7 @@ class SorterConfig:
     # Levels and bins
     upper_bin_angles: tuple[int, ...] = (45, 45, 45)  # one entry per upper level, top first
     bottom_bin_angle: int = 30
-    level_pitch: float = 165.0
+    level_pitch: float = 184.0
     lowest_upper_z: float = 206.0  # underside of the bins on the lowest upper level
     drum_outer_radius: float = 180.0
     bin_gap: float = 1.0  # between neighbouring bins
@@ -34,8 +34,8 @@ class SorterConfig:
     bin_side_height: float = 134.0
     bin_back_height: float = 128.0
     bin_front_height: float = 96.0
-    # More lean shortens the flat base: past about 24 deg a full bin loses its 15 mm of
-    # tipping margin on a table, or drops below 0.5 L
+    # More lean shortens the flat base and the volume. Less lean pushes the front of the bin
+    # above into the mouth below it: 2 deg less costs about 13 mm of level pitch
     bin_front_slant: float = 22.0
     bin_floor_z: float = 4.0  # floor is carried by tabs this far above the wall edge
     bin_floor_tilt: float = 0.0  # degrees, the floor falls towards the front
@@ -67,8 +67,13 @@ class SorterConfig:
     bottom_deck_thickness: float = 6.0
     deck_rib_height: float = 12.0
     deck_rib_width: float = 6.0
-    cleat_width: float = 10.0  # strips on the deck that fit under the raised bin floors
-    cleat_play: float = 0.5
+    # Locating rings on the deck. Their wide parts fit under the raised bin floors, their
+    # necks pass under notches in the side walls, and tabs of the ribs key them to the deck
+    locator_width: float = 16.0
+    locator_play: float = 0.5
+    locator_neck: float = 12.0
+    locator_tab: float = 5.0  # length of a rib tab along the radius
+    locator_bins: int = 2  # bins per ring segment
 
     # Chute
     chute_inner: float = 90.0
@@ -78,12 +83,17 @@ class SorterConfig:
     chute_ring_clearance: float = 3.0  # least gap between chute corners and bottom front wall
     lip_overlap: float = 10.5
     lip_clearance: float = 5.2  # vertical gap between the lip and the bin rim
-    lip_slope: float = 30.0
-    lip_thickness: float = 1.8
-    flap_length: float = 121.5
-    hood_wall: float = 1.5
+    lip_slope: float = 40.0  # close to the 41.6 deg of the open flap, so nothing stalls on it
+    flap_length: float = 124.0  # above the hinge
+    flap_nose: float = 4.0  # below the hinge; laps over the lip when the flap is open
+    flap_side_gap: float = 0.5  # per side; thinner than the thinnest LEGO panel
+    flap_barrel: float = 3.0  # radius round the pivot rod
+    rod_diameter: float = 3.0
+    bushing_diameter: float = 7.0  # flanged 3 x 7 bushing, or a 683ZZ bearing
+    crank_radius: float = 16.0  # servo horn and crank arm alike: a parallelogram linkage
+    servo_offset: float = 45.0  # from the hinge to the servo axis; also the pushrod length
     hood_clearance: float = 5.0  # to the bins of the level above
-    hood_mouth: float = 54.0  # from the lip tip to the end of the roof; passes a 48 mm sphere
+    hood_mouth: float = 58.0  # from the lip tip to the end of the roof
     hood_reach_radius: float = 130.0  # the cheeks shelter the bin mouth down to here
 
     # Frame, shaft and drive
@@ -101,8 +111,12 @@ class SorterConfig:
     belt_rating_n_per_mm: float = 111 / 25.4  # working tension of 2 mm GT2, 25 lb per inch
     motor_position: str = "bottom"
     motor_offset: float = 262.0
+    belt_slot_travel: float = 9.0  # each way, along the line from the drum to the motor
+    motor_shift: float = 0.0  # where the motor sits in its slots, positive away from the drum
 
     # Homing: AS5600 over a magnet on the shaft end, slotted optical sensor as a reference
+    magnet_diameter: float = 8.0  # diametrically magnetised; wide, for radial tolerance
+    magnet_height: float = 2.5
     magnet_gap: float = 1.5  # magnet face to chip; the datasheet asks for 0.5 to 3
     index_flag_radius: float = 109.0
 
@@ -234,13 +248,19 @@ class SorterConfig:
     @property
     def flap_open_angle(self) -> float:
         """Rotation from closed at which the tip rests on the outer chute wall."""
-        half = self.chute_wall / 2
-        reach = self.chute_inner + half - 0.3
-        return degrees(asin(reach / hypot(self.flap_length, half)) - atan2(half, self.flap_length))
+        r = self.flap_barrel
+        reach = self.chute_inner + r - 0.3
+        return degrees(asin(reach / hypot(self.flap_length, r)) - atan2(r, self.flap_length))
 
     @property
     def flap_slope(self) -> float:
-        return 90.0 - self.flap_open_angle
+        """Slope of the sliding face of an open flap, which is a thin wedge."""
+        return 90.0 - self.flap_open_angle - degrees(atan2(self.flap_barrel, self.flap_length))
+
+    @property
+    def hinge_radius(self) -> float:
+        """A closed flap ends flush with the inside of the chute."""
+        return self.chute_x - self.chute_inner / 2 - self.flap_barrel
 
     @property
     def lip_tip_x(self) -> float:
@@ -248,16 +268,29 @@ class SorterConfig:
         return (self.drum_outer_radius - self.slot_ligament) * cos(radians(22.5)) - self.lip_overlap
 
     @property
-    def window_sill_above_bin(self) -> float:
-        """Top of the lip where it leaves the chute."""
-        drop = (self.chute_x - self.chute_outer / 2 - self.lip_tip_x) * tan(radians(self.lip_slope))
-        return self.bin_front_height + self.lip_clearance + self.lip_thickness + drop + 0.3
+    def lip_tip_z(self) -> float:
+        """Top of the lip at its tip, above the bins. The lip is a square-cut 3 mm board."""
+        return self.bin_front_height + self.lip_clearance + self.ply * cos(radians(self.lip_slope))
+
+    @property
+    def lip_root(self) -> tuple[float, float]:
+        """Radius and height above the bins of the top edge of the lip. The nose of the flap just
+        clears it as it swings past, and comes to rest above and beyond it: a shingle."""
+        x = self.hinge_radius - self.flap_barrel - 0.3
+        return x, self.lip_tip_z + (x - self.lip_tip_x) * tan(radians(self.lip_slope))
+
+    @property
+    def hinge_above_bin(self) -> float:
+        return self.lip_root[1] + self.flap_nose + 0.2
 
     @property
     def feeder_plate_top(self) -> float:
         """The closed top flap ends flush with the feeder plate."""
-        hinge = self.level_z(1) + self.window_sill_above_bin + self.chute_wall / 2
-        return ceil(hinge + self.flap_length)
+        return ceil(self.level_z(1) + self.hinge_above_bin + self.flap_length)
+
+    @property
+    def under_plate(self) -> float:
+        return self.feeder_plate_top - self.feeder_plate_thickness
 
     @property
     def reduction(self) -> float:

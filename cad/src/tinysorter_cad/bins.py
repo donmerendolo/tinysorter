@@ -37,6 +37,7 @@ class BinSpec:
     hooks: bool = False
     tilt: float = 0.0  # floor, falling towards the front
     pad_on_floor: bool = False  # where the optional EVA goes; otherwise on the back wall
+    notches: tuple[tuple[float, float], ...] = ()  # under the side walls, for the deck locators
 
 
 @dataclass(frozen=True)
@@ -63,8 +64,28 @@ def bottom_spec(cfg: SorterConfig) -> BinSpec:
     return BinSpec(
         cfg.bottom_bin_angle, cfg.bottom_ring_outer_radius, cfg.bottom_ring_back_apothem,
         cfg.bottom_wall_height, cfg.bottom_divider_height, cfg.bottom_wall_height,
-        facet_max=15, pad_on_floor=True,
+        facet_max=15, pad_on_floor=True, notches=locator_necks(cfg),
     )
+
+
+NECK_REACH = 6.0  # a neck runs this far to either side of its grid line, into the pads
+
+
+def locator_necks(cfg: SorterConfig) -> tuple[tuple[float, float], tuple[float, float]]:
+    """Radii between which the inner and the outer locating ring cross a grid line."""
+    h, n = radians(cfg.bottom_bin_angle / 2), cfg.locator_neck
+    inner = (cfg.bottom_ring_back_apothem + cfg.ply + cfg.locator_play) / cos(h) + 0.6
+    apothem, delta = locator_front(cfg)
+    outer = apothem / cos(delta) - NECK_REACH * tan(delta)
+    return (inner, inner + n), (outer - n, outer)
+
+
+def locator_front(cfg: SorterConfig) -> tuple[float, float]:
+    """Apothem of the outer locating ring and half the angle of one front facet of a bin."""
+    h = radians(cfg.bottom_bin_angle / 2)
+    delta = h / ceil(cfg.bottom_bin_angle / 15)
+    rim = (cfg.bottom_ring_outer_radius - cfg.slot_ligament) * cos(delta)
+    return rim - cfg.ply - cfg.locator_play, delta
 
 
 def convex_hull(points):
@@ -200,7 +221,8 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
     corner = (s_corner * cos(h) + (w_in + fit) * sin(h), s_corner * sin(h) - (w_in + fit) * cos(h))
     span = corner[0] - x_back
     right = [(x_back, y_side(x_back, w_in + fit))]
-    for a, b in ((0.12, 0.38), (0.62, 0.88)):
+    # In bottom bins the outer tab makes room for the notch of the outer locating ring
+    for a, b in ((0.12, 0.38), (0.54, 0.80) if spec.notches else (0.62, 0.88)):
         x1, x2 = x_back + a * span, x_back + b * span
         right += [(x1, y_side(x1, w_in + fit)), (x1, y_side(x1, w_out + fit)),
                   (x2, y_side(x2, w_out + fit)), (x2, y_side(x2, w_in + fit))]
@@ -236,7 +258,11 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
     if spec.step_r:
         top += [(spec.step_r, spec.front_h), (spec.shoulder_r, spec.side_h)]
     for sign, name, hook in ((1, "side_left", 0), (-1, "side_right", 1)):
-        outline = [(s_in, 0.0), (s_bot, 0.0), *top]
+        outline = [(s_in, 0.0)]
+        for s1, s2 in spec.notches:
+            a, b, high = s1 - cfg.locator_play, s2 + cfg.locator_play, t + 0.4
+            outline += [(a, 0.0), (a, high), (b, high), (b, 0.0)]
+        outline += [(s_bot, 0.0), *top]
         if spec.hooks:
             r1, r2 = cfg.hook_radii[hook]
             arm = spec.side_h - cfg.hook_arm_height
@@ -326,6 +352,34 @@ def payload(cfg: SorterConfig, spec: BinSpec) -> Solid:
     return heap.solids()[0]
 
 
+@lru_cache(maxsize=None)
+def forward_payload(cfg: SorterConfig, spec: BinSpec, fill: float) -> Solid:
+    """The worst place for LEGO in a bin on a table: packed against the slanted front wall.
+
+    The free surface always starts at the rim of the front wall. With `fill` = 1 it is flat and the
+    bin is brim-full; a normal heap holds more, but all of the extra lies towards the back. With
+    less it falls inward, as steeply as it takes to keep that share of a normal full load forward.
+    Loose LEGO would slide back from such a slope, so real margins are larger."""
+    delta = radians(spec.angle / 2) / ceil(spec.angle / spec.facet_max - 1e-9)
+    rim = (spec.r_out - cfg.slot_ligament) * cos(delta) - (cfg.ply + 0.3) / cos(radians(spec.slant))
+    space, top = _interior(cfg, spec, 0.3), spec.front_h
+
+    def below(slope):
+        x, z = rim - 400 * cos(slope), top - 400 * sin(slope)
+        profile = [(rim, top), (x, z), (x, -500), (400, -500), (400, top)]
+        return space & prism(profile, Plane.XZ, 400, both=True)
+
+    if fill >= 1:
+        return below(0.0).solids()[0]
+    target = fill * payload(cfg, spec).volume
+    flat, steep = 0.0, radians(89)
+    for _ in range(14):
+        middle = (flat + steep) / 2
+        held = sum(s.volume for s in below(middle).solids())
+        flat, steep = (middle, steep) if held > target else (flat, middle)
+    return below(flat).solids()[0]
+
+
 def bin_centers(angle: int) -> list[float]:
     """Drum angles of the bin centres; walls always fall on the 15 deg grid."""
     return [(GRID_ORIGIN_DEG + angle * (i + 0.5)) % 360 for i in range(360 // angle)]
@@ -338,24 +392,25 @@ def _grow(face: Face, amount: float) -> Face:
         return offset(face, amount=amount, kind=Kind.ARC).face()
 
 
-def flat_sheet(cfg: SorterConfig, spec: BinSpec, kerf: float | None = None,
-               width: float | None = None, gap: float = 5.0) -> list[Face]:
-    """All panels of one bin on one sheet, outlines grown by half the kerf.
+def flat_sheet(cfg: SorterConfig, spec: BinSpec, kerf: float | None = None) -> list[Face]:
+    """All panels of one bin on a sheet of 300 x 300 mm, or 400 x 300 mm when that is too small."""
+    faces = [(p.name, p.sketch) for p in bin_panels(cfg, spec)]
+    small = nest(cfg, faces, 298.0, kerf)
+    fits = max(f.bounding_box().max.Y for f in small) <= 298
+    return small if fits else nest(cfg, faces, 398.0, kerf)
 
-    Panels are stood upright and placed on shelves, tallest first. The sheet is 300 x 300 mm,
-    or 400 x 300 mm when that is too small.
-    """
-    if width is None:
-        small = flat_sheet(cfg, spec, kerf, 298.0, gap)
-        fits = max(f.bounding_box().max.Y for f in small) <= 298
-        return small if fits else flat_sheet(cfg, spec, kerf, 398.0, gap)
+
+def nest(cfg: SorterConfig, sketches, width: float, kerf: float | None = None,
+         gap: float = 5.0) -> list[Face]:
+    """Named sketches on one sheet, outlines grown by half the kerf. They are stood upright and
+    placed on shelves, tallest first."""
     kerf = cfg.kerf if kerf is None else kerf
     upright = []
-    for panel in bin_panels(cfg, spec):
-        face = _grow(panel.sketch, kerf / 2) if kerf else panel.sketch
+    for name, sketch in sketches:
+        face = _grow(sketch, kerf / 2) if kerf else sketch
         if face.bounding_box().size.X > face.bounding_box().size.Y:
             face = face.rotate(Axis.Z, 90)
-        face.label = panel.name
+        face.label = name
         upright.append(face)
     upright.sort(key=lambda f: -f.bounding_box().size.Y)
 
@@ -374,11 +429,9 @@ def flat_sheet(cfg: SorterConfig, spec: BinSpec, kerf: float | None = None,
     return placed
 
 
-def export_bin_dxf(cfg: SorterConfig, spec: BinSpec, path) -> list[Face]:
-    faces = flat_sheet(cfg, spec)
+def write_dxf(faces: list[Face], path) -> None:
     dxf = ExportDXF(unit=Unit.MM)
     dxf.add_layer("CUT", color="red")
     for face in faces:
         dxf.add_shape(face, layer="CUT")
     dxf.write(str(path))
-    return faces

@@ -7,16 +7,17 @@ from concurrent.futures import ProcessPoolExecutor
 from importlib.resources import files
 from pathlib import Path
 
-from build123d import Compound, GeomType, Location, Shape, Unit, export_gltf
+from build123d import Axis, Compound, Face, GeomType, Location, Shape, Unit, export_gltf
 from build123d.exporters3d import _create_xde
 from nanocct.DESTEP import DESTEP_Parameters
 from nanocct.IFSelect import IFSelect_ReturnStatus
 from nanocct.STEPCAFControl import STEPCAFControl_Writer
 
 from .assembly import SUBASSEMBLIES, build_sorter, sub
-from .bins import bottom_spec, export_bin_dxf, upper_spec
-from .chute import hinge
-from .core import MATERIALS, box, cyl, group, part
+from .bins import bottom_spec, flat_sheet, nest, upper_spec, write_dxf
+from .chute import chute_panels, crank_pin, hinge, hood_panels, servo_axis
+from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
+from .drum import assembly_gauges, deck_sides, deck_sketch, locator_rings, rib_sketch
 from .params import PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
@@ -41,6 +42,31 @@ def export_step_file(sorter: Compound, path: Path) -> None:
     if not (writer.Transfer(document, options)
             and writer.Write(str(path)) == IFSelect_ReturnStatus.IFSelect_RetDone):
         raise RuntimeError(f"could not write {path.name}")
+
+
+def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
+    """Every laser-cut sheet by file name, outlines already grown by half the kerf."""
+    def panels(*names_and_sketches, width):
+        return nest(cfg, names_and_sketches, width)
+
+    def named(source):
+        return [(p.name, p.sketch) for p in source]
+
+    # Turn the ring segments so that they lie along the sheet; half a set fits on one
+    half = -cfg.bottom_bin_angle * cfg.locator_bins / 2
+    rings = [(n, s.rotate(Axis.Z, half)) for n, s in locator_rings(cfg).items()
+             for _ in range(180 // (cfg.bottom_bin_angle * cfg.locator_bins))]
+    ribs = [("deck_rib", rib_sketch(cfg))] * deck_sides(cfg)
+    return {
+        "bin_45deg_3mm": flat_sheet(cfg, upper_spec(cfg, 45)),
+        f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": flat_sheet(cfg, bottom_spec(cfg)),
+        "chute_3mm": panels(*named(chute_panels(cfg)), width=450),
+        "hood_3mm": panels(*named(hood_panels(cfg)), width=398),
+        "hood_top_3mm": panels(*named(hood_panels(cfg, True)), width=398),
+        "bottom_deck_locators_3mm": panels(*rings, width=398),
+        "bottom_deck_6mm": panels(("bottom_deck", deck_sketch(cfg)), *ribs, width=610),
+        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), width=298),
+    }
 
 
 def human() -> Compound:
@@ -93,9 +119,10 @@ def _pack(solids) -> dict:
 def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     """The assembly tree with the drum at 0 deg and every flap closed.
 
-    Nodes keep the labels and nesting of the CAD assembly. A node whose children are all
-    solids becomes one mesh in its own frame, appended to `meshes`; identical meshes, such as
-    the bins of a level, are stored once and placed by the matrix of each node."""
+    Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
+    in the frame of its parent and appended to `meshes`; only the units in `MODULES`, which nobody
+    takes apart, are one leaf made of several solids. Identical meshes, such as the panels of equal
+    bins, are stored once and placed by the matrix of each node."""
     index = {json.dumps(m): i for i, m in enumerate(meshes)}
 
     def mesh(solids) -> int:
@@ -106,22 +133,27 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
         return i
 
     def walk(node: Compound, parent: Location) -> dict:
-        here = parent * node.location
-        if any(c.children for c in node.children):
+        if node.children and node.label not in MODULES | {"human_1600mm"}:
+            here = parent * node.location
             return {"n": node.label, "c": [walk(c, here) for c in node.children]}
-        t = here.wrapped.Transformation()
+        t = parent.wrapped.Transformation()
         matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4)
                   for c in range(1, 5) for r in range(1, 5)]
-        return {"n": node.label, "m": mesh(list(node.children)), "x": matrix}
+        return {"n": node.label, "m": mesh(list(leaves(node))), "x": matrix}
 
     sorter = build_sorter(cfg)
     tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES]
     by_name = {node["n"]: node for node in tree}
     by_name["drum"]["spin"] = 1
     for level in range(1, cfg.upper_levels + 1):
-        flap = next(c for c in by_name["chute"]["c"] if c["n"] == f"flap_{level}")
-        x, z = hinge(cfg, level)
-        flap["flap"], flap["pivot"] = level, [x + cfg.chute_x, z]
+        nodes = {c["n"]: c for c in by_name["chute"]["c"]}
+        linkage = {c["n"]: c for c in nodes[f"linkage_{level}"]["c"]}
+        for node, (x, z) in ((nodes[f"flap_{level}"], hinge(cfg, level)),
+                             (linkage["horn"], servo_axis(cfg, level))):
+            node["flap"], node["pivot"] = level, [x + cfg.chute_x, z]
+        # the pushrod stays level and follows the pins
+        (x0, z0), (x1, z1) = (crank_pin(cfg, a) for a in (0, cfg.flap_open_angle))
+        linkage["pushrod"]["flap"], linkage["pushrod"]["shift"] = level, [x1 - x0, z1 - z0]
     figure = human()
     figure.location = FIGURE_SPOT
     tree.append(walk(figure, Location()))
@@ -174,11 +206,10 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
     written, scenes, meshes = [], {}, []
     with ProcessPoolExecutor(max_workers=len(PRESETS)) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
-        cfg = PRESETS["c1_c4"]
-        sheets = {out / "bin_45deg_3mm.dxf": upper_spec(cfg, 45),
-                  out / f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm.dxf": bottom_spec(cfg)}
-        for path, spec in sheets.items():
-            export_bin_dxf(cfg, spec, path)
+        sheets = {out / f"{name}.dxf": faces
+                  for name, faces in laser_sheets(PRESETS["c1_c4"]).items()}
+        for path, faces in sheets.items():
+            write_dxf(faces, path)
         for name, job in jobs.items():
             paths, scene, own = job.result()
             written += paths

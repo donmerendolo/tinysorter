@@ -1,18 +1,21 @@
 """Engineering numbers measured on the solids themselves."""
 
 from dataclasses import dataclass
-from math import atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
+from math import acos, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
 
 from build123d import Compound, Location, Plane, Pos, Shape, Solid, Vector, Vertex
+from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt
+from nanocct.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
 from .assembly import build_sorter, sub
 from .bins import (
-    BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, flat_sheet, payload,
-    upper_spec,
+    BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, forward_payload,
+    payload, upper_spec,
 )
-from .chute import hinge, hood_throat, lip_tip_z
+from .chute import hood_throat, open_flap_face
 from .core import MATERIALS, box, child, leaves
 from .drum import deck_sides, hub, top_collar
+from .export import laser_sheets
 from .feeder import c2_frame, channel_center, tube_frame
 from .params import PRESETS, SorterConfig
 
@@ -50,13 +53,34 @@ def interferences(first, second, tolerance: float = 1e-3) -> list[tuple[str, str
     return found
 
 
+def self_interferences(parts, tolerance: float = 1e-3) -> list[tuple[str, str, float]]:
+    """Overlaps among the solids of one set."""
+    boxed = _boxes(parts)
+    return [(a.label, b.label, volume) for i, (a, box_a) in enumerate(boxed)
+            for b, box_b in boxed[i + 1:]
+            if not _apart(box_a, box_b) and (volume := common_volume(a, b)) > tolerance]
+
+
 def clearance(first, second, search: float = 40.0) -> float:
-    """Smallest distance between two sets of solids, up to `search` mm."""
-    second, best = _boxes(second), search
+    """Smallest distance between two sets of solids, up to `search` mm. Exact, and taken between
+    single faces whose boxes are close enough to matter, which is much faster than between whole
+    panels. A solid buried inside another would go unnoticed: `interferences` is there for that."""
+    faces, second, best = {}, _boxes(second), search
+
+    def near(solid, other_box):
+        if id(solid) not in faces:
+            faces[id(solid)] = _boxes(solid.faces())
+        return [f for f in faces[id(solid)] if not _apart(f[1], other_box, best)]
+
     for a, box_a in _boxes(first):
         for b, box_b in second:
-            if not _apart(box_a, box_b, best):
-                best = min(best, a.distance_to(b))
+            if _apart(box_a, box_b, best):
+                continue
+            others = near(b, box_a)
+            for f, box_f in near(a, box_b):
+                for g, box_g in others:
+                    if not _apart(box_f, box_g, best):
+                        best = min(best, f.distance_to(g))
     return best
 
 
@@ -115,6 +139,28 @@ def collar_min_wall(cfg: SorterConfig) -> float:
     z = collar.bounding_box().max.Z - 3
     section = collar.intersect(Plane.XY.offset(z)).faces()[0]
     return section.outer_wire().distance_to(section.inner_wires()[0])
+
+
+def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float, float]]:
+    """Thinnest wall of a solid and where it is: from a grid of points on every face, straight in
+    along the normal to the first face on the way out. Points within 0.3 mm of an edge are left
+    out. A sampled measure: features smaller than `step` are met by the points on their own faces."""
+    rays = IntCurvesFace_ShapeIntersector()
+    rays.Load(solid.wrapped, 1e-6)
+    best, spot = float("inf"), (0.0, 0.0, 0.0)
+    for face in solid.faces():
+        n = max(3, min(24, ceil(max(face.bounding_box().size) / step)))
+        for i in range(n):
+            for j in range(n):
+                p = face.position_at((i + 0.5) / n, (j + 0.5) / n)
+                inward = -face.normal_at(p)
+                rays.PerformNearest(gp_Lin(gp_Pnt(*p), gp_Dir(*inward)), 1e-3, 1e4)
+                if not rays.NbPnt() or rays.WParameter(1) >= best:
+                    continue
+                on_face = face.is_inside(p)  # slower, so only asked about candidates
+                if on_face and min(w.distance_to(Vertex(*p)) for w in face.wires()) >= 0.3:
+                    best, spot = rays.WParameter(1), tuple(round(v, 1) for v in p)
+    return best, spot
 
 
 def hook_ring_ligament(cfg: SorterConfig) -> float:
@@ -188,23 +234,22 @@ def ball_path_upper(cfg: SorterConfig, level: int, diameter: float, step: float 
     and lip and dropping into a 45 deg bin, down to its floor. With `flight` (m/s) it leaves the lip
     at that speed and flies to the back wall instead of rolling over the edge."""
     r, z0 = diameter / 2 + PLAY, cfg.level_z(level)
-    hx, hz = hinge(cfg, level)
-    hx += cfg.chute_x
-    fold, slide = radians(cfg.flap_slope), radians(cfg.lip_slope)
-    flap = r + cfg.chute_wall / 2  # the flap is a plate centred on its hinge
-    tip = Vector(cfg.lip_tip_x, 0, z0 + lip_tip_z(cfg))
+    (nx, nz), (ux, uz) = open_flap_face(cfg)
+    fold, slide = atan2(uz - nz, ux - nx), radians(cfg.lip_slope)
+    nose, tip = Vector(nx, 0, z0 + nz), Vector(cfg.lip_tip_x, 0, z0 + cfg.lip_tip_z)
 
-    def over_flap(x):
-        return hz + (x - hx) * tan(fold) + flap / cos(fold)
+    def off(point, slope):
+        return point + Vector(-r * sin(slope), 0, r * cos(slope))
 
-    def over_lip(x):
-        return tip.Z + (x - tip.X) * tan(slide) + r / cos(slide)
-
-    # where the two offset lines cross the ball changes from the flap to the lip
-    x = (over_lip(0) - over_flap(0)) / (tan(fold) - tan(slide))
-    edge = tip + Vector(-r * sin(slide), 0, r * cos(slide))
-    path = [Vector(cfg.chute_x, 0, cfg.feeder_plate_top), Vector(cfg.chute_x, 0, over_flap(cfg.chute_x)),
-            Vector(x, 0, over_flap(x)), edge]
+    start = off(nose, fold)
+    on_flap = start.Z + (cfg.chute_x - start.X) * tan(fold)
+    path = [Vector(cfg.chute_x, 0, cfg.feeder_plate_top), Vector(cfg.chute_x, 0, on_flap), start]
+    # over the nose of the flap, which laps the lip, until the ball touches the lip
+    step_down = (nose - tip).dot(Vector(-sin(slide), 0, cos(slide)))
+    last = slide + acos(1 - step_down / r)
+    path += [off(nose, fold + (last - fold) * k / 8) for k in range(1, 9)]
+    edge = off(tip, slide)
+    path.append(edge)
     floor = z0 + cfg.bin_floor_z + cfg.ply + r
     if flight:
         wall = cfg.bin_back_apothem + cfg.ply + r
@@ -282,18 +327,40 @@ def belt(cfg: SorterConfig, inertia: float, seconds: float) -> dict:
 
 # A full bin on a table -----------------------------------------------------------
 
-def full_bin(cfg: SorterConfig, spec: BinSpec, full: bool = True) -> MassProps:
+# How a bin on a table can be loaded; see `forward_payload` for the last three
+LOADS = ("full", "empty", "front_25", "front_50", "front_100")
+
+
+def bin_load(cfg: SorterConfig, spec: BinSpec, load: str) -> Solid | None:
+    if load == "empty":
+        return None
+    return payload(cfg, spec) if load == "full" else forward_payload(cfg, spec, int(load[6:]) / 100)
+
+
+def full_bin(cfg: SorterConfig, spec: BinSpec, load: str = "full") -> MassProps:
     props = sum((solid_props(s, MATERIALS[s.mat].density) for s in bin_solids(cfg, spec)),
                 MassProps())
-    if full:
-        props += solid_props(payload(cfg, spec), cfg.lego_density_kg_l * 1000)
-    return props
+    lego = bin_load(cfg, spec, load)
+    return props + solid_props(lego, cfg.lego_density_kg_l * 1000) if lego else props
 
 
-def table_margins(cfg: SorterConfig, spec: BinSpec, full: bool = True) -> dict[str, float]:
+def bin_on_a_table(cfg: SorterConfig, spec: BinSpec) -> dict[str, dict]:
+    """Every way of loading, with the front margin and the slope of a table that would tip it."""
+    out = {}
+    for load in LOADS:
+        props, lego = full_bin(cfg, spec, load), bin_load(cfg, spec, load)
+        gaps = table_margins(cfg, spec, load)
+        out[load] = {"litres": round(lego.volume / 1e6, 3) if lego else 0.0,
+                     "mass_kg": round(props.mass, 3), "cog_mm": [round(v, 1) for v in props.cog],
+                     "margins_mm": gaps,
+                     "tips_forward_at_deg": round(degrees(atan2(gaps["front"], props.cog.Z)), 1)}
+    return out
+
+
+def table_margins(cfg: SorterConfig, spec: BinSpec, load: str = "full") -> dict[str, float]:
     """Distances in plan from the centre of gravity to the edges of the base a bin stands on:
     the convex hull of every panel edge that touches the table."""
-    c = full_bin(cfg, spec, full).cog
+    c = full_bin(cfg, spec, load).cog
     touching = [(v.X, v.Y) for s in bin_solids(cfg, spec) for v in s.vertices() if abs(v.Z) < 1e-3]
     hull = convex_hull(touching)
     gaps = {}
@@ -424,8 +491,9 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
             worst = case | {"column_direction_deg": 15 * k}
     bb = sorter.bounding_box()
     spec = upper_spec(cfg, 45)
-    sheets = {"45deg_upper": flat_sheet(cfg, spec),
-              f"{cfg.bottom_bin_angle}deg_bottom": flat_sheet(cfg, bottom_spec(cfg))}
+    sheets = laser_sheets(cfg)
+    printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))
+               if s.label in ("bearing_housing", "motor_bracket", "top_collar")}
     fdm = fdm_parts(sorter)
 
     def margins(inertia):
@@ -449,12 +517,8 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "belt_reduction": round(cfg.reduction, 2),
         "nema23_margin_loaded": margins(loaded.inertia_z),
         "belt_180deg_2s": belt(cfg, loaded.inertia_z, 2),
-        "full_45deg_bin": {
-            "mass_kg": round(full_bin(cfg, spec).mass, 3),
-            "cog_mm": [round(v, 1) for v in full_bin(cfg, spec).cog],
-            "table_margins_mm": table_margins(cfg, spec),
-            "empty_table_margins_mm": table_margins(cfg, spec, full=False),
-            "hook_load_n": round(hook_load(cfg, spec), 2)},
+        "45deg_bin_on_a_table": bin_on_a_table(cfg, spec),
+        "45deg_bin_hook_load_n": round(hook_load(cfg, spec), 2),
         "printed_per_hub_g": round(hub_print_mass(cfg) * 1000, 1),
         "tipping_empty": tipping(cfg, machine, push),
         "tipping_worst_single_column": worst,
@@ -462,10 +526,14 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "bottom_stream_to_divider": stream,
         "bin_mouth_45deg": bin_mouth(cfg),
         "hood_throat_mm": round(hood_throat(cfg), 1),
+        "level_pitch_mm": cfg.level_pitch,
         "top_collar_min_wall_mm": round(collar_min_wall(cfg), 2),
+        "min_wall_mm": {k: round(min_wall(s)[0], 2) for k, s in printed.items()},
+        "belt_slot_travel_mm": [-cfg.belt_slot_travel, cfg.belt_slot_travel],
         "hook_ring_min_ligament_mm": round(hook_ring_ligament(cfg), 2),
         "ribbed_deck_stiffness_gain": round(deck_stiffness_gain(cfg), 1),
         "flap_open_slope_deg": round(cfg.flap_slope, 1),
+        "lip_slope_deg": cfg.lip_slope,
         "laser_sheet_mm": {k: [round(v, 1) for v in tuple(Compound(children=faces).bounding_box().size)[:2]]
                            for k, faces in sheets.items()},
         "laser_net_area_cm2": {k: round(sum(f.area for f in faces) / 100, 1)

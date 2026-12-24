@@ -1,11 +1,13 @@
 """Materials and small solid helpers shared by every sub-assembly."""
 
+from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
+from functools import lru_cache
 
 from build123d import (
-    Align, Axis, Box, Circle, Color, Compound, Cylinder, Face, Location, Plane, Polyline,
-    Pos, Rectangle, RectangleRounded, Shape, Solid, extrude, make_face,
+    Align, Axis, Box, Circle, Color, Compound, Cone, Cylinder, Face, Location, Plane, Polyline,
+    Pos, Rectangle, RectangleRounded, RegularPolygon, Shape, Solid, Vector, extrude, make_face,
 )
 
 MIN = Align.MIN
@@ -65,7 +67,18 @@ def child(node: Compound, *path: str) -> Compound:
 
 
 def group(label: str, children) -> Compound:
-    return Compound(label=label, children=list(children))
+    """Assembly node. Repeated names are numbered, so that every part can be told apart."""
+    children = list(children)
+    total, seen = Counter(c.label for c in children), Counter()
+    for c in children:
+        if total[name := c.label] > 1:
+            seen[name] += 1
+            c.label = f"{name}_{seen[name]}"
+    return Compound(label=label, children=children)
+
+
+# Bought or bonded units that nobody takes apart: one leaf in the viewer, whatever is inside
+MODULES = frozenset({"nema23", "as5600_module"})
 
 
 def leaves(node: Shape, parent: Location | None = None) -> Iterator[Shape]:
@@ -129,3 +142,63 @@ def extrusion(start, axis: str, length: float, label: str) -> Solid:
 
 def square_hole(size: float, z0: float, z1: float) -> Solid:
     return Pos(0, 0, z0) * extrude(Rectangle(size, size), amount=z1 - z0)
+
+
+# Fasteners. Never model helical threads: smooth nominal cylinders and hex prisms only.
+# Each size is built once, along +Z from the origin, and only placed after that.
+
+def _toward(solid, at, toward) -> Solid:
+    return Plane(origin=at, z_dir=toward) * solid
+
+
+@lru_cache(maxsize=None)
+def _countersunk(length: float, slack: float = 0.0, below: float = 0.0) -> Solid:
+    head = Pos(0, 0, -below) * Cone(3 + slack / 2, 1.5 + slack, 1.5, align=(MID, MID, MIN))
+    return (head + cyl(1.5 + slack, 1, length)).solids()[0]
+
+
+@lru_cache(maxsize=None)
+def _socket_head(length: float, d: float) -> Solid:
+    return (cyl(d / 2, -0.01, length) + cyl(0.9 * d, -d, 0)).solids()[0]
+
+
+@lru_cache(maxsize=None)
+def _hexagon(d: float) -> Solid:
+    flats, height = {3.0: (5.5, 2.4), 5.0: (8.0, 4.0)}[d]
+    face = RegularPolygon(flats / 2, 6, major_radius=False) - Circle(d / 2)
+    return extrude(face, amount=height).solids()[0]
+
+
+@lru_cache(maxsize=None)
+def _t_nut_and_screw(seat: float) -> Solid:
+    nut_ = prism([(-4.8, 8.0), (4.8, 8.0), (4.8, 6.9), (3.2, 5.3), (-3.2, 5.3), (-4.8, 6.9)],
+                 Plane.XZ, 4, both=True)
+    return (nut_ + cyl(2.5, 7, seat) + cyl(4.2, seat, seat + 2.5)).solids()[0]
+
+
+def countersink(at, toward) -> Solid:
+    """Cutter for a flush M3 head and its shank, through 3 mm sheet."""
+    return _toward(_countersunk(4, 0.1, 0.01), at, toward)
+
+
+def m3_csk(at, toward, length: float) -> Solid:
+    """Countersunk M3 screw whose flat head is flush with the surface at `at`."""
+    return part(_toward(_countersunk(length), at, toward), "m3_screw", "steel")
+
+
+def cap_screw(at, toward, length: float, d: float = 3.0) -> Solid:
+    """Socket-head screw: head standing on the surface at `at`, shank along `toward`."""
+    return part(_toward(_socket_head(length, d), at, toward), f"m{d:.0f}_screw", "steel")
+
+
+def nut(at, toward, d: float = 3.0) -> Solid:
+    """Hexagon nut seated on the surface at `at`."""
+    return part(_toward(_hexagon(d), at, toward), f"m{d:.0f}_nut", "steel")
+
+
+def t_slot_screw(centre, toward, along, seat: float) -> Solid:
+    """M5 screw and T-nut in the slot of a 2020 extrusion whose centre line passes `centre` and
+    runs `along`. The head sits `seat` mm from that centre line."""
+    toward, along = Vector(*toward), Vector(*along)
+    plane = Plane(origin=centre, x_dir=along.cross(toward), z_dir=toward)
+    return part(plane * _t_nut_and_screw(seat), "t_slot_screw", "steel")
