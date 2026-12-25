@@ -32,11 +32,13 @@ CATEGORIES = ("2020 extrusion", "Sawn boards", "Laser-cut sheets", "Printed part
               "Consumables")
 EXTRUSION, SAWN, LASER, PRINTED, FASTENERS, MOTION, FEEDER, V2, ELECTRONICS, CONSUMABLES = CATEGORIES
 TITLES = {"c1_c4": "V2 bulk feeder C1, then C2–C4 on V2's own legs",
-          "short_stave_helical": "Short lift-off cartridge of flat staves, then V2 C2–C4 on birch stands",
+          "short_stave_fixed": "Short lift-off cartridge of birch staves with a fixed end, then V2 C2–C4 on birch stands",
+          "short_stave_removable": "Short lift-off cartridge of birch staves with a removable cap, then V2 C2–C4 on birch stands",
           "short_rolled_helical": "Short lift-off cartridge with a rolled clear sheet, then V2 C2–C4 on birch stands"}
+TOOLS = ("hub_assembly_gauge", "table_sieve", "drill_template")
 GRAMS_PER_HOUR = 14.0  # net, preparation and slow outer walls included: an assumption
 BED_MM = 235.0
-SHARED = ("feeder_stands", "table_sieve")
+SHARED = ("feeder_stands", "feeder_subplate", "table_sieve", "drill_template")
 
 # Judgements, not measurements: nothing of this has been built. (pros, cons, jam risk, iteration)
 VERDICTS = {
@@ -44,10 +46,14 @@ VERDICTS = {
               "About 1.5 kg of extra prints, eight pieces over a 235 mm bed, and the highest loading point.",
               "Low to medium: known behaviour, pieces can bridge over the rotor",
               "Slow: a new hopper is 60 hours of printing"),
-    "short_stave_helical": ("Filled on a table and set down at 0.76 m; nothing bent, glued or printed in it; the teeth cannot slip.",
-                            "Many small parts and M3 nuts; two clear staves are all one sees of the load; corners make it rattle.",
-                            "Low: no gap at the wall and no pocket behind the first baffle, but pieces can rest at the mitred corners",
-                            "Fast: slope and depth of the baffles are flat 3 mm birch, and every stave comes out alone"),
+    "short_stave_fixed": ("Filled on a table and set down at 0.76 m; all flat birch, nothing bent, glued or printed in it; fewer parts than B.",
+                          "Many small parts and M3 nuts; opaque, so the load shows only at the mouth; a jam at the closed end is reached from the mouth.",
+                          "Low: every lap steps down towards the mouth and no slit is wider than 2 mm, but the step is 13 mm high at the wall",
+                          "Medium: slope and depth of the baffles are flat 3 mm birch, but they go in and out through the mouth only"),
+    "short_stave_removable": ("As A, and four screws open the whole closed end: jams and test loads come out backwards.",
+                              "Two more boards, four more screws and four more nuts than A; the cap adds 3 mm behind the barrel; opaque as well.",
+                              "Low: the same baffles as A, and the first one starts on the cap itself, so nothing hides behind it",
+                              "Fast: the same flat baffles as A, reached from either end once the cap is off"),
     "short_rolled_helical": ("Same cradle, drive and height with half as many parts; clear all round; smooth wall.",
                              "Sheet and flights are bent by hand and spring back; needs 1 mm PP and a 1 mm clear sheet.",
                              "Low: nothing pinches, but thin plates can slip under the edge of a flight",
@@ -66,8 +72,8 @@ EUR_2020_PER_M = 4.9
 EUR_FASTENER = {"cap": (0.05, 0.10, 0.35), "csk": (0.05, 0.10), "button": (0.05, 0.09), "grub": (0.04, 0.08),
                 "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.06), "tnut": (0.08, 0.12)}  # up to M3, M5, M8
 EUR_BOARD_PER_M2 = {6: 18.0, 9: 13.0, 12: 17.0}  # by thickness, with offcuts
-STOCK = {"": "birch", "acrylic": "clear acrylic", "pp": "polypropylene"}
-EUR_NEST = {("", 3): 1.2, ("", 6): 2.0, ("acrylic", 3): 5.0, ("pp", 1): 1.5}  # 400 x 300 mm, cutting not included
+STOCK = {"": "birch", "pp": "polypropylene"}
+EUR_NEST = {("", 3): 1.2, ("", 6): 2.0, ("pp", 1): 1.5}  # 400 x 300 mm, cutting not included
 EUR_FILAMENT_PER_KG = {"PLA": 12.0, "PETG": 14.0}
 
 HEAT = "NEMA 23 heat or clamp load: PETG, ABS or ASA, not PLA"
@@ -165,7 +171,7 @@ def fasteners(parts: Iterable) -> Counter:
 
 
 def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[str, int]:
-    """How often each DXF has to be cut for this machine. The gauge is a tool: once."""
+    """How often each DXF has to be cut for this machine. Gauge, sieve and drill template are tools: once."""
     names, kinds = list(_nodes(sorter)), Counter(s.kind for s in leaves(sorter))
 
     def nodes(pattern):
@@ -208,9 +214,8 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
     # Boards of one name on several sheets differ in area or are interchangeable: matched by size
     slots, boards = defaultdict(list), defaultdict(list)
     for name, faces in sheets.items():
-        clear = "acrylic" in name
         for f in faces:
-            slots[f.label, clear] += [(f.area, name)] * cut[name]
+            slots[f.label] += [(f.area, name)] * cut[name]
     out: list[tuple[str, ...]] = []
     for i, (s, path) in enumerate(zip(parts, _paths(sorter), strict=True)):
         kind, v2 = s.kind, re.fullmatch(r"(C\d)_(\w+)", s.kind)
@@ -219,11 +224,11 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
             channel, what = v2.groups()
             ids = (("v2_nema17",) if what == "nema17" else ("v2_c1_2020_legs",) if (channel, what) == ("C1", "leg")
                    else (f"v2_{channel.lower()}", *(("v2_leds",) if what == "camera_ring" else ())))
-        elif (kind, s.mat == "acrylic") in slots:
+        elif kind in slots:
             place = next((name for pattern, name in PLACES if re.search(pattern, path)), None)
             ids = (place.format(cfg.bottom_bin_angle),) if place else ()
             if not place:
-                boards[kind, s.mat == "acrylic"].append((s.volume, i))
+                boards[kind].append((s.volume, i))
         elif not ids:
             kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(kind, kind))
             if kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
@@ -240,7 +245,7 @@ def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, 
     sheets, rows = laser_sheets(cfg), []
     net, nests, larger, others = defaultdict(float), Counter(), Counter(), Counter()
     for name, qty in sheet_quantities(cfg, sorter, sheets).items():
-        stock, t = re.search(r"(?:_(acrylic|pp))?_(\d)mm$", name).groups(default="")
+        stock, t = re.search(r"(?:_(pp))?_(\d)mm$", name).groups(default="")
         faces, t = sheets[name], int(t)
         size = sorted(tuple(Compound(children=list(faces)).bounding_box().size)[:2], reverse=True)
         fits = size[0] <= 400 and size[1] <= 300
@@ -255,7 +260,8 @@ def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, 
         rows.append(_row(
             LASER, name, f"{name}.dxf", qty, EUR_NEST[stock, t] * gross / 0.12, "×",
             f"{_by(size)} mm, {len(faces)} part{"s" * (len(faces) > 1)}, {t} mm {STOCK[stock]}",
-            ("fits 400 × 300 mm" if fits else "needs a larger bed, or a router")
+            ("a tool, not a part of the machine; " if name.startswith(TOOLS) else "")
+            + ("fits 400 × 300 mm" if fits else "needs a larger bed, or a router")
             + ("; NEVER laser-cut PVC instead: it gives off chlorine gas" if stock else ""),
             file=f"{name}.dxf", sheet_mm=[round(v, 1) for v in size], thickness_mm=t, stock=stock or "ply", fits_400x300=fits,
             net_m2=round(area * qty, 4), gross_m2=round(gross * qty, 4)))
@@ -410,9 +416,9 @@ PACKS = (
      "18–20 € for the cameras. V2 has a 4K IMX415 over C4, so an OV9732 there waits for physical test P5"),
     ("Poplar plywood 3 mm in full sheets of 1220 × 2440 mm", POPLAR, 12.0,
      "For bins, hoods and chute walls. Ask the shop to saw it to 400 × 300 mm. Measure the thickness before cutting the slots"),
-    ("Birch plywood 3 mm in full sheets", r"(?!bin|hood|chute).*(?<!acrylic)_3mm", 35.0,
-     "For hub rings, locators, cartridge and stands. Pays from the second machine on"),
-    ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, yokes and hoops. Pays from the third machine on"),
+    ("Birch plywood 3 mm in full sheets", r"(?!bin|hood|chute).*_3mm", 35.0,
+     "For hub rings, locators, cartridge and drill template. Pays from the second machine on"),
+    ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, stands, sub-plate, yokes and hoops. Pays from the third machine on"),
     ("2020 corner kit: brackets, T-nuts and M5 × 8 screws", r"corner_bracket|m5_tnut|m5_button_8", 12.0,
      "24 or more brackets with their nuts and screws; count the T-nuts, some kits bring two per bracket"),
     ("M3 screw and nut assortment", r"m3_(?!grub|locknut).*", 9.0, "Check the lengths against the list, above all M3 × 16 and × 20"),
@@ -454,7 +460,7 @@ def packs(rows: list[dict]) -> dict:
 
 
 def _metrics(cfg: SorterConfig, sorter: Compound, rows: list[dict]) -> dict:
-    """What tells the three feeders apart, apart from their price: see `comparison`."""
+    """What tells the feeders apart, apart from their price: see `comparison`."""
     own = sum(s.volume * MATERIALS[s.mat].density * 1e-6 for s in leaves(sub(sorter, "feeder")) if s.mat.startswith("print"))
     every = sum(r["grams_each"] * r["qty"] for r in rows if "grams_each" in r)
     v2, over = sum(r.get("print_g", 0) for r in rows), Counter()
@@ -499,7 +505,7 @@ def comparison(variants: dict[str, dict]) -> list[dict]:
 
 
 def full_bom(boms: dict[str, dict]) -> dict:
-    """All three machines, their comparison and the step to three upper levels, from `variant_bom` of every entry in CONFIGS."""
+    """All four machines, their comparison and the step to three upper levels, from `variant_bom` of every entry in CONFIGS."""
     variants = {name: boms[name] for name in PRESETS}
     return {"version": version("tinysorter-cad"), "baseline": "2+1", "estimate": ESTIMATE,
             "print_g_per_hour": GRAMS_PER_HOUR, "comparison": comparison(variants),
@@ -539,7 +545,7 @@ def write_bom(pages: dict[str, tuple[dict, dict | None]], out: Path) -> list[Pat
         new = [r for r in v["rows"] if "file" in r and r["file"] not in seen]
         seen |= {r["file"] for r in new}
         parts = {"Drum, chute and bins, for every machine": new} if name == "c1_c4" else {
-            "Stands and table sieve, for both short cartridges": [r for r in new if r["id"].startswith(SHARED)],
+            "Stands, sub-plate, table sieve and drill template, for every short cartridge": [r for r in new if r["id"].startswith(SHARED)],
             v["short"]: [r for r in new if not r["id"].startswith(SHARED)]}
         for title, rows in parts.items():
             if rows:

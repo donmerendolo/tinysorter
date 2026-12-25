@@ -74,7 +74,7 @@
     #parts tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
     #parts tr.group { grid-template-columns: 1fr auto; background: #f7f9fa; }
     #parts th, #parts td { border: 0; padding: 0 4px 0 0; }
-    .wide::before { content: "Swipe the table to see all three →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
+    .wide::before { content: "Swipe the table to see all four →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
     #matrix { font-size: 13px; } #matrix th, #matrix td { padding: 6px; } #matrix th:first-child { min-width: 92px; }
     .unit { display: none; }
     .qty { grid-column: 3; grid-row: 1; } .sum { grid-column: 3; grid-row: 2; }
@@ -86,10 +86,10 @@
 </head>
 <body>
 <main id="compare">
-  <div class="bar top"><h1>tinysorter: three feeders, one machine</h1>
+  <div class="bar top"><h1>tinysorter: four feeders, one machine</h1>
     <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a> · <a href="#list">Parts list</a></nav></div>
   <p class="note" id="compareNote"></p>
-  <div class="wide" tabindex="0" role="region" aria-label="Comparison of the three feeders"><table id="matrix"></table></div>
+  <div class="wide" tabindex="0" role="region" aria-label="Comparison of the four feeders"><table id="matrix"></table></div>
   <div class="cards" id="verdicts"></div>
   <p class="note" id="hopper"></p>
 </main>
@@ -204,7 +204,7 @@ function enlarge(name, r) {
       [drawing([x, y, side, side], machine + MEDIA.pictures[row[1]]), row[4] || "Where it goes: " + BOM.variants[name].short]]) {
     const figure = add($("zoomPics"), "figure"); add(figure, "div", "pic").innerHTML = content; add(figure, "figcaption", "", caption);
   }
-  $("zoomFocus").hidden = !row[2];
+  $("zoomFocus").hidden = !(row[2] || r.file);  // a loose tool marks the part it is used on
   $("zoomFocus").href = `viewer.html?variant=${name}&focus=${encodeURIComponent(r.id)}`;
   $("zoom").showModal();
 }
@@ -317,7 +317,7 @@ function compare() {
     }
   }
   $("compareNote").textContent = `v${BOM.version}. Counted on the 3D model, except prices and V2 masses, which are estimates [E]. `
-    + `Feeder price: what this machine costs above the parts that all three share. Print time: ${BOM.print_g_per_hour} g/h; `
+    + `Feeder price: what this machine costs above the parts that all four share. Print time: ${BOM.print_g_per_hour} g/h; `
     + `every machine also needs ${all[0].machine_print_g} g (${all[0].machine_print_h} h) of prints below the feeder. `
     + "Beds are 400 × 300 mm. Every new print is laid out to need no support. The cards are judgements: nothing has been built.";
   $("hopper").textContent = BOM.c1_plywood_hopper;

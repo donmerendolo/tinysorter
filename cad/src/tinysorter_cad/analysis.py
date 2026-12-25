@@ -13,14 +13,14 @@ from .bins import (
     BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, forward_payload,
     payload, upper_spec,
 )
-from .channels import V2_CHANNELS, channel_center, channel_names, laser_stands, travel
+from .channels import V2_CHANNELS, build_channel, channel_center, channel_names, exit_angle, laser_stands, travel
 from .chute import hood_throat, open_flap_face
-from .core import MATERIALS, box, leaves
+from .core import MATERIALS, box, cyl, leaves, tube
 from .drum import deck_sides, hub, top_collar
 from .export import laser_sheets
 from .feeder import kits, plate_bolts, tilted_frame
 from .frame import motor_axis
-from .params import PRESETS, SorterConfig
+from .params import PRESETS, SorterConfig, polar
 
 G = 9.81
 
@@ -488,6 +488,37 @@ def channel_travel(cfg: SorterConfig) -> dict[str, int]:
     return {n: round(travel(cfg, n, (spot.X, spot.Y) if n == "C2" and spot else None)) for n in ("C2", "C3", "C4")}
 
 
+def c1_on_the_bolts(cfg: SorterConfig) -> dict:
+    """Would a V2 C1 stand where the cartridge does, on another sub-plate with the same four bolts? It feeds C2 at V2's
+    centre distance and as far before the exit as in V2. Gaps in mm, 40 being the most that is looked for: of its stator
+    and hopper in space, and of the ring in which its legs stand, on the plate."""
+    v2, c2, r = PRESETS["c1_c4"], channel_center(cfg, "C2"), cfg.channel_od / 2
+    (x1, y1), z1 = V2_CHANNELS["C1"]
+    away = hypot(x1 - V2_CHANNELS["C2"][0][0], y1 - V2_CHANNELS["C2"][0][1])
+    bearing = exit_angle(cfg, "C2") + travel(v2, "C2")
+    x, y = (c + d for c, d in zip((c2.X, c2.Y), polar(away, bearing)))
+    top = cfg.c1_rim_above_plate
+    body = [cyl(r, z1, z1 + cfg.channel_height, x, y), cyl(123, z1 + cfg.channel_height, top, x, y)]
+    ring = [tube(109, 91, 0, z1, x, y)]
+    others = {n: list(leaves(build_channel(cfg, n))) for n in ("C2", "C3", "C4")}
+    stands = {n: kits(cfg)[f"{n.lower()}_stand"].parts() for n in ("C2", "C3")}
+    gaps = {f"body_to_{n}": clearance(body, s) for n, s in others.items()}
+    gaps |= {f"legs_to_{n}": clearance(ring, s + stands.get(n, [])) for n, s in others.items() if n != "C2"}
+    rim = cfg.chute_outer / 2 + 0.5
+    gaps["legs_to_chute_opening"] = clearance(ring, [box(-rim, rim, -rim, rim, -9, 1)])
+    inner, mx = cfg.frame_half - cfg.ext / 2, x + cfg.chute_x  # of the top beams
+    gaps["body_to_beams_in_plan"] = inner - max(abs(mx), abs(y)) - r
+    # the legs may stand at any angle but where C2 or its stand is in the way
+    leg = [[cyl(9, 0, z1, x + dx, y + dy)] for dx, dy in (polar(100, 5 * k) for k in range(72))]
+    near = [*others["C2"], *stands["C2"]]
+    free = [clearance(one, near) for one in leg]
+    chosen = max(range(72), key=lambda k: min(free[(k + d) % 72] for d in (0, 18, 36)))  # 90 deg apart, as in V2
+    return {"centre_x_y_mm": [round(mx, 1), round(y, 1)], "bearing_from_c2_deg": round(bearing % 360, 1), "centre_distance_mm": round(away, 1),
+            "gaps_mm": {k: round(v, 1) for k, v in gaps.items()}, "leg_circle_free_of_c2_deg": 5 * sum(g > 2 for g in free),
+            "v2_legs_at_deg": [(5 * chosen + d) % 360 for d in (0, 90, 180)],
+            "v2_legs_to_c2_mm": round(min(free[(chosen + d) % 72] for d in (0, 18, 36)), 1)}
+
+
 def gear_drive(cfg: SorterConfig) -> dict:
     """Can the pinion turn the loaded cartridge, and does gravity keep the teeth together?
 
@@ -552,7 +583,7 @@ def loading_height(sorter: Compound) -> float:
     """Where the LEGO goes in: the rim of the C1 cap. For a cartridge, which is
     filled on a table, the height its bottom has to be lifted to."""
     parts = [s for s in leaves(sub(sorter, "feeder"))]
-    if any(s.kind == "cartridge_end" for s in parts):
+    if any(s.kind.startswith("cartridge") for s in parts):
         return min(s.bounding_box().min.Z for s in parts if s.kind.startswith("cartridge"))
     return next(s for s in parts if s.kind == "C1_bulk_cap").bounding_box().max.Z
 
@@ -665,5 +696,6 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
     if laser_stands(cfg):
         out["feeder_drive"] = gear_drive(cfg)
         out["litres_to_the_lip"] = litres_to_the_lip(cfg)
+        out["c1_on_the_same_bolts"] = c1_on_the_bolts(cfg)
         out["feeder_plate_holes_x_y_d_mm"] = [[round(v, 1) for v in (x, y, 2 * r)] for x, y, r in plate_bolts(cfg)]
     return out

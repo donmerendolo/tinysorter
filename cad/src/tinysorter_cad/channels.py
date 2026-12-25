@@ -123,10 +123,10 @@ def build_channel(cfg: SorterConfig, name: str) -> Compound:
 
 # Laser-cut stands ------------------------------------------------------------------
 
-def _tongue(turn: float) -> float:
-    """Half the width of a cross that fills a 20 mm square socket at an angle to it."""
+def _tongue(turn: float, t: float) -> float:
+    """Half the width of a cross of boards `t` thick that fills a 20 mm square socket at an angle to it."""
     a = radians(turn)
-    return (20 - 3 * sin(a)) / cos(a) / 2 - 0.2
+    return (20 - t * sin(a)) / cos(a) / 2 - 0.2
 
 
 def _legs(low: float, end: float, legs, shoulder: float, top: float) -> list:
@@ -142,14 +142,14 @@ def stand(cfg: SorterConfig, name: str) -> Kit:
     """Two panels that meet in a T, screwed to the feeder plate from below, and a short key halved
     into them under each of the three adapters. Panel and key end in a cross-shaped tongue that fills
     the socket of the V2 adapter, as a 20 x 20 mm leg would; the adapter in turn locks the key."""
-    c, t, wide, short = channel_center(cfg, name), cfg.ply, 17.0, name.lower()
+    c, t, wide, short = channel_center(cfg, name), cfg.deck_ply, 17.0, name.lower()
     kit = Kit(cfg, Location((c.X, c.Y, 0), (0, 0, exit_angle(cfg, name))))
     one, two, far = (Vector(*polar(LEG_RADIUS, a), 0) for a in GROOVES)
     top, shoulder = c.Z - ROOF, c.Z - SKIRT - 0.5
     along = (one - two).normalized()
     foot = two + along * (far - two).dot(along)  # where the second panel meets the first
     bearing = along.get_signed_angle(Vector(1, 0, 0), Vector(0, 0, -1))
-    w1, w2, w3 = (_tongue(abs((a - bearing + 45) % 90 - 45)) for a in GROOVES)
+    w1, w2, w3 = (_tongue(abs((a - bearing + 45) % 90 - 45), t) for a in GROOVES)
 
     span, reach = (one - two).length, (far - foot).length
     cross = kit.board(f"{short}_stand_cross", t, upright(two, one, t),

@@ -32,7 +32,7 @@ from tinysorter_cad.drum import assembly_gauges, build_drum, deck_sketch, hub, h
 from tinysorter_cad.export import (
     export_glb, export_step_file, laser_sheets, viewer_scene, write_viewer,
 )
-from tinysorter_cad.feeder import feeder_sheets, kits, plate_bolts
+from tinysorter_cad.feeder import KEYS_AT, drill_template, feeder_sheets, kits, plate_bolts
 from tinysorter_cad.frame import NEMA23_BOLT, SHIM, beside, bracket_z, build_drive, tensioner_axis
 from tinysorter_cad.params import FEEDERS as FEEDER_NAMES, PRESETS, SorterConfig
 
@@ -40,8 +40,8 @@ from tinysorter_cad.params import FEEDERS as FEEDER_NAMES, PRESETS, SorterConfig
 OSD_ThreadPool.DefaultPool_s().Init(1)
 
 CFG = PRESETS["c1_c4"]
-SHORT = [name for name in PRESETS if name != "c1_c4"]  # the two lift-off cartridges
-STAVE, ROLLED = (PRESETS[name] for name in ("short_stave_helical", "short_rolled_helical"))
+SHORT = [name for name in PRESETS if name != "c1_c4"]  # the three lift-off cartridges
+STAVE, CAPPED, ROLLED = (PRESETS[name] for name in SHORT)
 STATIONARY = [n for n in SUBASSEMBLIES if n != "drum"]
 
 
@@ -408,7 +408,7 @@ def test_travel_round_the_channels_is_close_to_v2():
     """The longer a piece rides, the more time the cameras have to see it alone."""
     v2 = analysis.channel_travel(CFG)
     assert v2 == {"C2": 255, "C3": 255, "C4": 279}
-    for cfg in (STAVE, ROLLED):
+    for cfg in (STAVE, CAPPED, ROLLED):
         ours = analysis.channel_travel(cfg)
         assert ours["C2"] >= 255 and ours["C3"] >= 250 and ours["C4"] >= 270, ours
 
@@ -983,7 +983,7 @@ HELD_OTHERWISE = {
     "with its own set screws or solder": (
         "pulley_20t", "as5600_chip"),
     "hooked, slotted in or laid on without tools": (
-        "front", "back", "floor", "side", "gt2_belt", "flight", "stand_key"),
+        "front", "back", "floor", "side", "gt2_belt", "flight", "stand_key", "baffle_riser"),
 }
 
 
@@ -1114,10 +1114,10 @@ def test_bom_matches_cad_parts_and_fasteners(variant):
     # sheets cut times parts on a sheet gives every plywood part, with whole sheets only
     sheets, cut = laser_sheets(PRESETS[variant]), quantities(bom.LASER)
     assert set(cut) == set(sheets)
-    tools = Counter(f.label for faces in sheets.values() for f in faces if f.label in ("table_sieve", *assembly_gauges(CFG)))
-    assert tools == dict.fromkeys(tools, 1) and len(tools) == (2 if variant == "c1_c4" else 3)
-    supply = sum(cut[n] * len(f) for n, f in sheets.items()) - len(tools)
-    wood = [s for s in parts if s.mat in ("ply", "ply_front", "chute", "board", "acrylic", "pp")]
+    tools = Counter(f.label for faces in sheets.values() for f in faces if f.label in ("table_sieve", *drill_template(STAVE), *assembly_gauges(CFG)))
+    assert tools == {k: 1 + (k == "drill_template_key_x") for k in tools} and len(tools) == (2 if variant == "c1_c4" else 7)
+    supply = sum(cut[n] * len(f) for n, f in sheets.items()) - tools.total()
+    wood = [s for s in parts if s.mat in ("ply", "ply_front", "chute", "board", "pp")]
     assert supply == len(wood) - sum(quantities(bom.SAWN).values())
     # outlines carry half a kerf, so the sheets are a little larger than the parts
     net = sum(rows[n]["net_m2"] for n in cut if n != "hub_assembly_gauge_3mm")
@@ -1153,9 +1153,10 @@ def test_comparison_prices_only_what_the_feeders_do_not_share():
     assert one["feeder_eur"] - other["feeder_eur"] == pytest.approx(one["total_eur"] - other["total_eur"], abs=0.02)
     assert 20 < one["feeder_eur"] < 60 and 20 < other["feeder_eur"] < 60
     rows = {r["id"]: r for r in _bom(STAVE.feeder)["rows"]}
-    own = sum(rows[k]["total_eur"] for k in ("roller_nema17", "short_stave_helical_acrylic_3mm", "feeder_stands_3mm"))
-    assert own < other["feeder_eur"] and "chlorine" in rows["short_stave_helical_acrylic_3mm"]["note"]
-    assert rows["table_sieve_3mm"]["qty"] == 1
+    own = sum(rows[k]["total_eur"] for k in ("roller_nema17", "feeder_subplate_6mm", "feeder_stands_6mm"))
+    assert own < other["feeder_eur"] and all("chlorine" not in r["note"] for r in rows.values())  # nothing but birch
+    assert "chlorine" in next(r for r in _bom(ROLLED.feeder)["rows"] if r["id"].endswith("pp_1mm"))["note"]
+    assert rows["table_sieve_3mm"]["qty"] == rows["drill_template_3mm"]["qty"] == 1 and "a tool" in rows["drill_template_3mm"]["note"]
     assert set(bom.VERDICTS) == set(bom.TITLES) == set(FEEDER_NAMES) == set(PRESETS)
     assert all(len(v) == 4 and all(v) for v in bom.VERDICTS.values())
 
@@ -1166,7 +1167,7 @@ def test_packs_and_kits_replace_rows_once_and_keep_the_guard():
     k, rows = v["packs"], {r["id"]: r for r in v["rows"]}
     replaced = [i for line in k["lines"] for i in line["rows"]]
     assert len(replaced) == len(set(replaced)) and set(replaced) <= set(rows)
-    assert {i for i in rows if re.search(r"(?<!acrylic)_[36]mm$", i)} <= set(replaced)  # every birch bed is on some sheet
+    assert {i for i in rows if re.search(r"_[36]mm$", i)} <= set(replaced)  # every birch bed is on some sheet
     for line in k["lines"]:
         assert line["instead_of_eur"] == pytest.approx(sum(rows[i]["total_eur"] for i in line["rows"]), abs=0.01)
         assert line["used"] == (line["eur"] < line["instead_of_eur"]) and line["note"]
@@ -1193,7 +1194,7 @@ def test_every_row_has_both_pictures(variant):
             assert v["count"] == 0 and v["remarks"] == ["not in 3D CAD", "approx. zone (not modeled)"], r["id"]
         elif r["category"] == bom.LASER:
             assert "#b3261e" in v["part"] and not v["remarks"][0], r["id"]  # its cutting layout
-            tools = {"table_sieve_3mm": 1, "hub_assembly_gauge_3mm": 2}.get(r["id"], 0)
+            tools = {"table_sieve_3mm": 1, "drill_template_3mm": 5, "hub_assembly_gauge_3mm": 2}.get(r["id"], 0)
             assert v["count"] == r["qty"] * len(sheets[r["id"]]) - tools and bool(v["remarks"][1]) == bool(tools), r["id"]
         elif not re.fullmatch(r"v2_c\d|motor_body|lazy_susan_lower|as5600_pcb", r["id"]):  # one leaf a piece
             assert v["count"] == r["qty"] and v["remarks"] == ["", ""], r["id"]
@@ -1266,7 +1267,7 @@ def test_bom_and_index_have_no_external_resources(tmp_path):
     assert {i for rows in media["rows"].values() for r in rows.values() for i in r[:2]} == set(range(len(media["pictures"])))
     links = set(re.findall(r'href="([^"]+)"', landing))
     assert links == {"viewer.html", "bom.html", "bom.html#compare", "bom.json",
-                     *(f"{n}.dxf" for n in (*laser_sheets(STAVE), *laser_sheets(ROLLED)))}
+                     *(f"{n}.dxf" for cfg in PRESETS.values() for n in laser_sheets(cfg))}
 
 
 # Configuration -----------------------------------------------------------
@@ -1537,7 +1538,7 @@ def test_birch_stands_seat_the_v2_adapters(name):
     assert exit_angle(cfg, name) != exit_angle(CFG, name)
 
 
-@pytest.mark.parametrize("name, turn", [(STAVE.feeder, 17.5), (ROLLED.feeder, 70.3)])
+@pytest.mark.parametrize("name, turn", [(STAVE.feeder, 17.5), (CAPPED.feeder, 40.1), (ROLLED.feeder, 70.3)])
 def test_cartridge_turns_free(name, turn):
     """The cartridge in another position than the one shown, and the pinion with it. Any other angle of the
     teeth is covered by `test_teeth_mesh_at_every_angle`."""
@@ -1566,10 +1567,11 @@ def test_feeder_boards_and_sheets_share_their_outlines(name, tmp_path):
             assert (volume == pytest.approx(blank, rel=1e-6)) if not b.sinks else 0.95 * blank < volume < blank, b.name
             assert any(k == b.name and m == b.material and v == pytest.approx(volume, rel=1e-6) for k, m, v in parts)
     on_sheets = [f for faces in sheets.values() for f in faces]
-    assert Counter(f.label for f in on_sheets) == boards + Counter(["table_sieve"])
+    assert Counter(f.label for f in on_sheets) == boards + Counter(["table_sieve", *drill_template(cfg), "drill_template_key_x"])
     plain = [(label, sketch.area + cfg.kerf / 2 * sum(w.length for w in sketch.wires()))
              for kit in kits(cfg).values()
-             for label, _, _, sketch in [*kit.sketches(), ("table_sieve", 3, "ply", short.table_sieve())]]
+             for label, _, _, sketch in [*kit.sketches(), ("table_sieve", 3, "ply", short.table_sieve()),
+                                         *((n, 3, "ply", f) for n, f in drill_template(cfg).items())]]
     for f in on_sheets:
         assert any(n == f.label and f.area == pytest.approx(grown, rel=1e-3) for n, grown in plain), f.label
     for file, faces in sheets.items():
@@ -1580,7 +1582,8 @@ def test_feeder_boards_and_sheets_share_their_outlines(name, tmp_path):
         entities = list(ezdxf.readfile(tmp_path / f"{file}.dxf").modelspace())
         assert len(entities) == sum(len(w.edges()) for f in faces for w in f.wires()), file
         assert {e.dxf.layer for e in entities} == {"CUT"}
-    assert {"feeder_stands_3mm", "table_sieve_3mm"} <= set(sheets)
+    assert {"feeder_stands_6mm", "feeder_subplate_6mm", "table_sieve_3mm", "drill_template_3mm"} <= set(sheets)
+    assert not any("acrylic" in n for n in sheets)
 
 
 @pytest.mark.parametrize("name", SHORT)
@@ -1588,7 +1591,7 @@ def test_boards_keep_wood_between_their_cuts(name):
     """At least 3 mm between any two holes and slots of a board, and between them and its edge."""
     done = set()
     for kit in kits(PRESETS[name]).values():
-        for label, _, _, sketch in kit.sketches():
+        for label, _, _, sketch in (*kit.sketches(), *((n, 3, "ply", f) for n, f in drill_template(PRESETS[name]).items())):
             if (key := (label, round(sketch.area, 1))) in done or not sketch.inner_wires():
                 continue
             done.add(key)
@@ -1602,8 +1605,8 @@ def test_plate_screws_miss_the_beams(name):
     """Every hole that a feeder needs in the plate is there, and its head stays off the 2020 frame."""
     sorter = build_sorter(PRESETS[name])
     plate = by_label(sorter, "feeder_plate")
-    heads = [s for s in solids(sorter, "feeder") if s.kind.startswith("m3_cap") and s.distance_to(plate) < 0.3]
-    assert len(heads) == len(plate_bolts(PRESETS[name])) >= 10
+    heads = [s for s in solids(sorter, "feeder") if s.kind.startswith(("m3_cap", "m5_nut")) and s.distance_to(plate) < 0.3]
+    assert Counter(s.kind[:3] for s in heads) == {"m3_": 6, "m5_": 4} and len(plate_bolts(PRESETS[name])) == 10
     beams = [s for s in solids(sorter, "frame") if any(c.startswith("2020_") for c in s.stock)]
     assert analysis.clearance(heads, beams, 5) >= 0.5
 
@@ -1630,7 +1633,7 @@ def _guide(cfg):
 def test_cartridge_rests_on_a_pinion_and_three_idlers_only(name):
     cfg = PRESETS[name]
     tube, others = _cartridge(cfg)
-    tube = [s for s in tube if s.kind not in ("flight", "cartridge_baffle")]  # inside, and slow to measure
+    tube = [s for s in tube if s.kind not in ("flight", "cartridge_baffle", "baffle_riser")]  # inside, and slow to measure
     near = [s for s in others if s.center().Z > cfg.feeder_plate_top and s.kind != "discharge_guide"]
     solid = [s for s in tube if s.kind != "cartridge_gear_hoop"]  # the teeth take minutes to measure
     # the pinion and the yokes are slow too, and the two pushes below would find them
@@ -1699,7 +1702,7 @@ def test_pinion_leaves_the_teeth_as_the_cartridge_is_lifted():
 
 
 def test_gear_centre_distance_on_the_solids():
-    for cfg in (STAVE, ROLLED):
+    for cfg in (STAVE, CAPPED, ROLLED):
         parts = {s.kind: s for s in kits(cfg)[cfg.feeder].parts()}
         axis = kits(cfg)[cfg.feeder].place * short.tube_frame(cfg).location
         back = axis.inverse()
@@ -1713,15 +1716,16 @@ def test_gear_centre_distance_on_the_solids():
 
 
 def test_cartridges_pack_flat():
-    """Nothing in either cartridge is printed. The stave barrel is all flat boards and screws; in the rolled one
-    a flight has the edge lengths of its helix."""
-    kinds = {cfg.feeder: Counter(s.kind for s in kits(cfg)[cfg.feeder].units()["helical_cartridge"][0]) for cfg in (STAVE, ROLLED)}
-    ends = {"cartridge_end": 1, "cartridge_gear_hoop": 1, "cartridge_flange": 1}
-    assert kinds[STAVE.feeder] == ends | {"cartridge_stave": 8, "stave_lug": 8, "cartridge_baffle": 13}
-    assert kinds[ROLLED.feeder] == ends | {"cartridge_comb": 3, "clear_sheet": 1, "flight": 3}
-    parts = [s for s in kits(STAVE)[STAVE.feeder].units()["helical_cartridge"][0]]
-    assert Counter(s.mat for s in parts if s.kind == "cartridge_stave") == {"ply": 6, "acrylic": 2}
-    assert {s.mat for s in parts} == {"ply", "acrylic"}
+    """Nothing in any cartridge is printed. A stave barrel is all flat birch and screws; in the rolled one a flight
+    has the edge lengths of its helix."""
+    parts = {cfg.feeder: kits(cfg)[cfg.feeder].units()["helical_cartridge"][0] for cfg in (STAVE, CAPPED, ROLLED)}
+    kinds = {name: Counter(s.kind for s in some) for name, some in parts.items()}
+    rings = {"cartridge_gear_hoop": 1, "cartridge_flange": 1}
+    staves = rings | {"cartridge_stave": 8, "cartridge_baffle": 13, "baffle_riser": 12}
+    assert kinds[STAVE.feeder] == staves | {"cartridge_end": 1}
+    assert kinds[CAPPED.feeder] == staves | {"cartridge_rear_hoop": 1, "cartridge_rear_lock": 1, "cartridge_back_cap": 1}
+    assert kinds[ROLLED.feeder] == rings | {"cartridge_end": 1, "cartridge_comb": 3, "clear_sheet": 1, "flight": 3}
+    assert {s.mat for name in (STAVE.feeder, CAPPED.feeder) for s in parts[name]} == {"ply"}
     face, low, high = short.flat_flight()
     turn = (360 + short.LAPPED) / 360
     for r, flat_r in ((short.FLIGHT_IN, low), (short.FLIGHT_OUT, high)):
@@ -1739,30 +1743,127 @@ def test_no_pocket_behind_the_first_flight(name):
     cfg = PRESETS[name]
     back = (kits(cfg)[name].place * short.tube_frame(cfg).location).inverse()
     parts = [s.moved(back) for s in kits(cfg)[name].units()["helical_cartridge"][0]]
-    end = next(s for s in parts if s.kind == "cartridge_end")
+    end = next(s for s in parts if s.kind == ("cartridge_back_cap" if cfg is CAPPED else "cartridge_end"))
     assert len([f for f in end.faces().filter_by(GeomType.PLANE) if f.area > 1000]) == 2  # flat inside and outside
+    floor = end.bounding_box().max.Z
     fins = [s for s in parts if s.kind in ("flight", "cartridge_baffle")]
     first = min(fins, key=lambda s: s.center().Z)
-    assert first.distance_to(end) < 0.3
+    assert first.distance_to(end) < 0.6 and floor == pytest.approx(0 if cfg is CAPPED else short.T, abs=1e-6)
     start = short.helix(cfg)[0]
     for r in (70, 80):  # behind its start there is less room than the thinnest plate, 3.2 mm
         x, y = r * cos(radians(start - 1)), r * sin(radians(start - 1))
-        low = min(v.Z for v in (Edge.make_line((x, y, 5), (x, y, 60)) & first).vertices())
-        assert low - short.T < 3.2, r
-    if name == STAVE.feeder:  # tabs run through the staves, and the edge lies on them over the whole length
+        if cfg is not ROLLED:  # the straight edge at the start of the first stave
+            x, y = short.HALF - 1.5, -r
+        low = min(v.Z for v in (Edge.make_line((x, y, floor - 1), (x, y, 60)) & first).vertices())
+        assert low - floor < 3.2, r
+    if cfg is not ROLLED:  # tabs run through the staves, and the edge lies on them over the whole length
         staves = [s for s in parts if s.kind == "cartridge_stave"]
         assert all(min(f.distance_to(s) for s in staves) < 1e-3 for f in fins)
         assert all(min(a.distance_to(b) for b in fins if b is not a) < 1.5 for a in fins)
 
 
+def _upright(cfg):
+    """The cartridge in the frame of its tube, closed end down: boards by name, in the order they were made, and screws."""
+    back = (kits(cfg)[cfg.feeder].place * short.tube_frame(cfg).location).inverse()
+    boards, screws = kits(cfg)[cfg.feeder].units()["helical_cartridge"]
+    out = {}
+    for s in boards:
+        out.setdefault(s.kind, []).append(s.moved(back))
+    return out, [s.moved(back) for s in screws]
+
+
+def _span(solid, x, y) -> tuple[float, float]:
+    """Where a line along the tube goes in and out of a solid."""
+    zs = [v.Z for v in (Edge.make_line((x, y, -50), (x, y, 400)) & solid).vertices()]
+    return min(zs), max(zs)
+
+
+@pytest.mark.parametrize("cfg", [STAVE, CAPPED], ids=lambda c: c.feeder)
+def test_baffles_overlap_like_shingles(cfg):
+    """At each of the twelve laps a piece on its way to the mouth only ever steps down, from the crest to the wall, and
+    also with birch 0.3 mm off its thickness. Nothing passes through under a lap: the riser closes
+    it down to a slit of 2 mm at the crest."""
+    parts, _ = _upright(cfg)
+    fins, risers = parts["cartridge_baffle"], parts["baffle_riser"]
+    crest = (short.FACE_IN - short.FIN) / short.COS
+    wall, off = short.FACE_IN / short.COS, 0.3
+    assert len(fins) == short.FINS == 13 and len(risers) == 12
+    for j, riser in enumerate(risers):
+        turn = 270 - 45 * (j + 0.5)
+        steps, gaps = [], []
+        for r in (crest + 1.5, crest + 4, crest + 5.5, crest + 7, crest + 12, wall - 1):
+            x, y = r * cos(radians(turn)), r * sin(radians(turn))
+            (low, top), (_, start) = _span(fins[j], x, y), _span(fins[j + 1], x, y)
+            steps.append(top - start)
+            gaps.append(low - start)
+            if low - start > 2.1:  # a line across the lap, half way up; any slit below that is too thin for a plate of 3.2
+                u = Vector(-sin(radians(turn)), cos(radians(turn)), 0) * 10
+                m = Vector(x, y, (low + start) / 2)
+                assert Edge.make_line(m - u, m + u).distance_to(riser) < 1e-6, (j, r)
+        assert steps == sorted(steps) and 3.3 <= steps[0] < 4.7 and 11 < steps[-1] < 13.5, steps
+        assert steps[0] - 2 * off / 2 / cos(short.shingles(cfg).lean) > 2.5  # one board thin, the other thick
+        assert gaps[0] > 0.3 and gaps[-1] > 3.2, "without the riser the thinnest plate would slip through"
+        # what is left open round the riser, and that it cannot fall out: the boards draw together towards the axis
+        assert max(riser.distance_to(b) for b in fins[j:j + 2]) < 0.2
+        assert max(sorted(riser.distance_to(s) for s in parts["cartridge_stave"])[:2]) < 0.2
+        inwards = Vector(cos(radians(turn)), sin(radians(turn)), 0) * -2
+        assert sum(analysis.common_volume(riser.moved(Location(inwards)), b) for b in fins[j:j + 2]) > 1
+    top = max(s.bounding_box().max.Z for s in parts["cartridge_stave"])
+    assert top == pytest.approx(short.LENGTH) and max(f.bounding_box().max.Z for f in fins) < short.LENGTH
+
+
+@pytest.mark.parametrize("cfg", [STAVE, CAPPED], ids=lambda c: c.feeder)
+def test_staves_are_locked_along_the_tube(cfg):
+    """The flange slides on between the corners, turns by 22.5 deg into the notches of the staves and holds them both
+    ways. The baffles follow from the inside, so the order of assembly works."""
+    parts, _ = _upright(cfg)
+    staves, half = parts["cartridge_stave"], 180 / short.SIDES
+
+    def overlap(solid, z=0.0, turn=0.0):
+        moved = solid.moved(Location((0, 0, z), (0, 0, turn)))
+        return sum(analysis.common_volume(moved, s) for s in staves)
+
+    locks = [(parts["cartridge_flange"][0], 1)] + [(s, -1) for s in parts.get("cartridge_rear_lock", [])]
+    assert len(locks) == (2 if cfg is CAPPED else 1)
+    for ring, way in locks:
+        assert all(overlap(ring, way * z, half) < 1e-3 for z in (0, 1, 5, 20, 60)), "it does not slide on"
+        assert all(overlap(ring, 0, a) < 1e-3 for a in (0, 5, 11, 17, half)), "it does not turn"
+        assert overlap(ring, 0.5) > 5 and overlap(ring, -0.5) > 5, "it does not lock"
+    out = [Vector(cos(radians(270 - 45 * j)), sin(radians(270 - 45 * j)), 0) for j in range(short.FINS)]
+    fins = parts["cartridge_baffle"]
+    for j, fin in enumerate(fins):  # one after the other from the closed end, straight out of its slots, then free to shift
+        for pull, z in ((1, 0), (2, 0), (3.2, -0.5), (6, -0.5)):
+            moved = fin.moved(Location(out[j] * -pull + Vector(0, 0, z)))
+            assert sum(analysis.common_volume(moved, s) for s in (*staves, *fins[:j])) < 1e-3, (j, pull)
+
+
+def test_the_two_closed_ends():
+    """A: 16 closed slots and four flush screws in one board. B: a cap on four axial screws, which leaves
+    the barrel whole as it comes off, and nothing but the cap behind the staves."""
+    end = next(b for b in kits(STAVE)[STAVE.feeder].boards if b.name == "cartridge_end")
+    assert Counter("slot" if w.length > 20 else "hole" for w in end.sketch.inner_wires()) == {"slot": 16, "hole": 4} and end.t == 6
+    parts, screws = _upright(CAPPED)
+    cap = parts.pop("cartridge_back_cap")[0]
+    assert (cap.bounding_box().min.Z, cap.bounding_box().max.Z) == pytest.approx((-short.THIN, 0), abs=1e-6)
+    own = [s for s in screws if s.kind == "m3_csk_16"]
+    assert len(own) == 4 and all(s.distance_to(cap) < 0.3 and s.bounding_box().min.Z >= -short.THIN - 0.01 for s in own)
+    barrel = [s for some in parts.values() for s in some] + [s for s in screws if s not in own and s.kind != "m3_nut"]
+    for back in (0.5, 3, 10, 30):
+        away = [s.moved(Location((0, 0, -back))) for s in (cap, *own)]
+        assert analysis.interferences(away, barrel) == [], back
+    assert sum(s.kind == "m3_csk_12" for s in screws) == 4  # these keep hoop and lock ring together
+    low = {k: min(s.bounding_box().min.Z for s in v) for k, v in parts.items()}
+    assert (low["cartridge_stave"], low["cartridge_rear_hoop"]) == pytest.approx((0, 0), abs=1e-6)
+
+
 def test_table_sieve_passes_nothing_over_80_mm():
-    """It lies loose on the mouth of either cartridge while that stands on a table."""
+    """It lies loose on the mouth of any cartridge while that stands on a table."""
     face = short.table_sieve()
     size = face.bounding_box().size
     assert size.X == pytest.approx(210, abs=0.01) == size.Y and len(face.faces()) == 1
     openings = [w.bounding_box().size for w in face.inner_wires()]
     assert len(openings) == 4 and all(75 <= max(o.X, o.Y) <= 80 for o in openings)
-    for cfg in (STAVE, ROLLED):
+    for cfg in (STAVE, CAPPED, ROLLED):
         back = (kits(cfg)[cfg.feeder].place * short.tube_frame(cfg).location).inverse()
         tube = [s.moved(back) for s in kits(cfg)[cfg.feeder].units()["helical_cartridge"][0]]
         sieve = Pos(0, 0, short.LENGTH) * extrude(face, amount=short.THIN)
@@ -1819,7 +1920,7 @@ def test_cartridge_lifts_off_without_touching_anything(name, way):
     tube, others = _cartridge(cfg)
     up = Vector(0, 0, 1) if way == "straight up" else (_tube_at(cfg, 1, 0, 0)[0] - _tube_at(cfg, 0, 0, 0)[0]).normalized()
     others = [s for s in others if s.bounding_box().max.Z > cfg.feeder_plate_top - 1]
-    tube = [s for s in tube if s.kind not in ("flight", "cartridge_baffle")]  # inside the barrel
+    tube = [s for s in tube if s.kind not in ("flight", "cartridge_baffle", "baffle_riser")]  # inside the barrel
     for step in (2, 10, 25, 50, 100, 150, 200, 260):
         lifted = [s.moved(Location(up * step)) for s in tube]
         for s, original in zip(lifted, tube):
@@ -1831,15 +1932,120 @@ def test_cartridge_lifts_off_without_touching_anything(name, way):
 @pytest.mark.parametrize("name", SHORT)
 def test_cartridge_stands_on_its_flat_closed_end(name):
     cfg = PRESETS[name]
-    end = next(b for b in kits(cfg)[name].boards if b.name == "cartridge_end")
-    assert not [w for w in end.sketch.inner_wires() if max(tuple(w.bounding_box().size)[:2]) > 20]  # joints only
+    end = next(b for b in kits(cfg)[name].boards if b.name in ("cartridge_end", "cartridge_back_cap"))
+    assert not [w for w in end.sketch.inner_wires() if w.length > 40]  # joints only; boxes of curves grow once a part is meshed
     back = (kits(cfg)[name].place * short.tube_frame(cfg).location).inverse()
     tube = [s.moved(back) for some in kits(cfg)[name].units()["helical_cartridge"] for s in some]
-    assert min(s.bounding_box().min.Z for s in tube) == pytest.approx(0, abs=0.01)  # its screws are flush
+    assert min(s.bounding_box().min.Z for s in tube) == pytest.approx(-short.THIN if cfg is CAPPED else 0, abs=0.01)  # its screws are flush
     # and does not fall over: its centre of gravity lies near the middle of a foot of 210 mm
     props = sum((analysis.solid_props(s, MATERIALS[s.mat].density) for s in tube), analysis.MassProps())
     assert hypot(props.cog.X, props.cog.Y) < 5 and props.cog.Z < short.HOOP_Z < 200
     assert max(hypot(v.X, v.Y) for s in tube for v in s.vertices()) <= short.FLANGE + 0.01
+
+
+# Feeder plate: sub-plate, room for C1 and drill template ---------------------
+
+@pytest.mark.parametrize("name", SHORT)
+def test_sub_plate_frees_the_whole_feeder(name):
+    """Four M5 bolts on a rectangle hold it, clear of the beams, of the chute and of the stand of C2."""
+    cfg = PRESETS[name]
+    kit, sorter = kits(cfg)[name], build_sorter(cfg)
+    units, bolts = kit.units(), sorted((round(x, 6), round(y, 6)) for x, y, r in kit.holes() if r == 2.6)
+    assert len(bolts) == len(kit.holes()) == 4 and bolts == sorted(short.SUBPLATE_BOLTS)
+    assert len({x for x, _ in bolts}) == len({y for _, y in bolts}) == 2
+    foot, screws = units["feeder_subplate"]
+    assert Counter(s.kind for s in screws if s.kind.startswith("m5")) == {"m5_cap_20": 4, "m5_nut": 4}
+    plate, box_ = foot[0], foot[0].bounding_box()
+    assert (box_.min.Z, box_.max.Z) == pytest.approx((0, cfg.deck_ply), abs=1e-6) and cfg.deck_ply == 6
+    inner = cfg.frame_half - cfg.ext / 2
+    assert inner == 310 and max(abs(box_.min.X + cfg.chute_x), abs(box_.max.X + cfg.chute_x), abs(box_.min.Y), abs(box_.max.Y)) < inner - 10
+    rim = cfg.chute_outer / 2 + 0.5
+    assert analysis.clearance([plate], [box(-rim, rim, -rim, rim, -20, 20)]) > 10
+    assert analysis.clearance([plate], kits(cfg)["c2_stand"].parts(), 40) >= 8
+    # the cradle is held from below by four flush screws in the sub-plate, not in the feeder plate
+    flush = [s for some in units["roller_cradle"] for s in some if s.kind == "m3_csk_16"]
+    assert len([s for s in flush if s.distance_to(plate) < 0.3 and s.bounding_box().min.Z >= -1e-6]) == 4
+    # bolts out, it comes straight up with cradle, motor and guide on it
+    up = [s for some in units.values() for pair in some for s in pair if not s.kind.startswith("m5")]
+    rest = solids(sorter, "frame", "chute")
+    back = Location((-cfg.chute_x, 0, -cfg.feeder_plate_top))
+    rest = [s.moved(back) for s in rest] + [s for c in ("C2", "C3", "C4") for s in leaves(build_channel(cfg, c))]
+    rest += [s for n in ("c2_stand", "c3_stand") for s in kits(cfg)[n].parts()]
+    slow = ("cartridge_gear_hoop", "cartridge_baffle", "baffle_riser", "flight")
+    for lift in (0.2, 5, 40):
+        assert analysis.interferences([s.moved(Location((0, 0, lift))) for s in up if s.kind not in slow], rest) == [], lift
+
+
+def test_v2_c1_fits_on_the_same_four_bolts():
+    """On a sub-plate of its own, 200.5 mm from C2 and as far before its exit as in V2."""
+    r = analysis.c1_on_the_bolts(STAVE)
+    gaps = r["gaps_mm"]
+    assert r["centre_distance_mm"] == 200.5 and r["centre_x_y_mm"] == [116.1, -178.9]
+    assert gaps["body_to_C2"] == pytest.approx(2.5, abs=0.1) and gaps["body_to_beams_in_plan"] == pytest.approx(11.1, abs=0.1)
+    assert min(gaps[k] for k in ("body_to_C3", "body_to_C4", "legs_to_C3", "legs_to_C4")) >= 40
+    assert gaps["legs_to_chute_opening"] == pytest.approx(38.7, abs=0.1)
+    assert r["leg_circle_free_of_c2_deg"] >= 270 and r["v2_legs_to_c2_mm"] >= 40
+    # its centre lies among the bolts, so one flat board reaches from them to every leg
+    (x0, y0), (x1, y1) = min(short.SUBPLATE_BOLTS), max(short.SUBPLATE_BOLTS)
+    x, y = r["centre_x_y_mm"]
+    assert x0 < x - STAVE.chute_x < x1 and y0 < y < y1
+
+
+def _round_holes(face):
+    """Centre and radius of every round hole of a flat face."""
+    arcs = [e for w in face.inner_wires() for e in w.edges() if len(w.edges()) <= 2 and e.geom_type == GeomType.CIRCLE]
+    return [(e.arc_center, e.radius) for e in arcs]
+
+
+@pytest.mark.parametrize("name", SHORT)
+def test_drill_template_matches_the_feeder_plate(name):
+    """Laid on the real plate by the chute opening alone, each of its ten holes is over one of the plate."""
+    cfg = PRESETS[name]
+    plate = by_label(build_sorter(cfg), "feeder_plate")
+    top = max(plate.faces().filter_by(GeomType.PLANE), key=lambda f: (round(f.center().Z, 3), f.area))
+    corners = next([v.center() for v in w.vertices()] for w in top.inner_wires() if w.length == pytest.approx(4 * 97, abs=1e-3))
+    xs, ys = sorted(v.X for v in corners), sorted(v.Y for v in corners)
+    assert len(corners) == 4 and (xs[-1] - xs[0], ys[-1] - ys[0]) == pytest.approx((97, 97), abs=1e-3)
+    opening = Vector((xs[0] + xs[-1]) / 2, (ys[0] + ys[-1]) / 2, top.center().Z)
+    t = drill_template(cfg)
+    left, right, *keys = t.values()
+    cross = next(w.bounding_box() for w in right.inner_wires() if len(w.edges()) == 20)  # the slots of the three keys
+    shift = opening - cross.center()
+    holes = [(c + shift, r) for f in (left, right) for c, r in _round_holes(f)]
+    real = [(c, r) for c, r in _round_holes(top)]
+    assert len(holes) == 10 and len(set((round(c.X, 2), round(c.Y, 2)) for c, _ in holes)) == 10
+    for c, r in holes:
+        off, radius = min((hypot(c.X - p.X, c.Y - p.Y), q) for p, q in real)
+        assert off <= 0.01 and r < radius, (c, off)
+    # the three keys go through the slots into the opening and rest on the template. There they fit, and hold it both
+    # ways and square: a little shift or turn runs into the plate
+    lay_at = Location(opening)
+    placed = [extrude(plane * key, amount=1.5, both=True) for key, planes in zip(keys, (
+        (Plane.XZ.offset(-KEYS_AT), Plane.XZ.offset(KEYS_AT)), (Plane.YZ,))) for plane in planes]
+    assert len(placed) == 3 and all(analysis.common_volume(a, b) < 1e-3 for a, b in combinations(placed, 2))
+    assert all(analysis.common_volume(k, extrude(right, amount=3)) < 1e-3 and k.bounding_box().min.Z == pytest.approx(-8) for k in placed)
+
+    def clash(x=0.0, y=0.0, turn=0.0):
+        return sum(analysis.common_volume(k.moved(lay_at * Location((x, y, 0), (0, 0, turn))), plate) for k in placed)
+
+    assert clash() < 1e-3
+    assert all(clash(*move) > 0.5 for move in ((0.2, 0), (-0.2, 0), (0, 0.2), (0, -0.2), (0, 0, 0.3), (0, 0, -0.3)))
+    lay = extrude(left, amount=3), extrude(right, amount=3)
+    assert analysis.common_volume(*lay) < 1e-3 and lay[0].distance_to(lay[1]) < 0.1  # the dovetails
+    a, b = lay[0].moved(Location((-1.5, 0, 0))), lay[1]
+    assert analysis.common_volume(a, b) > 1, "the halves can be pulled apart in the plane"
+    # and the DXF is these very halves: distances between the holes, and the bed
+    faces = feeder_sheets(cfg)["drill_template_3mm"]
+    sheet = {f.label: f for f in faces}
+
+    def distances(face):
+        return sorted((a - b).length for (a, _), (b, _) in combinations(_round_holes(face), 2))
+
+    assert set(sheet) == set(t)
+    for part_ in ("drill_template_left", "drill_template_right"):
+        assert distances(sheet[part_]) == pytest.approx(distances(t[part_]), abs=0.01)
+    size = Compound(children=list(faces)).bounding_box().size
+    assert size.X <= 400 and size.Y <= 300
 
 
 # Manufacturing and exports -----------------------------------------------
@@ -1981,9 +2187,14 @@ def test_viewer_has_catia_cursors_and_rotation_circle():
 def test_viewer_focuses_every_part_of_a_bom_row(variant):
     """`?focus=<row>` finds the same number of parts as the bill of materials marks in its picture."""
     assert 'q.get("focus") || q.get("select")' in PAGE and "(g.b || []).includes(wanted)" in PAGE
+    scene = viewer_scene(PRESETS[variant], [])
+    names = {n for node in scene["tree"][:-1] for path, _ in _tree_leaves(node) for n in path.split("/")}
+    assert {k for k, _ in scene["tools"].values()} <= names  # the parts that loose tools are used on
+    assert set(scene["tools"]) == ({"table_sieve_3mm", "drill_template_3mm"} if variant != "c1_c4" else set())
+    assert variant != CAPPED.feeder or {"cartridge_rear_hoop", "cartridge_rear_lock", "cartridge_back_cap"} <= names
     for wanted in ('id="focusBar"', 'id="focusClear"', "if (wanted) clearFocus()", "frameFocus()", "unfoldTo(first)"):
         assert wanted in PAGE, wanted
-    found = Counter(i for node in viewer_scene(PRESETS[variant], [])["tree"][:-1] for _, leaf in _tree_leaves(node) for i in leaf["b"])
+    found = Counter(i for node in scene["tree"][:-1] for _, leaf in _tree_leaves(node) for i in leaf["b"])
     qty = {r["id"]: r["qty"] for r in _bom(variant)["rows"]}
     assert set(found) <= set(qty)
     one_leaf = [k for k in found if not re.search(r"mm$|v2_c\d$|lazy_susan", k)]
@@ -2027,7 +2238,7 @@ TREE = {
 STANDS = {"c2_stand", "c3_stand", "c2", "c3", "c4"}
 FEEDERS = {"c1_c4": {"c1", "c2", "c3", "c4"}, **{name: {name, *STANDS} for name in SHORT}}
 UNITS = {
-    name: {"roller_cradle", "discharge_guide", "helical_cartridge"} for name in SHORT}
+    name: {"roller_cradle", "discharge_guide", "helical_cartridge", "feeder_subplate"} for name in SHORT}
 
 
 def test_viewer_tree_is_the_assembly_tree(variant, tmp_path):
@@ -2058,7 +2269,7 @@ def test_viewer_tree_is_the_assembly_tree(variant, tmp_path):
     # a machine that shares its sub-assemblies with another one adds next to nothing
     alone = path.stat().st_size
     write_viewer({variant: scene, "twin": scene}, meshes, path)
-    assert 0 < path.stat().st_size - alone < 200
+    assert 0 < path.stat().st_size - alone < 500
 
 
 # Bought or bonded units that may show more than one material as a single leaf

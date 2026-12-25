@@ -121,7 +121,7 @@ function attribute(data) {
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
 }
-function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all three machines at once
+function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all four machines at once
   if (g.mesh) return g;
   g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh);
   const v = bytes(g.v), points = new Int16Array(v.buffer); attribute(v);
@@ -164,8 +164,8 @@ let spin = q.has("angle") ? +q.get("angle") || 0 : upperIndex;  // the drum open
 const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
-// `?focus=` marks every part of one row of the bill of materials, or everything below one path of the tree
-let wanted = q.get("focus") || q.get("select") || "", focus = new Set();
+// `?focus=` marks every part of one row of the bill of materials, of one name, or everything below one path of the tree
+let wanted = (q.get("focus") || q.get("select") || "").replace(/\.dxf$/, ""), focus = new Set();
 // `at` is the point in the middle of the view and the pivot of every rotation; right, up and
 // back are the camera axes in the world. Free axes, not angles, so there is no gimbal lock.
 const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: 2900, at: [0, 0, 560]};
@@ -408,9 +408,12 @@ function corners(g) {  // of the box round a leaf, in the world
   return out;
 }
 function applyFocus() {
-  focus = new Set(wanted && SCENES[variant].leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")));
+  const {leaves, tools} = SCENES[variant], tool = tools[wanted], name = tool ? tool[0] : wanted;
+  let found = wanted ? leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")) : [];
+  if (wanted && !found.length) found = leaves.filter(g => g.path.split("/").some(n => n.replace(/_\d+$/, "") === name));
+  focus = new Set(found);
   $("focusBar").hidden = !wanted;
-  $("focusText").textContent = focus.size ? `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
+  $("focusText").textContent = focus.size ? tool ? `${wanted}: ${tool[1]}` : `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
   if (focus.size) {
     for (const g of focus) hidden.delete(g.path);
     const [first] = focus;

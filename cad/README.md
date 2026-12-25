@@ -2,7 +2,7 @@
 
 Parametric 3D model of the inverted-drum sorter, written in Python with
 build123d. It is a concept model for review: nothing has been
-built. The V2 channels above the plate are envelopes, not printable parts; the two short cartridges are real parts.
+built. The V2 channels above the plate are envelopes, not printable parts; the three short cartridges are real parts.
 
 ## Quick start
 
@@ -10,9 +10,9 @@ Requires `uv`. It installs Python 3.12 and the exact locked packages.
 
 ```bash
 cd cad
-uv run tinysorter-cad build          # three GLBs, all laser DXFs, viewer.html, the BOM and index.html
+uv run tinysorter-cad build          # four GLBs, all laser DXFs, viewer.html, the BOM and index.html
 uv run tinysorter-cad build --step   # the same plus STEP AP242, for SolidWorks and others
-uv run tinysorter-cad render         # six PNG review sheets
+uv run tinysorter-cad render         # eight PNG review sheets
 uv run tinysorter-cad report         # masses, inertia, motor and tipping margins (JSON)
 uv run tinysorter-cad bom            # only bom.json, bom.html and index.html, and the totals
 uv run pytest                        # geometry and physics checks, four processes
@@ -58,7 +58,7 @@ highlights the part; clicking a part in the view finds it in the tree.
 The page opens with an upper bin square to the chute, at a drum angle of −22.5°. `Bottom bins −15°` turns the
 drum to the position where a bottom bin is square under the chute, and `Upper bins −22.5°` turns it back. For
 scripted screenshots the page accepts
-`?variant=short_stave_helical&proj=persp&nav=standard&view=Front&angle=-15&flap=2&human=1`.
+`?variant=short_stave_fixed&proj=persp&nav=standard&view=Front&angle=-15&flap=2&human=1`.
 
 The `.glb` files keep part names, hierarchy and colours and open in Blender, Windows 3D Viewer or
 any glTF viewer.
@@ -66,42 +66,61 @@ any glTF viewer.
 **Highlight from a link.** `?focus=<row of the BOM>`, as in `viewer.html?variant=c1_c4&focus=m5_tnut`, marks every
 part of that row at once. They show through the rest, which turns pale; the view moves to them, tiny ones get a ring, and the tree
 opens at the first. `Clear` or `Esc` ends it. `?select=` does the same, and both also take a path of the tree, such as
-`?select=drum/level_1/hub`. The buttons in `bom.html` use these links.
+`?select=drum/level_1/hub`, or the name of a part, such as `?focus=cartridge_back_cap`. A loose tool marks the part that it is used on. The buttons in `bom.html` use these links.
 
-## Three feeders
+## Four feeders
 
-The machine below the 658 mm plate is the same in all three presets. Each feeder drops into C2 of Sorter V2, and C2 → C3 → C4
-keep V2's 80 mm drops and centre distances. `bom.html` opens with this comparison, and `compare_helical.png` shows all three
-at one scale, with sections, the teeth in mesh and the two prints.
+The machine below the 658 mm plate is the same in all four presets. Each feeder drops into C2 of Sorter V2, and C2 → C3 → C4
+keep V2's 80 mm drops and centre distances. `bom.html` opens with this comparison, and `compare_helical.png` shows all four
+at one scale, with sections, both closed ends, the lock and the laps of the staves, the teeth in mesh and the two prints.
 
-| | `c1_c4` | `short_stave_helical` | `short_rolled_helical` |
-|---|---|---|---|
-| Barrel | - | 280 mm, 8 flat staves | 280 mm, rolled sheet on 3 combs |
-| Loading height | 1163 mm | 764 mm | 764 mm |
-| Hopper | 8.5 L | 2.2 L that tumble, 2.8 L up to the lip | the same |
-| Feeder / whole machine [E] | 36 / 475 € | 35 / 475 € | 34 / 474 € |
-| Whole machine in packs and kits [E] | 417 € | 416 € | 415 € |
-| New prints for the feeder | 0 g | 37 g, 2.6 h | 37 g, 2.6 h |
-| V2 prints [E] | 3.30 kg, 236 h | 1.55 kg, 111 h | 1.55 kg, 111 h |
-| Parts over 235 mm | 8 | 3 | 3 |
-| Extra laser beds | 0 | 3× 6 mm, 4× 3 mm, 1× 3 mm acrylic | 3× 6 mm, 3× 3 mm, 2× 1 mm PP |
-| Travel round C2 / C3 / C4 | 255° / 255° / 279° | 260° / 250° / 270° | 259° / 250° / 270° |
-| NEMA 17 torque margin | - | 3.1 | 3.3 |
-| Jam risk | Low to medium | Low | Low |
+| | `c1_c4` | `short_stave_fixed` (A) | `short_stave_removable` (B) | `short_rolled_helical` |
+|---|---|---|---|---|
+| Barrel | - | 280 mm, 8 birch staves | the same | 280 mm, rolled sheet on 3 combs |
+| Closed end | - | fixed, 6 mm, tabbed | 3 mm cap, four M3, outside the 280 mm | fixed, 6 mm, tabbed |
+| Loading height | 1163 mm | 764 mm | 764 mm | 764 mm |
+| Hopper | 8.5 L | 2.2 L that tumble, 2.8 L up to the lip | the same | the same |
+| Feeder / whole machine [E] | 36 / 475 € | 35 / 474 € | 36 / 476 € | 39 / 478 € |
+| Whole machine in packs and kits [E] | 417 € | 416 € | 418 € | 420 € |
+| New prints for the feeder | 0 g | 37 g, 2.6 h | 37 g, 2.6 h | 37 g, 2.6 h |
+| V2 prints [E] | 3.30 kg, 236 h | 1.55 kg, 111 h | 1.55 kg, 111 h | 1.55 kg, 111 h |
+| Parts over 235 mm | 8 | 3 | 3 | 3 |
+| Extra laser beds, tools included | 0 | 5× 6 mm, 5× 3 mm | 5× 6 mm, 6× 3 mm | 5× 6 mm, 3× 3 mm, 2× 1 mm PP |
+| Travel round C2 / C3 / C4 | 255° / 255° / 279° | 260° / 250° / 270° | 260° / 250° / 270° | 259° / 250° / 270° |
+| NEMA 17 torque margin | - | 3.2 | 3.2 | 3.3 |
+| Jam risk | Low to medium | Low | Low | Low |
 
-[E] are estimates. The price of a feeder is what its machine costs above the rows that all three share. Print time is at 14 g/h,
+[E] are estimates. The price of a feeder is what its machine costs above the rows that all four share. Print time is at 14 g/h,
 preparation and slow walls included. Every machine also needs 719 g (51 h) of prints below the plate. Beds are 400 × 300 mm.
 C2 is measured from where an Ø80 ball lands. Pieces that ride 35° up the wall land about 35° closer to the exit.
 
 - **`c1_c4`** is V2 as published, with its bulk cap on C1. Space claims only. Its printed bulk cap could be an eight-sided birch
   hopper instead: about 0.87 kg, 62 h and 4 € less [E], for four more laser beds. That is not modelled.
-- **`short_stave_helical`**: eight flat 3 mm staves, two of them clear cast acrylic, tabbed into a closed 6 mm cap and hung in a
-  geared 6 mm hoop. Thirteen straight baffles stand in slanted slots of the staves at 16° and meet at the corners.
-  Nothing is bent, rolled, glued or printed; every stave comes out alone.
-- **`short_rolled_helical`**: the same cap, hoop and length, with three combs, three split rings of 1 mm PP and a rolled 1 mm clear sheet.
+- **`short_stave_fixed`** (stave helix A): eight flat 3 mm birch staves, tabbed into one closed 6 mm `cartridge_end` with 16 slots and four flush M3.
+- **`short_stave_removable`** (stave helix B): the same staves in two octagonal 6 mm hoops, `cartridge_rear_hoop` and `cartridge_gear_hoop`.
+  A 3 mm `cartridge_back_cap` closes the rear hoop; four axial M3 screws take it off and the barrel stays whole.
+- **`short_rolled_helical`**: a closed 6 mm cap, the same geared hoop and length, with three combs, three split rings of 1 mm PP and a rolled
+  1 mm clear sheet.
 
-**One cradle for both.** Two yokes, two stringers, three 608 idlers and one pinion. The cartridge lies on them by its own weight
-and lifts straight off with one hand: no belt, no screw. In both the helix starts flat on the closed end, so nothing stays behind it.
+**A or B?** Same barrel, baffles, height and capacity. B opens at both ends, so a jam or a baffle at the closed end is within reach, for two
+more boards, four more screws and four more nuts. Its cap lies behind the staves and adds 3 mm: the barrel is 280 mm long, the cartridge 283 mm.
+In both the first baffle starts on the closed end itself, 0.5 mm off it, so there is no pocket behind it. Neither has a clear part:
+you see the load only through the mouth.
+
+**How the staves are locked.** Next to the geared hoop every stave has a notch in both edges. The 3 mm `cartridge_flange` slides on over the flats,
+turns by 22.5° until its eight teeth stand in the notches, and four axial M3 screws bolt it to the hoop: the staves can then move neither way.
+In B a second ring of this kind, `cartridge_rear_lock`, sits on the rear hoop; without it the screws would leave only 1.4 mm of wood at the ends
+of the staves. Order: staves into the hoops, lock rings on, then the baffles from the inside, starting at the closed end, because their
+screw heads on the outside keep the hoops from sliding.
+
+**Shingled baffles.** Thirteen flat baffles stand in slanted slots at 25°. Each ends on top of the start of the next, so a piece on its way to the
+mouth only ever steps down. A flat board climbs less near the axis than at the wall, so the step cannot be the same all along the
+corner: it is 3.4 mm at the crest, square to the boards, and 13 mm at the wall. With 3.4 mm at the wall there would be a lip of about 3 mm against the
+piece at the crest. Twelve loose `baffle_riser` triangles close the wedge under each lap down to a slit of 2 mm at the crest, less than
+the 3.2 mm of the thinnest plate. The boards draw together towards the axis, so a riser cannot fall out: put it in before the next baffle.
+
+**One cradle for all three.** Two yokes, two stringers, three 608 idlers and one pinion. The cartridge lies on them by its own weight
+and lifts straight off with one hand: no belt, no screw.
 
 **Gear drive.** The 84 teeth (module 2.5, 14.5°) are part of the outline of the 6 mm hoop and cost no wood. They lie
 inside its rim, and the 20 teeth of the pinion outside its pitch circle. So a plain shoulder of the pinion rolls on the
@@ -116,12 +135,34 @@ pour. It keeps out what is wider than 79 mm; a long thin beam can still go throu
 0.1 mm under the camera ring of C2, which is only an envelope here: measure the real one.
 The discharge guide hides a strip of C2 from its camera on the exit side; C3 and C4 are clear.
 
-**NEVER laser-cut PVC.** It gives off chlorine gas, which harms people and the machine. The flights are PP, the clear staves are
-cast acrylic, and the rolled sheet is PETG or polycarbonate cut with a knife.
+**NEVER laser-cut PVC.** It gives off chlorine gas, which harms people and the machine. The flights of the rolled helix are PP, and its
+sheet is PETG or polycarbonate cut with a knife. The stave cartridges are birch only.
 
-**Stands of C2 and C3.** With the two cartridges one sheet, `feeder_stands_3mm.dxf`, replaces V2's layout guides and printed legs.
+**Stands of C2 and C3.** With the three cartridges one sheet of 6 mm birch, `feeder_stands_6mm.dxf`, replaces V2's layout guides and printed legs.
 Two panels meet in a T, screwed to the plate from below, and three loose keys cross them. Panel and key end in a tongue that fills the
 20 mm socket of a V2 `support-dovetail-adapter`, and the adapter locks the key. C4 lies flat on the plate.
+
+**Sub-plate.** The cradle stands on `feeder_subplate_6mm.dxf`, held from below by four flush M3 screws. Four M5 × 20 bolts on a rectangle of
+180 × 130 mm fix it to the feeder plate, with their nuts below. Undo them, and cradle, motor and guide come off as one unit.
+The stringers are 6 mm shorter for it, so the loading height is still 764 mm. It clears the top beams, the chute opening by 19 mm and the stand of C2 by 8 mm.
+
+**Room for V2's C1.** A V2 C1 would fit on another sub-plate with the same four holes; that plate is not drawn. At V2's 200.5 mm from C2 and as far
+before its exit as in V2, the centre of C1 is at x 116.1, y −178.9 mm in the machine. `report` measures, and a test checks:
+
+| From C1 | To | Clearance |
+|---|---|---|
+| Body, r 120 with its hopper | C2 with its camera | **2.5 mm**, as close as in V2: C1 hangs over C2 |
+| Body | C3, C4 | over 40 mm |
+| Body, in plan | Inner faces of the top beams | 11.1 mm |
+| Legs, on a circle of 100 mm | C3, C4 and the stand of C3 | over 40 mm |
+| Legs | Chute opening | 38.7 mm |
+| Legs | C2 and its stand | free over 285° of the circle; V2's three legs 90° apart fit at 200°, 290° and 20°, with over 40 mm |
+
+**Drill template.** `drill_template_3mm.dxf` is a tool, cut once in 3 mm birch. Join its two halves by the dovetails, lay them on the feeder plate over the
+97 × 97 mm chute opening, and push the three keys through the slots into the opening: two side by side and one across, they centre it and keep it square. Mark or drill
+Ø3.2 mm through its ten holes, three for each stand and four for the sub-plate, then open those four to Ø5.2 mm. In the files every hole is within 0.01 mm
+of its place. On the bench the play of the keys lets the whole template turn by up to 0.14°, or 0.8 mm at the farthest hole. All ten
+holes then move together, so stands and sub-plate stay true to each other.
 
 **Assembly.** Boards slot together with tabs and M3 screws whose nuts sit in T-shaped slots. No glue, no inserts: any board can be cut again alone.
 `report` lists the holes for the feeder plate, in machine coordinates.
@@ -159,8 +200,16 @@ cfg = PRESETS["c1_c4"].with_(upper_bin_angles=(45, 45, 45))   # 36 bins
 ```
 
 It adds one `level_pitch` of 194 mm to every height above the lowest level (plate at 852 mm, loading at 1.36 m)
-and changes nothing below it. The tests build it for all three feeders and check interference, the Ø48 mm ball at every
+and changes nothing below it. The tests build it for all four feeders and check interference, the Ø48 mm ball at every
 mouth and the engineering report. The long upper walls of the chute then grow to 590 mm and no longer fit a 400 mm bed.
+
+## What changed in v0.11
+
+- Two stave cartridges in place of `short_stave_helical`: A with a fixed end, B with a removable cap. No acrylic and no lugs any more.
+- The staves are locked along the tube by notches and a bayonet flange, and the baffles lap like shingles.
+- The stands of C2 and C3 are 6 mm birch instead of 3 mm.
+- The bulk feeder stands on a sub-plate with four M5 bolts, whose holes would also take a V2 C1.
+- A drill template for the ten holes in the feeder plate.
 
 ## What changed in v0.10
 
@@ -188,16 +237,16 @@ the counts of screws, profiles, boards, sheets and prints cannot drift from the 
 prices, which are **estimates [E]**, and what the CAD does not contain: electronics, tape, glue and the inside of the V2 channels.
 Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `layout-guide` (249 × 233 mm; 240 mm at 45°), and the `bulk-cap` (247 × 247 × 244 mm). They need a 256 mm bed, a FabLab or a print service. The `c1_c4` BOM also lists C1's three 228 mm 2020 extrusion support legs (`ext-2020-c1`, 0.68 m total) inside the V2 feeder section.
 
-| 2+1 machine | `c1_c4` | `short_stave_helical` | `short_rolled_helical` |
-|---|---|---|---|
-| 2020 extrusion | 10.53 m | 10.53 m | 10.53 m |
-| 3 mm birch, parts / blanks | 1.95 / 4.44 m² | 2.20 / 4.92 m² | 2.08 / 4.80 m² |
-| 6 mm birch, parts / blanks | 0.31 / 0.48 m² | 0.44 / 0.84 m² | 0.43 / 0.84 m² |
-| Other sheets | - | 1× 3 mm clear acrylic | 2× 1 mm polypropylene |
-| Sawn boards | 0.51 m² | 0.51 m² | 0.51 m² |
-| Printed, PLA / PETG | 128 / 590 g | 128 / 627 g | 128 / 627 g |
-| Screws, nuts and T-nuts | 332 | 446 | 400 |
-| Parts, all sections [E] | about 475 € | about 475 € | about 474 € |
+| 2+1 machine | `c1_c4` | `short_stave_fixed` (A) | `short_stave_removable` (B) | `short_rolled_helical` |
+|---|---|---|---|---|
+| 2020 extrusion | 10.53 m | 10.53 m | 10.53 m | 10.53 m |
+| 3 mm birch, parts / blanks | 1.95 / 4.44 m² | 2.21 / 5.04 m² | 2.25 / 5.16 m² | 2.05 / 4.80 m² |
+| 6 mm birch, parts / blanks | 0.31 / 0.48 m² | 0.56 / 1.08 m² | 0.54 / 1.08 m² | 0.56 / 1.08 m² |
+| Other sheets | - | - | - | 2× 1 mm polypropylene |
+| Sawn boards | 0.51 m² | 0.51 m² | 0.51 m² | 0.51 m² |
+| Printed, PLA / PETG | 128 / 590 g | 128 / 627 g | 128 / 627 g | 128 / 627 g |
+| Screws, nuts and T-nuts | 332 | 430 | 438 | 408 |
+| Parts, all sections [E] | about 475 € | about 474 € | about 476 € | about 478 € |
 
 **Pictures.** `thumbs.py` draws them as vectors straight from the triangles of the solids; nothing has to be installed for it, and the
 page still needs no network. On the left is the part in the colours of the model, printed parts as they lie on the bed; for a DXF, its nested outlines
@@ -205,10 +254,10 @@ on a dashed 400 × 300 mm sheet (600 × 600 mm for the deck). On the right the w
 pixels get a dot, and rings where there are few groups. What the CAD does not contain has a symbol marked "not in 3D CAD" and
 an "approx. zone (not modeled)": **these zones, the 200 × 120 mm electronics bay among them, are suggestions, not a design.**
 A row that cannot be drawn or placed stops the build. The pictures are only in `bom.html`: each backdrop once per machine and equal pictures
-once for all, about 1.3 MB in all. `bom.json` stays short and readable.
+once for all, about 1.4 MB in all. `bom.json` stays short and readable.
 
 **Packs and kits [E].** The rows of the list stay exact, piece by piece. Below them `bom.html` shows the same machine bought in packs, and counts
-a pack only if it is cheaper for one machine: about 416 € instead of 475 € for the stave cartridge, with the NEMA 23,
+a pack only if it is cheaper for one machine: about 416 € instead of 474 € for stave cartridge A, with the NEMA 23,
 the guard and C2 to C4 kept. The optional cuts (cardboard bins, a NEMA 17 on the drum of a 2+1, no corner brackets, a hub you
 have) bring it to about 380 €. Full sheets of birch and M3 assortments only pay from the second or third machine on. A machine for a
 classroom always has its guard and interlock.
@@ -232,7 +281,7 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 
 | File in `src/tinysorter_cad/` | Contents |
 |---|---|
-| `params.py` | `SorterConfig`: every dimension, plus the three presets and the drum angles that serve a bin |
+| `params.py` | `SorterConfig`: every dimension, plus the four presets and the drum angles that serve a bin |
 | `core.py` | Materials, 2020 profile, nominal fasteners with their codes, fillets and small solid helpers |
 | `bins.py` | Laser-cut bins: one flat sketch per panel feeds both the solid and the DXF |
 | `drum.py` | Shaft with magnet cap, drive wheel, ribbed deck with locating rings, plywood hubs, bins, assembly gauge |
@@ -240,8 +289,8 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 | `chute.py` | Laser-cut 90 × 90 mm chute in two parts, mouths, flaps, pivots and servo linkages |
 | `panels.py` | Boards that slot and bolt together: joints, motors, axles and nesting |
 | `channels.py` | Envelopes of the V2 channels, and the birch stands of C2 and C3 |
-| `short_helical.py` | Both short cartridges, their gear, cradle, discharge guide and table sieve |
-| `feeder.py` | Picks the feeder of a preset, its sheets and its holes in the plate |
+| `short_helical.py` | The three short cartridges, their gear, cradle, sub-plate, discharge guide and table sieve |
+| `feeder.py` | Picks the feeder of a preset, its sheets, its holes in the plate and the drill template for them |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
 | `analysis.py` | Interference, clearance, mass, inertia, motor, belt, feeder drives, tipping and ball paths |
 | `export.py`, `viewer.html` | GLB, STEP, DXF and HTML viewer |
@@ -281,8 +330,10 @@ that design would need a ramp.
 | `bottom_deck_6mm.dxf` | Deck with its key slots | 580 × 580 mm | once |
 | `hub_rings_3mm.dxf` | Ledge Ø200, step Ø143.4 and hook ring Ø143 of one upper level | 349 × 292 mm | twice (three times for 3+1) |
 | `hub_assembly_gauge_3mm.dxf` | Two assembly tools and the shim of the motor | 187 × 227 mm | once |
-| `feeder_stands_3mm.dxf` | Stands of C2 and C3, for both cartridges | 398 × 296 mm | once |
+| `feeder_stands_6mm.dxf` | Stands of C2 and C3, for every cartridge | 398 × 296 mm | once |
+| `feeder_subplate_6mm.dxf` | Sub-plate under the cradle | 226 × 184 mm | once |
 | `table_sieve_3mm.dxf` | Loose sieve for filling a cartridge, a tool | 210 × 210 mm | once |
+| `drill_template_3mm.dxf` | Two halves and three keys, a tool for the ten holes in the feeder plate | 398 × 299 mm | once |
 | `<feeder>_…mm.dxf` | The boards of one feeder, nested; the end of the name says material and thickness | up to 399 × 299 mm | once each |
 
 All are in millimetres, on the layer `CUT`, and the outlines already include half the kerf. Before
@@ -427,13 +478,13 @@ cartridge are a working surface, not a thread.
 Each layer catches what the previous one cannot. Run all four after any change.
 
 1. **Exact geometry** (`uv run pytest`): solid-to-solid interference over several drum angles and
-   flap positions, both cartridges in several poses, the teeth in mesh, the whole stroke of the linkage, of the motor slots and of the belt tensioner, clearances, wall thickness, bin
+   flap positions, all three cartridges in several poses, the laps and the lock of the staves, the teeth in mesh, the whole stroke of the linkage, of the motor slots and of the belt tensioner, clearances, wall thickness, bin
    retention, export round trips. Balls of Ø48 mm (upper bins) and
-   Ø80 mm (bottom ring, through both cartridges to C2) are moved along the piece's path and must touch nothing.
+   Ø80 mm (bottom ring, through all three cartridges to C2) are moved along the piece's path and must touch nothing.
    Positive controls prove that the interference and ball checks can fail.
 2. **Physics** (`uv run tinysorter-cad report`): mass, inertia, motor, belt and tipping margins measured
    on the solids.
-3. **Rendered sheets** (`uv run tinysorter-cad render`): open all six PNGs and look for floating,
+3. **Rendered sheets** (`uv run tinysorter-cad render`): open all eight PNGs and look for floating,
    inverted or misplaced parts, which numbers do not show.
 4. **Human review** (`viewer.html`, or STEP in a CAD program): proportions, ergonomics and assembly.
 

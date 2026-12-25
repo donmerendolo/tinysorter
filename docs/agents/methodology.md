@@ -205,6 +205,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Per-subassembly caching & AABB pre-filtering (`2e2d731`).** Separating `_drive`, `_drum`, and `_chute` caches from `cfg.feeder` and adding AABB pre-checks dropped `pytest` from `650.44 s` (`703 s` prior) to `556.57 s` across 5 presets while eliminating the two former `>100 s` fastener/grate hotspots.
 - **Zero-shear cartridges, geared hoop & support-free FDM (`v0.9`).** Retired the three shear-gap feeders (`step_feeder`, `paddle_wheel`, `cleated_belt`), replaced the `420 mm` rolled tube with `280 mm` `short_stave_helical` and `short_rolled_helical` cartridges on a `6 mm` birch `84T` geared hoop + `20T` PETG pinion (`m = 2.5`), redesigned all 16 printed kinds to `0 mm²` overhang (enforced by `test_printed_parts_need_no_supports`, adding a `3 mm` birch `motor_shim`), and integrated EU pack/kit totals in `bom.py`/`bom.html`.
 - **Pure-Python BOM thumbnails & 3D viewer `?focus=` links (`v0.10`).** Added `thumbs.py` (zero new runtime dependencies; runs in `--no-dev` CI) producing shaded isolated part / 2D DXF layout SVGs and shared ghosted-machine locator overlays for every row of `bom.html` (`1.25 MB` raw / `263 KB` gzipped), plus a zoom modal deep-linking into `viewer.html?variant=...&focus=...` to highlight all matching instances simultaneously (`207 passed, 0 warnings`).
+- **All-birch shingle staves (A vs B), `6 mm` stands, swap sub-plate & drill template (`v0.11`).** Replaced acrylic staves and `8× stave_lug`s with all-birch `3 mm` staves, downward-shingled `25°` baffles + `12` `baffle_riser`s, and a `22.5°` twist-lock bayonet `cartridge_flange` across Option A (`short_stave_fixed`) and Option B (`short_stave_removable`, dual octagonal rings + removable back cap). Upgraded C2/C3 stands to `6 mm` birch (`feeder_stands_6mm.dxf`), added a removable `6 mm` `feeder_subplate_6mm.dxf` (verified clear for V2 C1), and added a 2-half, 3-key `3 mm` `drill_template_3mm.dxf` (`248 passed, 0 warnings`).
 
 ### Executor catches (caught pre-commit)
 
@@ -237,6 +238,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Captured nut inline with grub screw didn't fit `6 mm` flap barrel (`v0.7`) | Geometry check | Switched to two PETG slit jaws + M3 × 5 on hand-filed flats |
 | Locknuts shifted linkage `6 mm` outward (`v0.7`) | Clearance & linkage check | Extended servo screws to M3 × 35 |
 | `R2.5` bin front fillet dropped mouth margin to `19.9 mm` (`v0.7`) | Clearance check | Reduced to `R2.0` (`20.0 mm` margin) |
+| Drill template with 2 crossed keys still allowed rotation (`v0.11`) | Geometry & registration test | Replaced with 3 halved keys locking both translation and rotation (`0.14°` worst-case play) |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -260,16 +262,17 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Diagnosing the zero-shear-boundary principle (`v0.8 → v0.9`) | Rejected reciprocating/paddle/belt feeders where moving walls shear past fixed walls on mixed LEGO, keeping only the rigid rotating helical drum |
 | Stacked-slice → polygonal flat stave-barrel insight & EU pack skepticism | Questioning single-item `476 €` retail pricing led to verified EU pack/kit bundles (`StepperOnline` 5-pack, 3-pack OV9732, full poplar sheets) and flat-stave barrel geometry |
 | Enforcing non-negotiable certified PSU rule & commissioning visual BOM thumbnails | Explicitly banned cost-cutting/substituting the certified external 24 V 120 W PSU and requested part + in-machine locator images in `bom.html` (`v0.10`) |
+| Requesting shingle baffles, dropping acrylic, `6 mm` stands, drill template, swap sub-plate, washers & spare-pack order quantities | Workshop manufacturability & future-proofing review (`v0.11` mechanics + `v0.12` BOM washers and `Used` vs `Order` spares) |
 
 ## Metrics per session
 
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 27 |
+| Executor errors caught pre-commit | 7 | 7 | 28 |
 | Orchestrator G6 catches fixed pre-push | 2 | 3 | 6 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 12 |
+| Human-only interventions | 2 | 5 | 13 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

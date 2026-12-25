@@ -1,19 +1,19 @@
-"""Everything that stands on the feeder plate: one of three bulk feeders and the V2 channels.
+"""Everything that stands on the feeder plate: one of four bulk feeders and the V2 channels.
 
-`c1_c4` is V2 as published, all of it space claims. The other two are short, laser-cut helical feeders
-that drop into the same C2: see `short_helical.py`. Local frame: origin on the chute centre line at the
-top of the feeder plate.
+`c1_c4` is V2 as published, all of it space claims. The other three are short, laser-cut helical feeders
+that drop into the same C2: see `short_helical.py`. Also the template that drills the feeder plate for them.
+Local frame: origin on the chute centre line at the top of the feeder plate.
 """
 
 from collections import defaultdict
 from functools import lru_cache
 
-from build123d import Compound, Cone, Face, Location, Plane, Pos, RigidJoint
+from build123d import Axis, Compound, Cone, Face, Location, Plane, Pos, RigidJoint, Vector
 
 from .bins import grow
 from .channels import build_channel, channel_center, channel_names, laser_stands, stand
 from .core import MID, MIN, group, part
-from .panels import Kit, pack
+from .panels import Kit, disc, oblong, outline, pack
 from .params import SorterConfig
 from .short_helical import short_helical, table_sieve, tube_frame
 
@@ -37,16 +37,84 @@ def tilted_frame(cfg: SorterConfig) -> Plane:
     return Plane(short_helical(cfg).place * tube_frame(cfg).location)
 
 
+# Drill template: a tool ---------------------------------------------------------------
+
+ARM, PILOT = 12.0, 1.6  # half the width of an arm, and the radius of the pilot holes
+SEAM = -150.0  # x at which the two halves meet, with two dovetails
+KEY_FIT, KEYS_AT = 0.05, 42.0  # play of the keys, on either side, in the opening of the chute and in the template; and y of
+# the two parallel ones. One key each way would centre the template but let it turn
+
+
+def _dovetail(y: float, play: float = 0.0) -> Face:
+    return outline([(SEAM - 1, y - 6 - play), (SEAM - 1, y + 6 + play), (SEAM + 10 + play, y + 9 + play), (SEAM + 10 + play, y - 9 - play)], 0, 0)
+
+
+@lru_cache(maxsize=8)
+def drill_template(cfg: SorterConfig) -> dict[str, Face]:
+    """Both halves in plan as they lie on the feeder plate, origin on the chute centre line, and two kinds of
+    key, [along the key, height over the plate]. Two x keys and the y key across them fill the opening of the chute:
+    they centre the template there and keep it square. The pilot holes are those of `plate_bolts`, so the feeder plate and its template cannot differ."""
+    holes = [Vector(x - cfg.chute_x, y) for x, y, _ in plate_bolts(cfg)]
+    sub, c2, c3 = holes[:4], holes[4:7], holes[7:]
+    half = (cfg.chute_outer + 1) / 2 - KEY_FIT  # of a key; the opening is 0.5 mm wider than the chute all round
+
+    def arms(*lines):
+        return [oblong(Vector(*a), Vector(*b), ARM) for a, b in lines]
+
+    corners = [sub[0], sub[1], sub[3], sub[2]]  # round the rectangle
+    slot, reach = cfg.ply / 2 + KEY_FIT, half + KEY_FIT
+    right = outline([(-57, -57), (57, -57), (57, 57), (-57, 57)]).fuse(
+        *arms(*zip(corners, corners[1:] + corners[:1]), ((-45, -80), (-45, -45)), ((45, -80), (45, -45))),
+        outline([(SEAM, -80), (SEAM, -20), (-118, -20), (-118, -80)], 0, 0)).clean()
+    right = right.cut(*(outline([(-reach, y - slot), (reach, y - slot), (reach, y + slot), (-reach, y + slot)], 0, 0) for y in (-KEYS_AT, KEYS_AT)),
+                      outline([(-slot, -reach), (slot, -reach), (slot, reach), (-slot, reach)], 0, 0),
+                      *(_dovetail(y, 0.05) for y in (-65, -35)), *(disc(PILOT, p.X, p.Y) for p in sub))
+    near, far, end = c2
+    left = outline([(SEAM, -80), (SEAM, -20), (-215, -20), (-215, -80)], 0, 0).fuse(
+        *arms((near, end), (end, far), (near, c3[0]), (far, c3[0]), (c3[0], c3[1]), (c3[1], c3[2]), (c3[2], c3[0])),
+        *(_dovetail(y) for y in (-65, -35))).clean()
+    left = left.cut(*(disc(PILOT, p.X, p.Y) for p in (*c2, *c3)))
+    top, low, mid = 14.0, -8.0, 3.0
+    key = outline([(-half, low), (half, low), (half, cfg.ply), (half + 6, cfg.ply), (half + 6, top), (-half - 6, top),
+                   (-half - 6, cfg.ply), (-half, cfg.ply)], 0, 0)
+
+    def halved(a, b, *at):
+        return key.cut(*(outline([(x - slot, a), (x + slot, a), (x + slot, b), (x - slot, b)], 0, 0) for x in at)).face()
+
+    return {"drill_template_left": left.face(), "drill_template_right": right.face(),
+            "drill_template_key_x": halved(low - 1, mid, 0),
+            "drill_template_key_y": halved(mid, top + 1, -KEYS_AT, KEYS_AT)}
+
+
+def _template_sheet(cfg: SorterConfig) -> list[Face]:
+    """Nested by hand: the bounding boxes of the two halves would not fit one bed, but their arms do."""
+    t, out = drill_template(cfg), []
+    for name, x, y, turn in (("left", 194, 0, 0), ("right", 0, 20, 180), ("key_x", 48, 176, 0), ("key_x", 48, 205, 0), ("key_y", 48, 234, 0)):
+        name = f"drill_template_{name}"
+        face = grow(t[name], cfg.kerf / 2).rotate(Axis.Z, turn)
+        low = face.bounding_box().min
+        face = Pos(x - low.X, y - low.Y) * face
+        face.label = name
+        out.append(face)
+    return out
+
+
+# Files that every helical feeder shares, by the name of a unit or a board
+SHARED_FILES = {"c2_stand": "feeder_stands", "c3_stand": "feeder_stands", "feeder_subplate": "feeder_subplate"}
+
+
 @lru_cache(maxsize=8)
 def feeder_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
     """Laser sheets of the feeder and its stands, nested, by file name. The name ends in the
-    thickness, after the material if that is not birch. The sieve is a tool with a sheet of its own."""
+    thickness, after the material if that is not birch. The sieve and the drill template are tools with sheets of their own."""
     beds: dict[tuple[str, str], list[Face]] = defaultdict(list)
     for name, kit in kits(cfg).items():
         for label, t, material, sketch in kit.sketches():
-            file = "feeder_stands" if name.endswith("_stand") else cfg.feeder
+            file = SHARED_FILES.get(name) or SHARED_FILES.get(label, cfg.feeder)
             stock = f"{t:g}mm" if material == "ply" else f"{material}_{t:g}mm"
             face = grow(sketch, cfg.kerf / 2)
+            if label == "feeder_subplate":  # square to the machine, not to the tube
+                face = face.rotate(Axis.Z, cfg.tube_heading)
             face.label = label
             beds[file, stock].append(face)
     out = {}
@@ -58,6 +126,7 @@ def feeder_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         sieve = grow(table_sieve(), cfg.kerf / 2)
         sieve.label = "table_sieve"
         out["table_sieve_3mm"] = [sieve]
+        out["drill_template_3mm"] = _template_sheet(cfg)
     return out
 
 

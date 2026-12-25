@@ -43,7 +43,6 @@ MATERIALS = {
     "rubber": Material((0.13, 0.13, 0.14), 1100),
     "feeder": Material((0.66, 0.68, 0.66), 750),
     "feeder_rotor": Material((0.42, 0.45, 0.47), 750),
-    "acrylic": Material((0.70, 0.86, 0.92), 1190),
     "petg": Material((0.80, 0.88, 0.92), 1270),  # clear sheet
     "pp": Material((0.93, 0.62, 0.20), 910),
     "ball": Material((0.55, 0.20, 0.62), 1000),  # test balls, drawn on review sheets only

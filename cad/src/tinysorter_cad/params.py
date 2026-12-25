@@ -11,8 +11,8 @@ SLOT_DEG = 15.0  # 24-slot modular grid
 GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face of the 2020 shaft
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
-FEEDERS = {"c1_c4": "V2 C1–C4", "short_stave_helical": "Short stave helix",
-           "short_rolled_helical": "Short rolled helix"}
+FEEDERS = {"c1_c4": "V2 C1–C4", "short_stave_fixed": "Stave helix A: fixed end",
+           "short_stave_removable": "Stave helix B: removable cap", "short_rolled_helical": "Short rolled helix"}
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
 
 
@@ -198,6 +198,11 @@ class SorterConfig:
         inside = (self.bottom_ring_outer_radius - self.slot_ligament) * cos(radians(7.5)) - self.ply
         corner = hypot(self.chute_x + self.chute_outer / 2, self.chute_outer / 2)
         return corner + self.chute_ring_clearance <= inside
+
+    @property
+    def deck_ply(self) -> float:
+        """The 6 mm birch of the deck, also used for the stands and the sub-plate of the feeder."""
+        return self.bottom_deck_thickness
 
     @property
     def deck_top(self) -> float:

@@ -1,12 +1,14 @@
-"""The two short lift-off helical cartridges, on one cradle with a geared drive.
+"""The three short lift-off helical cartridges, on one cradle with a geared drive and a sub-plate of its own.
 
-Both barrels are 280 mm long and hang in the same frame: a closed birch cap, a geared birch hoop with a thrust
-flange, three idler rollers and one pinion on the shaft of a NEMA 17. Gravity alone holds the cartridge.
-`short_stave_helical` is an eight-sided barrel of flat staves with straight baffles; `short_rolled_helical`
-is a rolled clear sheet on three combs with split-ring flights. Nothing of either cartridge is printed.
+Every barrel is 280 mm long and turns in the same frame: a hoop at the closed end, a geared birch hoop with a
+thrust flange, three idler rollers and one pinion on the shaft of a NEMA 17. Gravity alone holds the cartridge.
+The two stave barrels are eight flat birch staves with straight baffles: `short_stave_fixed` has a closed end that
+the staves are tabbed into, `short_stave_removable` a second hoop with a cap to take off. `short_rolled_helical` is
+a rolled clear sheet on three combs with split-ring flights. Nothing of any cartridge is printed.
 Frame: the C2 axis at plate height, with x the way the tube points.
 """
 
+from dataclasses import dataclass
 from functools import lru_cache
 from math import acos, atan, cos, degrees, pi, radians, sin, sqrt, tan
 
@@ -15,7 +17,7 @@ from build123d import (
 )
 
 from .channels import channel_center
-from .core import MID, MIN, box, cap_screw, cyl, grub_screw, nut, part, polygon, tube
+from .core import MID, MIN, box, cap_screw, cyl, grub_screw, nut, part, polygon, screw_length, tube
 from .panels import Board, Kit, disc, facing_y, outline
 from .params import SorterConfig, polar
 
@@ -112,7 +114,7 @@ def _pinion(kit: Kit, axis: Plane, angle: float) -> None:
 # Cartridges ------------------------------------------------------------------------
 
 def _hoops(kit: Kit, f: Plane, bore: Face) -> tuple[Board, Board, Board]:
-    """Closed cap, geared hoop and thrust flange; `bore` is the hole for the barrel."""
+    """Closed cap, geared hoop and thrust flange of the rolled barrel; `bore` is the hole for it."""
     end = kit.board("cartridge_end", T, _square(f, 0), disc(HOOP))
     hoop = kit.board("cartridge_gear_hoop", T, _square(f, HOOP_Z), hoop_gear().cut(bore))
     flange = kit.board("cartridge_flange", THIN, _square(f, HOOP_Z + T), disc(FLANGE).cut(bore))
@@ -120,46 +122,148 @@ def _hoops(kit: Kit, f: Plane, bore: Face) -> tuple[Board, Board, Board]:
 
 
 SIDES, FACE_IN = 8, 84.0  # of the stave barrel, and the distance of its inner faces from the axis
+SIN, COS = sin(pi / SIDES), cos(pi / SIDES)  # between a stave and the corner beside it
+HALF = FACE_IN * SIN / COS - 0.05  # of the width of a stave
+SCREWED = (1, 3, 5, 7)  # staves with a screw through the closed end, counted in the order of the baffles
+
+# Bayonet of the thrust flange: eight teeth that pass over the flats of the barrel and, half a stave further round,
+# stand in notches of the staves at its corners. Bolted to the hoop it can neither turn nor slide.
+TOOTH, PASS, GAP = 91.5, 94.0, 5.5  # radii of the teeth and of the gaps between them, and half a gap in degrees
+NOTCH = sqrt((TOOTH - 0.1)**2 - (FACE_IN + THIN)**2)  # how far from the middle of a stave the notches start
+LOCK_Z, REAR_LOCK_Z = (HOOP_Z + T - 0.15, HOOP_Z + T + THIN), (T, T + THIN + 0.15)  # both ends of them along the tube
+RING_BOLTS = (96.2, 11.25)  # radius, and angle from the middle of a stave
+BACK = 103.0  # radius of the removable cap and its lock ring: only the hoop between them runs on the idlers
+
+# Straight baffles in the manner of shingles: each ends on top of the start of the next, on the side of the mouth,
+# so that a piece on its way out only ever steps down. A flat board climbs less near the axis than at the wall, and so
+# the step is smallest at the crest. It is set there, and is several times as high at the wall. A riser closes the
+# wedge that this leaves under a lap, but for a slit at the crest of 2 mm: the thinnest plate has 3.2.
 FIN, FINS = 24.0, 13  # depth of a baffle, and their number: a turn takes eight
-FIN_Z = T + 1.6  # middle of the first baffle where it starts, flat against the cap
-FIN_RISE = (LENGTH - 5 - FIN_Z) / FINS
-CLEAR_STAVES, CAP_SCREWS = (2, 6), (1, 3, 5, 7)  # counted in the order of the baffles
+LAP, LAP_STEP = 2.8, 3.4  # past the corner; and from face to face at the crest, square to the boards
 
 
-def _staves(kit: Kit, f: Plane) -> None:
-    """Eight flat staves whose inner corners touch, tabbed into the cap. A lug on the outside of each hangs it in
-    the geared hoop. Straight baffles stand on them, tabs in slanted slots, and meet at the corners."""
-    half = FACE_IN * tan(pi / SIDES) - 0.05
-    angle = atan(FIN_RISE / 2 / half)
-    reach = (FACE_IN + THIN + 0.15) / cos(pi / SIDES)
-    hole = outline([polar(reach, 360 / SIDES * (k + 0.5)) for k in range(SIDES)], 1.0, 1.0)
-    end, hoop, flange = _hoops(kit, f, hole)
+@dataclass(frozen=True)
+class Shingles:
+    """Middle of the boards, along the tube: the first at its start, and how far each climbs at the wall, falls
+    back at a corner and gets on in all."""
+    first: float
+    climb: float
+    step: float
+
+    @property
+    def gain(self) -> float:
+        return self.climb - self.step
+
+    @property
+    def lean(self) -> float:
+        return atan(self.climb / 2 / HALF)
+
+    def middle(self, j: int) -> float:
+        return self.first + self.climb / 2 + j * self.gain
+
+
+def stave_floor(cfg: SorterConfig) -> float:
+    """Inside of the closed end."""
+    return T if cfg.feeder == "short_stave_fixed" else 0.0
+
+
+def shingles(cfg: SorterConfig) -> Shingles:
+    first, laps, lean = stave_floor(cfg) + THIN / 2, FINS - 1, 0.4
+    for _ in range(20):
+        crest = LAP_STEP / cos(lean)
+        slope = (LENGTH - 7 - first + laps * crest) / (2 * HALF * FINS - 2 * SIN * FIN / COS * laps)
+        lean = atan(slope)
+    return Shingles(first, 2 * HALF * slope, crest + 2 * SIN * FIN / COS * slope)
+
+
+def bayonet(radius: float = FLANGE) -> Face:
+    gaps = [outline([polar(r, 270 + 360 / SIDES * k + a) for r, a in (
+        (TOOTH - 5, -GAP), (PASS, -GAP), (PASS / cos(radians(GAP / 2)), -GAP / 2), (PASS, 0), (PASS / cos(radians(GAP / 2)), GAP / 2),
+        (PASS, GAP), (TOOTH - 5, GAP))], 0, 0) for k in range(SIDES)]
+    return disc(radius).cut(disc(TOOTH), *gaps).face()
+
+
+def _barrel(kit: Kit, f: Plane) -> None:
+    """Eight flat birch staves whose inner corners touch, in the octagonal bore of the geared hoop. The flange locks
+    them along the tube. At the closed end they are tabbed into a cap, or locked in a second hoop with a cap to take off."""
+    fixed, floor = kit.cfg.feeder == "short_stave_fixed", stave_floor(kit.cfg)
+    reach = (FACE_IN + THIN + 0.15) / COS
+    bore = outline([polar(reach, 360 / SIDES * (k + 0.5)) for k in range(SIDES)], 1.0, 1.0)
+
+    def bolt(k, z, way, length, *through, flush=False):
+        spot = f.from_local_coords(Vector(*polar(RING_BOLTS[0], 270 - 360 / SIDES * k + RING_BOLTS[1]), z))
+        kit.bolt(spot, f.z_dir * way, length, grip=sum(b.t for b in through), through=through, flush=flush)
+
+    hoop = kit.board("cartridge_gear_hoop", T, _square(f, HOOP_Z), hoop_gear().cut(bore))
+    flange = kit.board("cartridge_flange", THIN, _square(f, HOOP_Z + T), bayonet())
+    for k in range(0, SIDES, 2):
+        bolt(k, HOOP_Z + T + THIN, -1, 12, flange, hoop)
+    locks = [LOCK_Z] if fixed else [LOCK_Z, REAR_LOCK_Z]
+    if fixed:
+        end = kit.board("cartridge_end", T, _square(f, 0), disc(HOOP))
+    else:  # the lock ring stays on the hoop when the cap comes off
+        cap = kit.board("cartridge_back_cap", THIN, _square(f, -THIN), disc(BACK))
+        rear = kit.board("cartridge_rear_hoop", T, _square(f, 0), disc(HOOP).cut(bore))
+        ring = kit.board("cartridge_rear_lock", THIN, _square(f, T), bayonet(BACK))
+        for k in range(SIDES):
+            if k % 2:
+                bolt(k, 0, 1, 12, rear, ring, flush=True)
+            else:
+                bolt(k, -THIN, 1, 16, cap, rear, ring, flush=True)
     staves = []
     for k in range(SIDES):  # a left-handed helix climbs as the angle falls
-        out = Vector(*polar(1, 270 - 360 / SIDES * k), 0)
+        angle = 270 - 360 / SIDES * k
+        out = Vector(*polar(1, angle), 0)
         side = Vector(0, 0, 1).cross(out)
         plane = Plane(f * Plane(origin=out * FACE_IN, x_dir=side, z_dir=out).location)
-        stave = kit.board("cartridge_stave", THIN, plane, [(-half, T, 0), (half, T, 0), (half, LENGTH, 0.8), (-half, LENGTH, 0.8)],
-                          "acrylic" if k in CLEAR_STAVES else "ply")
-        kit.join(end, stave, stave.world(-half, T), stave.world(half, T), tabs=(15, -15), tab=12,
-                 screws=(half,) if k in CAP_SCREWS else (), flush=True)
-        base = FACE_IN + THIN
-        lug = kit.board("stave_lug", THIN, Plane(f * Plane(origin=side * (-THIN / 2), x_dir=(0, 0, 1), z_dir=side).location),
-                        [(HOOP_Z - 24, base), (HOOP_Z, base), (HOOP_Z, EAR_OUT), (HOOP_Z - 24, EAR_OUT)])
-        kit.join(stave, lug, lug.world(HOOP_Z, base), lug.world(HOOP_Z - 24, base), screws=(17,), flush=True)
-        kit.join(hoop, lug, lug.world(HOOP_Z, base), lug.world(HOOP_Z, EAR_OUT), screws=(8.5,), stack=(flange,))
+        stave = kit.board("cartridge_stave", THIN, plane, [(-HALF, floor, 0), (HALF, floor, 0), (HALF, LENGTH, 0.8), (-HALF, LENGTH, 0.8)])
+        for x in (-1, 1):
+            stave.cuts += [outline([(x * NOTCH, low), (x * (HALF + 5), low), (x * (HALF + 5), high), (x * NOTCH, high)], 0, 0) for low, high in locks]
+        if fixed:
+            kit.join(end, stave, stave.world(-HALF, T), stave.world(HALF, T), tabs=(15, -15), tab=12,
+                     screws=(HALF,) if k in SCREWED else (), flush=True)
         staves.append((stave, out, side))
-    foot, gap = half / cos(angle), 0.6
-    crest = (half - FIN * tan(pi / SIDES)) / cos(angle)
+    _shingle(kit, f, staves)
+
+
+def _shingle(kit: Kit, f: Plane, staves: list) -> None:
+    """The baffles stand on the staves, with tabs in slanted slots, and go in one by one from the inside. Under each
+    lap a loose riser stands in the corner: the two boards draw together towards the axis and cannot lose it."""
+    s = shingles(kit.cfg)
+    c, n = cos(s.lean), sin(s.lean)
+    slope, foot, room = n / c, HALF / c, THIN / 2 * n + 0.15  # the last: from a slanted board to an upright wall
+    nib = (LAP / COS + room) / (1 + SIN / COS)
+    end = [((HALF - room) / c, 0, 0), ((HALF - room + nib) / c, nib, 0), ((HALF + LAP / COS - FIN * SIN / COS) / c, FIN, 1.0)]
+    start = [(-x, y, r) for x, y, r in end[::-1]]
+    on_the_end = [(-foot + THIN / 2 * slope + 0.2, FIN, 1.0), (-foot + THIN / 2 * slope + 0.2, 0, 0)]  # square, and flat on the floor
     for j in range(FINS):
         stave, out, side = staves[j % SIDES]
-        along = side * -cos(angle) + Vector(0, 0, sin(angle))
+        along = side * -c + Vector(0, 0, n)
         up = along.cross(out * -1)
-        middle = out * FACE_IN + Vector(0, 0, FIN_Z + (j + 0.5) * FIN_RISE)
+        middle = out * FACE_IN + Vector(0, 0, s.middle(j))
         plane = Plane(f * Plane(origin=middle - up * (THIN / 2), x_dir=along, z_dir=up).location)
-        start = [(-foot + 0.1, FIN), (-foot + 0.1, 0, 0.4)] if j == 0 else [(-crest + gap, FIN), (-foot + gap, 0, 0.4)]
-        fin = kit.board("cartridge_baffle", THIN, plane, [*start, (foot - gap, 0, 0.4), (crest - gap, FIN)])
-        kit.join(stave, fin, fin.world(-foot, 0), fin.world(foot, 0), tabs=(12, -12) if j else (-12,), screws=(foot - 12,), tab=12)
+        fin = kit.board("cartridge_baffle", THIN, plane, [*(start if j else on_the_end), *end])
+
+        def height(x):  # along the tube, of a place on the foot
+            return s.middle(j) + x * n
+
+        def tab(sign):  # its distance from the end of the foot, with 3 mm of wood between its slot and a notch
+            return next(d for d in (12, 16, 20) if (foot - d + 6.2) * c + 1.7 * n < NOTCH - 3
+                        or not LOCK_Z[0] - 7.5 < height(sign * (foot - d)) < LOCK_Z[1] + 7.5)
+
+        head = next(x for x in (-12, 0, 12) if not HOOP_Z - 3.2 < height(x) < LOCK_Z[1] + 3.2)
+        kit.join(stave, fin, fin.world(-foot, 0), fin.world(foot, 0), tabs=(*([tab(-1)] if j else []), -tab(1)), screws=(foot + head,), tab=12)
+        if j == FINS - 1:
+            break
+        corner = Vector(*polar(1, 270 - 360 / SIDES * (j + 0.5)), 0)
+        across = Vector(0, 0, 1).cross(corner)
+        plane = Plane(f * Plane(origin=corner * (FACE_IN / COS) - across * (THIN / 2), x_dir=corner * -1, z_dir=across).location)
+        # from the upper face of the next board to the lower face of this one, 0.1 mm off either over the whole thickness
+        edge = THIN / 2 / c + THIN / 2 * COS * slope + 0.1
+        low, high = s.middle(j + 1) - slope * HALF + edge, s.middle(j) + slope * HALF - edge
+        near, far = THIN / 2 * SIN / COS + 0.15, (high - low - 0.5) / (2 * slope * SIN)
+        kit.board("baffle_riser", THIN, plane, [
+            (near, low + slope * SIN * near, 0), (far, low + slope * SIN * far, 0), (far, high - slope * SIN * far, 0), (near, high - slope * SIN * near, 0)])
 
 
 BORE, SKIN = 90.0, 1.0  # radius inside the clear sheet, and its thickness
@@ -172,8 +276,9 @@ SHEET_SCREWS = (45.0, 130.0, 215.0, 250.0)
 
 def helix(cfg: SorterConfig) -> tuple[float, float, float, float]:
     """Where the helix starts, as angle and height, its rise per turn, and the radius free of everything else."""
-    if cfg.feeder == "short_stave_helical":
-        return 270 + 180 / SIDES, FIN_Z, SIDES * FIN_RISE, FACE_IN
+    if cfg.feeder != "short_rolled_helical":  # through the ends of the baffles
+        s = shingles(cfg)
+        return 270 + 180 / SIDES, s.first + s.step, SIDES * s.gain, FACE_IN
     return COMBS[0], FIRST, PITCH + SHINGLE, COMB_IN
 
 
@@ -267,10 +372,32 @@ def table_sieve() -> Face:
     return face.faces()[0]
 
 
+# Sub-plate ------------------------------------------------------------------------
+
+# From the centre of the chute opening, square to the machine. Any bulk feeder on a 6 mm plate of its own takes the
+# same four holes, so the feeder plate is drilled only once.
+SUBPLATE_BOLTS = tuple((x, y) for x in (-130.0, 50.0) for y in (-210.0, -80.0))
+SUBPLATE = ((-140, -68), (62, -68), (62, -252), (-164, -252), (-164, -120), (-140, -96))
+
+
+def _subplate(kit: Kit) -> Board:
+    """Loose plate under the cradle: four M5 bolts free the whole bulk feeder."""
+    def here(x, y):
+        return (kit.place.inverse() * Pos(x, y, 0)).position
+
+    t = kit.cfg.deck_ply
+    plate = kit.board("feeder_subplate", t, Plane.XY, [(p.X, p.Y, 6) for p in (here(*q) for q in SUBPLATE)])
+    for x, y in SUBPLATE_BOLTS:
+        p, grip = here(x, y), t + kit.plate.t
+        kit.bolt((p.X, p.Y, t), (0, 0, -1), screw_length(grip, 5), 5, grip=grip, through=(plate,))
+        kit.plate_holes.append((p.X, p.Y, 2.6))
+    return plate
+
+
 # Cradle ----------------------------------------------------------------------------
 
-def _cradle(kit: Kit, f: Plane, turn: float) -> Board:
-    """Two yokes, two stringers, three idler rollers and the pinion. Returns the upper yoke."""
+def _cradle(kit: Kit, f: Plane, turn: float, foot: Board) -> Board:
+    """Two yokes, two stringers on the sub-plate `foot`, three idler rollers and the pinion. Returns the upper yoke."""
     def below(z, d):  # x and z in the kit, d under the axis of the tube
         p = f.from_local_coords(Vector(-d, 0, z))
         return p.X, p.Z
@@ -305,10 +432,10 @@ def _cradle(kit: Kit, f: Plane, turn: float) -> Board:
         y, (d0, d1) = s * STRINGER, EDGE
         ends = [below(z, d) for z, d in ((LOW_YOKE[1], d0), (LOW_YOKE[1], d1), (HIGH_YOKE[0], d1), (HIGH_YOKE[0], d0))]
         heel, toe = below(LOW_YOKE[1], 158)[0], ends[2][0] - 6
-        stringer = kit.board("stringer", T, facing_y(y + T / 2), [ends[0], ends[1], (heel, ends[1][1]), (heel, 0), (toe, 0), ends[2], ends[3]])
+        stringer = kit.board("stringer", T, facing_y(y + T / 2), [ends[0], ends[1], (heel, ends[1][1]), (heel, foot.t), (toe, foot.t), ends[2], ends[3]])
         for yoke, (p, q) in ((low, ends[:2]), (high, ends[:1:-1])):
             kit.join(yoke, stringer, (p[0], y, p[1]), (q[0], y, q[1]), tabs=(9,), screws=(27,))
-        kit.join(kit.plate, stringer, (heel, y, 0), (toe, y, 0), screws=(25, -25))
+        kit.join(foot, stringer, (heel, y, foot.t), (toe, y, foot.t), screws=(25, -25), flush=True)
     return high
 
 
@@ -369,11 +496,13 @@ def _guide(kit: Kit, f: Plane, yoke: Board) -> None:
 def short_helical(cfg: SorterConfig, turn: float = 0.0) -> Kit:
     """The whole feeder, with the cartridge turned by `turn` deg and the pinion with it."""
     kit, f = Kit(cfg, place(cfg)), tube_frame(cfg)
+    kit.unit = "feeder_subplate"
+    foot = _subplate(kit)
     kit.unit = "roller_cradle"
-    yoke = _cradle(kit, f, turn)
+    yoke = _cradle(kit, f, turn, foot)
     kit.unit = "discharge_guide"
     _guide(kit, f, yoke)
     kit.unit = "helical_cartridge"
-    barrel = _staves if cfg.feeder == "short_stave_helical" else _rolled
+    barrel = _rolled if cfg.feeder == "short_rolled_helical" else _barrel
     barrel(kit, Plane(f.location * Location((0, 0, 0), (0, 0, turn))))
     return kit

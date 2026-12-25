@@ -26,7 +26,9 @@ SIZE = 480  # units across the picture of a part; the machine is drawn at one un
 CREASE = cos(radians(28))  # tessellation turns 20 deg at most, so a sharper bend is a real edge
 TINY, SMALL = 45, 110  # mm across: an instance gets a dot, a cluster gets rings
 NOT_MODELLED, ZONE = "not in 3D CAD", "approx. zone (not modeled)"
-LOOSE = "loose tool, used on the cartridge"
+# Loose tools are not in the machine: the part that each is used on, and a remark
+LOOSE = {"table_sieve_3mm": ("cartridge_gear_hoop", "loose tool, used on the cartridge"),
+         "drill_template_3mm": ("feeder_plate", "loose tool, laid on the feeder plate")}
 
 Point = tuple[float, float, float]
 
@@ -317,7 +319,7 @@ def layout(faces: list[Face], stock: str) -> str:
         edges = {(t[i], t[i - 2]) for t in triangles for i in range(3)}
         rim = [(a, b, tuple(points[a]), tuple(points[b])) for a, b in edges if (b, a) not in edges]
         text.append(_trace(rim, fit))
-    fill = {"ply": "#f1dcb4", "acrylic": "#d5ebf2", "pp": "#f6d3a0"}[stock]
+    fill = {"ply": "#f1dcb4", "pp": "#f6d3a0"}[stock]
     return (f'<path fill="#fff" stroke="#9aa7b2" stroke-dasharray="9 6" d="M{round(x0)} {round(y0)}h{round(frame[0] * k)}'
             f'v{round(frame[1] * k)}h{-round(frame[0] * k)}z"/><path fill="{fill}" stroke="#b3261e" d="{"".join(text)}"/>')
 
@@ -441,7 +443,7 @@ def _zones(cfg: SorterConfig, parts: list) -> dict[str, list]:
             "e_psu": [psu], "e_mains": [psu, lead], "e_wire": [bay, loom], "e_guard": [guard],
             "c_tape": like("hood_cheek_(left|right)|chute_upper_side_(left|right)"),
             "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)"), "v2_bearings": rotors, "v2_camera": rings,
-            "table_sieve_3mm": like("cartridge_gear_hoop")}
+            **{tool: like(kind) for tool, (kind, _) in LOOSE.items()}}
 
 
 def _whole(p) -> tuple[int, int]:
@@ -548,7 +550,7 @@ def visuals(cfg: SorterConfig, sorter: Compound, rows: list[dict], row_ids: list
         solids = marked[key] or zones.get(key)
         if not solids:
             raise ValueError(f"no place in the machine for {key}")
-        where = "" if marked[key] else LOOSE if "file" in r else ZONE
+        where = "" if marked[key] else LOOSE.get(key, ("", ZONE))[1]
         if key == "hub_assembly_gauge_3mm":
             where = "motor shim; the two gauges are loose tools"
         out[key] = {"part": image, "where": locator([stands.get(id(s)) or placed(s) for s in solids], not marked[key]), "count": len(marked[key]),

@@ -144,8 +144,9 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     in the frame of its parent and appended to `meshes`; only the units in `MODULES`, which nobody
     takes apart, are one leaf made of several solids. Identical meshes, such as the panels of equal
     bins, are stored once and placed by the matrix of each node. `b` of a leaf are its rows in the bill
-    of materials, for `?focus=`."""
-    from .bom import row_ids  # here, because it needs `laser_sheets`
+    of materials, for `?focus=`; a loose tool marks the part that it is used on."""
+    from .bom import row_ids  # here, because they need `laser_sheets`
+    from .thumbs import LOOSE
     index = {json.dumps(m): i for i, m in enumerate(meshes)}
 
     def mesh(solids) -> int:
@@ -184,7 +185,8 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     figure.location = FIGURE_SPOT
     tree.append(walk(figure, Location()))
     return {"name": FEEDERS[cfg.feeder], "tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
-            "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg}
+            "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg,
+            "tools": {k: v for k, v in LOOSE.items() if k in feeder_sheets(cfg)}}
 
 
 def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> None:
