@@ -104,6 +104,12 @@ def leaves(node: Shape, parent: Location | None = None) -> Iterator[Shape]:
         yield node.moved(parent)
 
 
+def own_leaves(node: Compound) -> Iterator[Shape]:
+    """Leaves in their own frame, in the order of `leaves`: the parts of the drum are square to the axes at any angle."""
+    for c in node.children:
+        yield from own_leaves(c) if c.children else (c,)
+
+
 def polygon(points, plane: Plane = Plane.XY) -> Face:
     return plane * make_face(Polyline(*points, close=True)).face()
 
@@ -228,11 +234,14 @@ def _hexagon(d: int, height: float) -> Solid:
     return extrude(face, amount=height).solids()[0]
 
 
+def t_nut() -> Solid:
+    """T-nut for the 2020 slot, 8 mm long, at its height above the centre line of the profile."""
+    return prism([(-4.8, 8.0), (4.8, 8.0), (4.8, 6.9), (3.2, 5.3), (-3.2, 5.3), (-4.8, 6.9)], Plane.XZ, 4, both=True)
+
+
 @lru_cache(maxsize=None)
 def _t_nut_and_screw(seat: float, length: int, head: str) -> Solid:
-    nut_ = prism([(-4.8, 8.0), (4.8, 8.0), (4.8, 6.9), (3.2, 5.3), (-3.2, 5.3), (-4.8, 6.9)],
-                 Plane.XZ, 4, both=True)
-    screw = nut_ + cyl(2.5, seat - length, seat - 0.01)
+    screw = t_nut() + cyl(2.5, seat - length, seat - 0.01)
     if head == "csk":
         return (screw + Pos(0, 0, seat - 2.5) * Cone(2.5, 5, 2.5, align=(MID, MID, MIN))).solids()[0]
     return (screw + cyl(4.75, seat, seat + 2.75) + cyl(2.5, seat - 1, seat + 1)).solids()[0]

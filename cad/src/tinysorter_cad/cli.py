@@ -29,11 +29,11 @@ def main(argv: list[str] | None = None) -> None:
         for path in render_all(args.out / "renders"):
             print(path.name)
     elif args.command == "bom":
-        from .bom import build_boms, full_bom, summary, write_bom
-        boms = build_boms()
-        for path in write_bom(boms, args.out):
+        from .bom import build_pages, full_bom, summary, write_bom
+        pages = build_pages()
+        for path in write_bom(pages, args.out):
             print(path.name)
-        print(summary(full_bom(boms)))
+        print(summary(full_bom({name: bom for name, (bom, _) in pages.items()})))
     else:
         from .analysis import report
         from .params import PRESETS

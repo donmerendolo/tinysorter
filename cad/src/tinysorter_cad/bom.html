@@ -47,6 +47,25 @@
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; margin: 12px 0; }
   .cards section { background: #fff; border: 1px solid #d5dbe1; border-radius: 8px; padding: 10px 12px; }
   .cards h3 { font-size: 15px; margin: 0 0 4px; } .cards p { margin: 4px 0; font-size: 14px; } .cards b { font-weight: 600; }
+  .pics { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 6px; width: 206px; min-height: 0; padding: 3px; border-color: #e3e8ec; text-align: center; }
+  .pics:hover { border-color: #14606b; }
+  .pic { display: block; position: relative; aspect-ratio: 1; }
+  .pic svg, .pic canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+  .tag { font-size: 11px; line-height: 1.2; color: #8a4b08; }
+  .part { stroke: #1d2733; stroke-linejoin: round; stroke-linecap: round; }
+  .part > path, .part > g:not(.icon) path { vector-effect: non-scaling-stroke; stroke-width: .7px; } .icon { stroke-width: 1.4; }
+  .ghost { stroke: #9ba7b1; stroke-width: 1; stroke-linejoin: round; } .g0 { fill: #fbfcfd; } .g1 { fill: #eef1f4; } .g2 { fill: #dfe4e9; }
+  .h0, .h1, .h2 { stroke: #7a2408; stroke-width: 1.5; stroke-linejoin: round; } .h0 { fill: #f2713d; } .h1 { fill: #d94e1f; } .h2 { fill: #c0421a; }
+  .zone { fill-opacity: .35; stroke-dasharray: 14 8; }
+  .dot, .ring { fill: none; stroke: #d94e1f; vector-effect: non-scaling-stroke; } .dot { stroke-width: 3.6px; stroke-linecap: round; } .ring { stroke-width: 1.4px; }
+  dialog { width: min(980px, 100vw - 24px); max-height: calc(100dvh - 24px); box-sizing: border-box; padding: 14px 18px 18px; border: 0; border-radius: 10px; color: inherit; }
+  dialog::backdrop { background: rgb(20 30 40 / .6); }
+  dialog h2 { margin: 0; font-size: 18px; } dialog .bar.top { flex-wrap: nowrap; }
+  dialog .part > path, dialog .part > g:not(.icon) path { stroke-width: 1.1px; } dialog .dot { stroke-width: 6px; } dialog .ring { stroke-width: 2px; }
+  #zoomPics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  figure { margin: 0; } figcaption { font-size: 13px; color: #55636f; } figure .pic { border: 1px solid #e3e8ec; border-radius: 6px; }
+  .cta { display: inline-block; padding: 9px 16px; border-radius: 6px; background: #14606b; color: #fff; text-decoration: none; font-weight: 600; }
+  .cta[hidden] { display: none; }
   footer { padding: 8px 0 32px; }
   @media (max-width: 640px) {
     header { position: static; }
@@ -60,6 +79,8 @@
     .unit { display: none; }
     .qty { grid-column: 3; grid-row: 1; } .sum { grid-column: 3; grid-row: 2; }
     .item { grid-row: 1 / 3; grid-column: 2; }
+    #parts .look { grid-row: 3; grid-column: 2 / 4; padding-top: 6px; } .pics { width: min(100%, 280px); }
+    #zoomPics { gap: 6px; } dialog { padding: 12px; }
   }
 </style>
 </head>
@@ -89,7 +110,7 @@
   </dl>
   <p class="note" id="about"></p>
   <table id="parts">
-    <thead><tr><th>Have</th><th>Item</th><th class="num">Quantity</th><th class="num">Unit EUR [E]</th><th class="num">EUR [E]</th></tr></thead>
+    <thead><tr><th>Have</th><th>Part, and where it goes</th><th>Item</th><th class="num">Quantity</th><th class="num">Unit EUR [E]</th><th class="num">EUR [E]</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
   <p id="none" hidden>No part matches. Clear the search or choose all categories.</p>
@@ -109,8 +130,16 @@
   <h2>With a third upper level (3+1)</h2><p class="note" id="deltaNote"></p><ul id="delta"></ul>
   <footer class="note" id="estimate"></footer>
 </main>
+<dialog id="zoom" aria-labelledby="zoomName">
+  <div class="bar top"><h2 id="zoomName"></h2><button type="button" id="zoomClose" aria-label="Close">✕</button></div>
+  <p class="note" id="zoomSpec"></p>
+  <div id="zoomPics"></div>
+  <p id="zoomQty"></p><p class="note" id="zoomNote"></p>
+  <a class="cta" id="zoomFocus">Highlight in 3D viewer</a>
+</dialog>
 <script>
 const BOM = /*BOM*/null;
+const MEDIA = /*MEDIA*/null;  // drawings: rows -> [part, place, solids marked, remark, remark]; one backdrop per machine
 const $ = id => document.getElementById(id), KEY = "tinysorter-bom-have";
 const eur = v => v.toFixed(2) + " €";
 let variant = new URLSearchParams(location.search).get("variant");
@@ -127,6 +156,60 @@ function add(parent, tag, className, text) {
   parent.append(e);
   return e;
 }
+// Pictures. They come from the CAD as SVG text. The machine is drawn once and copied behind every row
+const drawing = (box, content) => `<svg viewBox="${box}" aria-hidden="true">${content}</svg>`;
+const place = (name, row) => { const [x, y, side] = MEDIA.ghosts[name].box; return drawing([x, y, side, side], MEDIA.pictures[row[1]]); };
+const partOf = row => drawing([0, 0, MEDIA.size, MEDIA.size], `<g class="part">${MEDIA.pictures[row[0]]}</g>`);
+const backdrops = {}, SHARP = Math.min(3, Math.max(2, window.devicePixelRatio || 1)) * 130;
+function backdrop(name) {
+  if (backdrops[name]) return backdrops[name];
+  const canvas = document.createElement("canvas"), pen = canvas.getContext("2d"), {box: [x, y, side], paths} = MEDIA.ghosts[name];
+  canvas.width = canvas.height = SHARP;
+  pen.scale(SHARP / side, SHARP / side); pen.translate(-x, -y);
+  pen.strokeStyle = "#9ba7b1"; pen.lineWidth = 2; pen.lineJoin = "round";
+  for (const [tone, d] of paths) {
+    const path = new Path2D(d); pen.fillStyle = ["#fbfcfd", "#eef1f4", "#dfe4e9"][tone]; pen.fill(path); pen.stroke(path);
+  }
+  return backdrops[name] = canvas;
+}
+const waiting = new Map();  // thumbnails that nobody has scrolled to yet
+const fill = button => { const draw = waiting.get(button); waiting.delete(button); near.unobserve(button); if (draw) draw(); };
+const near = new IntersectionObserver(seen => seen.forEach(e => e.isIntersecting && fill(e.target)), {rootMargin: "500px"});
+window.addEventListener("beforeprint", () => [...waiting.keys()].forEach(fill));
+const made = new Map();  // kept, so that searching does not draw them again
+function thumbnails(r) {
+  const name = variant, key = name + "/" + r.id, row = MEDIA.rows[name][r.id];
+  if (made.has(key)) return made.get(key);
+  const button = document.createElement("button");
+  button.type = "button"; button.className = "pics"; button.setAttribute("aria-label", "Enlarge the pictures of " + r.name);
+  button.onclick = () => enlarge(name, r);
+  const [left, right] = [add(button, "span", "pic"), add(button, "span", "pic")];
+  if (row[3] || row[4]) { add(button, "span", "tag", row[3]); add(button, "span", "tag", row[4]); }
+  waiting.set(button, () => {
+    left.innerHTML = partOf(row); right.innerHTML = place(name, row);
+    const canvas = document.createElement("canvas"); canvas.width = canvas.height = SHARP;
+    canvas.getContext("2d").drawImage(backdrop(name), 0, 0); right.prepend(canvas);
+  });
+  near.observe(button); made.set(key, button);
+  return button;
+}
+function enlarge(name, r) {
+  const row = MEDIA.rows[name][r.id], ghost = MEDIA.ghosts[name], [x, y, side] = ghost.box;
+  const machine = `<g class="ghost">${ghost.paths.map(([tone, d]) => `<path class="g${tone}" d="${d}"/>`).join("")}</g>`;
+  $("zoomName").textContent = r.name; $("zoomSpec").textContent = [r.category, r.spec].filter(Boolean).join(" · ");
+  $("zoomQty").textContent = `Quantity: ${r.qty} ${r.unit}` + (row[2] ? `. Parts marked in the machine: ${row[2]}.` : "");
+  $("zoomNote").textContent = r.note;
+  $("zoomPics").replaceChildren();
+  for (const [content, caption] of [[partOf(row), row[3] || (r.file ? "Cutting layout on its sheet" : "The part")],
+      [drawing([x, y, side, side], machine + MEDIA.pictures[row[1]]), row[4] || "Where it goes: " + BOM.variants[name].short]]) {
+    const figure = add($("zoomPics"), "figure"); add(figure, "div", "pic").innerHTML = content; add(figure, "figcaption", "", caption);
+  }
+  $("zoomFocus").hidden = !row[2];
+  $("zoomFocus").href = `viewer.html?variant=${name}&focus=${encodeURIComponent(r.id)}`;
+  $("zoom").showModal();
+}
+$("zoomClose").onclick = () => $("zoom").close();
+$("zoom").onclick = e => { if (e.target === $("zoom")) $("zoom").close(); };  // on the dark surround
 const sum = rows => rows.reduce((s, r) => s + r.total_eur, 0);
 function shownRows() {
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean), category = $("category").value;
@@ -151,13 +234,14 @@ function render() {
     if (r.category !== category) {
       category = r.category;
       const head = add(body, "tr", "group"), th = add(head, "th", "", category);
-      th.colSpan = 4; th.scope = "rowgroup";
+      th.colSpan = 5; th.scope = "rowgroup";
       add(head, "th", "num", eur(sum(rows.filter(o => o.category === category))));
     }
     const tr = add(body, "tr", have.has(r.id) ? "have" : ""), box = add(add(tr, "td"), "input");
     box.type = "checkbox"; box.checked = have.has(r.id);
     box.setAttribute("aria-label", "Already have or ordered: " + r.name);
     box.onchange = () => { box.checked ? have.add(r.id) : have.delete(r.id); keep(); tr.className = box.checked ? "have" : ""; totals(); };
+    add(tr, "td", "look").append(thumbnails(r));
     const item = add(tr, "td", "item");
     add(item, "span", "name", r.name);
     if (r.spec && r.spec !== r.id) add(item, "span", "spec", r.spec);

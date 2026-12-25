@@ -1,10 +1,10 @@
 # ADR 0002 · Inverted drum architecture
 
-- **Status:** `Proposed` *(parametric CAD `v0.9` complete: `2+1` baseline, 3 zero-shear-screened feeder presets, geared `84T/20T` birch hoop + pinion, 100% support-free FDM prints, complete fasteners, fillets, EU pack/kit BOM & 25-file laser pack; physical tests pending)*
+- **Status:** `Proposed` *(parametric CAD `v0.10` complete: `2+1` baseline, 3 zero-shear-screened feeder presets, geared `84T/20T` birch hoop + pinion, 100% support-free FDM prints, complete fasteners, fillets, EU pack/kit BOM with part & in-machine locator thumbnails + 3D viewer `?focus=` links & 25-file laser pack; physical tests pending)*
 - **Date:** 2026-12-25
 - **Decider:** project owner
 - **Supersedes:** [ADR 0001](0001-fll-scope-and-design-principles.md) on architecture, control board and audience
-- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md), [real part distributions](../research/04-part-distributions-and-bin-sizing.md), [CAD v0.1–v0.3](../devlog/003-parametric-cad-v01-to-v03.md), [CAD v0.4](../devlog/004-cad-v04-manufacturable-detail.md), [CAD v0.5](../devlog/005-cad-v05-two-plus-one-and-split-chute.md), [CAD v0.6](../devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md), [CAD v0.7](../devlog/007-cad-v07-fasteners-fillets-and-bom.md), [CAD v0.8](../devlog/008-cad-v08-five-feeder-comparison.md) and [CAD v0.9](../devlog/009-cad-v09-short-helicals-support-free-and-packs.md)
+- **Evidence:** [original sketch](../concepts/idea-tinysorter.pdf), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md), [real part distributions](../research/04-part-distributions-and-bin-sizing.md), [CAD v0.1–v0.3](../devlog/003-parametric-cad-v01-to-v03.md), [CAD v0.4](../devlog/004-cad-v04-manufacturable-detail.md), [CAD v0.5](../devlog/005-cad-v05-two-plus-one-and-split-chute.md), [CAD v0.6](../devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md), [CAD v0.7](../devlog/007-cad-v07-fasteners-fillets-and-bom.md), [CAD v0.8](../devlog/008-cad-v08-five-feeder-comparison.md), [CAD v0.9](../devlog/009-cad-v09-short-helicals-support-free-and-packs.md) and [CAD v0.10](../devlog/010-cad-v10-bom-thumbnails-and-viewer-focus.md)
 
 ## Summary
 
@@ -136,7 +136,7 @@ The first five questions are the remaining items that block final CAD (defaults 
 
 If accepted:
 
-- Parametric CAD (`v0.9`, moving to `v0.10`) already implements the drop chute, bottom-hinged flaps, modular bin columns, rotating 2020 shaft bearing/pulley stack, wide base, geared stave & rolled helical cartridges, laser-cut C2/C3 stands, support-free FDM prints, and CAD-derived pack/kit BOM.
+- Parametric CAD (`v0.10`) already implements the drop chute, bottom-hinged flaps, modular bin columns, rotating 2020 shaft bearing/pulley stack, wide base, geared stave & rolled helical cartridges, laser-cut C2/C3 stands, support-free FDM prints, and CAD-derived pack/kit BOM with offline part & locator thumbnails and 3D viewer `?focus=` deep-links.
 - V2's rotating chute, layer modules and tower are not used. Neither is ADR 0001's doorless chute.
 - V2's C2–C4 channels stay unchanged (C1 remains an optional fallback), keeping their 80 mm limit and CC BY-NC-SA 4.0 non-commercial terms.
 - Moving up from **`2+1` to `3+1`** later requires **`+194 mm`** extrusion/shaft, one floor disc, one flap + fixed servo, and 8 new bins (**`+32 EUR [E]`**)—no motor or frame redesign.

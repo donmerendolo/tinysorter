@@ -4,6 +4,8 @@ import base64
 import json
 import re
 import struct
+import subprocess
+import sys
 from collections import Counter
 from functools import lru_cache
 from importlib.resources import files
@@ -15,7 +17,7 @@ import pytest
 from build123d import Axis, Box, Compound, Edge, GeomType, Location, Plane, Pos, Vector, Vertex, extrude, import_step
 from nanocct.OSD import OSD_ThreadPool
 
-from tinysorter_cad import analysis, bom, short_helical as short
+from tinysorter_cad import analysis, bom, short_helical as short, thumbs
 from tinysorter_cad.assembly import SUBASSEMBLIES, build_sorter, sub
 from tinysorter_cad.bins import (
     bin_centers, bin_panels, bin_solids, bottom_spec, flat_sheet, forward_payload, nest, payload,
@@ -25,7 +27,7 @@ from tinysorter_cad.channels import V2_CHANNELS, build_channel, channel_center, 
 from tinysorter_cad.chute import (
     build_chute, hinge, hood_roof, hood_throat, joint_z, open_flap_face, set_flaps, sill_low,
 )
-from tinysorter_cad.core import MATERIALS, MODULES, STOCK_CODE, box, child, cyl, leaves
+from tinysorter_cad.core import MATERIALS, MODULES, STOCK_CODE, box, child, cyl, leaves, part
 from tinysorter_cad.drum import assembly_gauges, build_drum, deck_sketch, hub, hub_ring_sketches
 from tinysorter_cad.export import (
     export_glb, export_step_file, laser_sheets, viewer_scene, write_viewer,
@@ -1067,6 +1069,12 @@ def _bom(name):
     return bom.variant_bom(bom.CONFIGS[name])
 
 
+@lru_cache(maxsize=None)
+def _visuals(name):
+    rows, sorter = _bom(name)["rows"], build_sorter(PRESETS[name])  # in this order: a new pose takes the parts of the old
+    return thumbs.visuals(PRESETS[name], sorter, rows, bom.row_ids(PRESETS[name], sorter))
+
+
 def test_bom_matches_cad_parts_and_fasteners(variant):
     """Counted again here on the solids, in another way than `bom.py` does it."""
     parts = list(leaves(build_sorter(PRESETS[variant])))
@@ -1172,9 +1180,67 @@ def test_packs_and_kits_replace_rows_once_and_keep_the_guard():
     assert not any("power supply" in c["name"].lower() or "psu" in c["name"].lower() for c in k["further"])
 
 
+def test_every_row_has_both_pictures(variant):
+    """A part and its place for each row, and as many solids marked as the row counts."""
+    rows, machine = _bom(variant)["rows"], _visuals(variant)
+    sheets, seen = laser_sheets(PRESETS[variant]), machine["rows"]
+    assert set(seen) == {r["id"] for r in rows}
+    for r in rows:
+        v = seen[r["id"]]
+        assert v["part"].count("<path") and "<path" in v["where"], r["id"]
+        assert not re.search(r"nan|inf|https?:|xmlns", v["part"] + v["where"]), r["id"]
+        if r["category"] in (bom.ELECTRONICS, bom.CONSUMABLES) or r["id"] in ("v2_camera", "v2_bearings"):
+            assert v["count"] == 0 and v["remarks"] == ["not in 3D CAD", "approx. zone (not modeled)"], r["id"]
+        elif r["category"] == bom.LASER:
+            assert "#b3261e" in v["part"] and not v["remarks"][0], r["id"]  # its cutting layout
+            tools = {"table_sieve_3mm": 1, "hub_assembly_gauge_3mm": 2}.get(r["id"], 0)
+            assert v["count"] == r["qty"] * len(sheets[r["id"]]) - tools and bool(v["remarks"][1]) == bool(tools), r["id"]
+        elif not re.fullmatch(r"v2_c\d|motor_body|lazy_susan_lower|as5600_pcb", r["id"]):  # one leaf a piece
+            assert v["count"] == r["qty"] and v["remarks"] == ["", ""], r["id"]
+        else:
+            assert v["count"] > 1, r["id"]
+    # what is a few pixels large has a dot for every piece, and a lone one has rings
+    assert seen["encoder_magnet"]["where"].count("ring") == 2 and "dot" in seen["encoder_magnet"]["where"]
+    assert "dot" in seen["m3_nut"]["where"] and "dot" not in seen["feeder_plate"]["where"]
+
+
+def test_a_part_without_a_row_or_a_picture_stops_the_build(monkeypatch):
+    """Positive controls."""
+    rows, sorter = _bom("c1_c4")["rows"], build_sorter(CFG)
+    ids = bom.row_ids(CFG, sorter)
+    with pytest.raises(ValueError, match="without a row.*gt2_belt"):
+        thumbs.visuals(CFG, sorter, [r for r in rows if r["id"] != "gt2_belt"], ids)
+    with pytest.raises(ValueError, match="no picture for new_gadget"):
+        thumbs.visuals(CFG, sorter, [{"id": "new_gadget", "category": bom.ELECTRONICS}, *rows], ids)
+    monkeypatch.delitem(bom.BOUGHT, "gt2_belt")
+    with pytest.raises(ValueError, match="gt2_belt"):
+        bom.row_ids(CFG, sorter)
+
+
+def test_near_parts_are_painted_over_far_ones():
+    view = thumbs.View(30)
+    plate, block = box(0, 100, 0, 100, 0, 2), box(20, 40, 20, 40, 10, 60)
+    items, over = thumbs.paint_order(thumbs.facets([part(block, "block", "ply"), part(plate, "plate", "steel")], view, lambda m, _: m))
+    assert ("steel", "ply") in {(items[a].colour, items[b].colour) for a, b in over} and all(a < b for a, b in over)
+    hidden = thumbs.facets([part(box(0, 9, 0, 9, 0, 9), "in", "steel"), part(box(-9, 99, -9, 99, -9, 99), "out", "ply")], view, lambda m, _: m)
+    assert {f.colour for f in thumbs.paint_order(hidden)[0]} == {"ply"}
+
+
+def test_build_needs_no_development_packages():
+    """The pages are built on a machine without them, so their import is made to fail here. Pillow cannot
+    be blocked, as build123d loads it itself, but only the review sheets may use it."""
+    for path in files("tinysorter_cad").iterdir():
+        if path.name.endswith(".py") and path.name != "render.py":
+            assert not re.search(r"^\s*(from|import) (PIL|pyvista|vtk)", path.read_text(encoding="utf-8"), re.M), path.name
+    code = ("import sys; sys.modules |= dict.fromkeys(('pyvista', 'vtk', 'vtkmodules', 'pytest')); "
+            "import tinysorter_cad.bom, tinysorter_cad.export, tinysorter_cad.thumbs, tinysorter_cad.cli")
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=False)
+    assert done.returncode == 0, done.stderr
+
+
 def test_bom_and_index_have_no_external_resources(tmp_path):
-    base, stave = _bom("c1_c4"), _bom(STAVE.feeder)
-    written = bom.write_bom({name: base for name in PRESETS} | {STAVE.feeder: stave, "3+1": base}, tmp_path)
+    pages = {name: (_bom(name), _visuals(name)) for name in PRESETS} | {"3+1": (_bom("c1_c4"), None)}
+    written = bom.write_bom(pages, tmp_path)
     assert [p.name for p in written] == ["bom.json", "bom.html", "index.html"]
     for path in written:
         page = path.read_text(encoding="utf-8")
@@ -1188,9 +1254,19 @@ def test_bom_and_index_have_no_external_resources(tmp_path):
                    'id="compare"', 'id="matrix"', "Smart EU pack / kit buying [E]"):
         assert wanted in page, wanted
     assert page.index('id="compare"') < page.index('id="list"'), "the comparison comes first"
+    assert '<dialog id="zoom"' in page and "Highlight in 3D viewer" in page
+    assert "viewer.html?variant=${name}&focus=${encodeURIComponent(r.id)}" in page
+    # small enough for a phone: every backdrop is there once and equal pictures are shared
+    assert len(page.encode()) <= 2.5e6 and "MEDIA" not in data and "<path" not in written[0].read_text(encoding="utf-8")
+    media = json.loads(re.search(r"^const MEDIA = (.*);  //", page, re.M)[1])
+    assert set(media["ghosts"]) == set(media["rows"]) == set(PRESETS)
+    for ghost in media["ghosts"].values():
+        assert len(ghost["paths"]) > 200 and page.count(json.dumps(ghost["paths"], separators=(",", ":"))) == 1
+    assert len(set(media["pictures"])) == len(media["pictures"]) < sum(map(len, media["rows"].values())) * 2
+    assert {i for rows in media["rows"].values() for r in rows.values() for i in r[:2]} == set(range(len(media["pictures"])))
     links = set(re.findall(r'href="([^"]+)"', landing))
     assert links == {"viewer.html", "bom.html", "bom.html#compare", "bom.json",
-                     *(f"{n}.dxf" for n in laser_sheets(STAVE))}
+                     *(f"{n}.dxf" for n in (*laser_sheets(STAVE), *laser_sheets(ROLLED)))}
 
 
 # Configuration -----------------------------------------------------------
@@ -1902,6 +1978,19 @@ def test_viewer_has_catia_cursors_and_rotation_circle():
     assert "0.38 * Math.min(W, H)" in PAGE
 
 
+def test_viewer_focuses_every_part_of_a_bom_row(variant):
+    """`?focus=<row>` finds the same number of parts as the bill of materials marks in its picture."""
+    assert 'q.get("focus") || q.get("select")' in PAGE and "(g.b || []).includes(wanted)" in PAGE
+    for wanted in ('id="focusBar"', 'id="focusClear"', "if (wanted) clearFocus()", "frameFocus()", "unfoldTo(first)"):
+        assert wanted in PAGE, wanted
+    found = Counter(i for node in viewer_scene(PRESETS[variant], [])["tree"][:-1] for _, leaf in _tree_leaves(node) for i in leaf["b"])
+    qty = {r["id"]: r["qty"] for r in _bom(variant)["rows"]}
+    assert set(found) <= set(qty)
+    one_leaf = [k for k in found if not re.search(r"mm$|v2_c\d$|lazy_susan", k)]
+    assert len(one_leaf) > 50 and {k: found[k] for k in one_leaf} == {k: qty[k] for k in one_leaf}
+    assert found["bin_45deg_3mm"] == 16 * 5 and found["lazy_susan_lower"] == 2 and found["v2_leds"] == 3
+
+
 MOUTH = {"hood_roof", "hood_lip", "hood_sill", "hood_cheek_left", "hood_cheek_right", "fasteners"}
 FLAP = {"flap_panel", "pivot_rod", "m3_csk_5_1", "m3_csk_5_2", "m3_nut_1", "m3_nut_2", "crank_arm", "m3_cap_12",
         "m3_locknut", "m3_grub_3_1", "m3_grub_3_2", "rod_collar"}
@@ -2011,7 +2100,6 @@ def test_no_mixed_material_leaf_nodes(variant):
 
 def test_viewer_mesh_cache_never_merges_different_parts():
     """The v0.2 bug: parts of equal size but another shape or colour were drawn as one mesh."""
-    from tinysorter_cad.core import part
     from tinysorter_cad.export import _pack
     twins = [part(box(0, 10, 0, 10, 0, 10), "a", "steel"), part(box(0, 10, 0, 10, 0, 10), "b", "ply"),
              part(box(0, 10, 0, 10, 0, 10) - cyl(2, -1, 11, 3, 5), "c", "steel"),

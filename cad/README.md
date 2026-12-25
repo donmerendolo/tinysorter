@@ -63,6 +63,11 @@ scripted screenshots the page accepts
 The `.glb` files keep part names, hierarchy and colours and open in Blender, Windows 3D Viewer or
 any glTF viewer.
 
+**Highlight from a link.** `?focus=<row of the BOM>`, as in `viewer.html?variant=c1_c4&focus=m5_tnut`, marks every
+part of that row at once. They show through the rest, which turns pale; the view moves to them, tiny ones get a ring, and the tree
+opens at the first. `Clear` or `Esc` ends it. `?select=` does the same, and both also take a path of the tree, such as
+`?select=drum/level_1/hub`. The buttons in `bom.html` use these links.
+
 ## Three feeders
 
 The machine below the 658 mm plate is the same in all three presets. Each feeder drops into C2 of Sorter V2, and C2 → C3 → C4
@@ -157,6 +162,12 @@ It adds one `level_pitch` of 194 mm to every height above the lowest level (plat
 and changes nothing below it. The tests build it for all three feeders and check interference, the Ø48 mm ball at every
 mouth and the engineering report. The long upper walls of the chute then grow to 590 mm and no longer fit a 400 mm bed.
 
+## What changed in v0.10
+
+- Every row of `bom.html` has two pictures: the part, or the cutting layout of its DXF, and its place in the machine.
+- A click enlarges them, with a button that highlights the row in the 3D viewer.
+- The geometry is that of v0.9.
+
 ## What changed in v0.9
 
 - Three feeders. The steps, the paddle wheel and the cleated belt are gone; two short cartridges replace the one of 420 mm.
@@ -187,6 +198,14 @@ Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `lay
 | Printed, PLA / PETG | 128 / 590 g | 128 / 627 g | 128 / 627 g |
 | Screws, nuts and T-nuts | 332 | 446 | 400 |
 | Parts, all sections [E] | about 475 € | about 475 € | about 474 € |
+
+**Pictures.** `thumbs.py` draws them as vectors straight from the triangles of the solids; nothing has to be installed for it, and the
+page still needs no network. On the left is the part in the colours of the model, printed parts as they lie on the bed; for a DXF, its nested outlines
+on a dashed 400 × 300 mm sheet (600 × 600 mm for the deck). On the right the whole machine in grey with every piece of the row in orange. Pieces of a few
+pixels get a dot, and rings where there are few groups. What the CAD does not contain has a symbol marked "not in 3D CAD" and
+an "approx. zone (not modeled)": **these zones, the 200 × 120 mm electronics bay among them, are suggestions, not a design.**
+A row that cannot be drawn or placed stops the build. The pictures are only in `bom.html`: each backdrop once per machine and equal pictures
+once for all, about 1.3 MB in all. `bom.json` stays short and readable.
 
 **Packs and kits [E].** The rows of the list stay exact, piece by piece. Below them `bom.html` shows the same machine bought in packs, and counts
 a pack only if it is cheaper for one machine: about 416 € instead of 475 € for the stave cartridge, with the NEMA 23,
@@ -227,6 +246,7 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 | `analysis.py` | Interference, clearance, mass, inertia, motor, belt, feeder drives, tipping and ball paths |
 | `export.py`, `viewer.html` | GLB, STEP, DXF and HTML viewer |
 | `bom.py`, `bom.html`, `index.html` | Bill of materials and landing page |
+| `thumbs.py` | The two pictures of every row of the BOM, in plain Python |
 | `render.py` | Annotated PNG sheets |
 
 To try a change, build a new configuration:

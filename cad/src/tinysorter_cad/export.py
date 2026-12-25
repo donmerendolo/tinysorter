@@ -5,6 +5,7 @@ import json
 import multiprocessing
 import struct
 from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from importlib.resources import files
 from pathlib import Path
 
@@ -49,6 +50,7 @@ def export_step_file(sorter: Compound, path: Path) -> None:
         raise RuntimeError(f"could not write {path.name}")
 
 
+@lru_cache(maxsize=8)
 def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
     """Every laser-cut sheet by file name, outlines already grown by half the kerf."""
     def panels(*names_and_sketches, width):
@@ -141,7 +143,9 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
     in the frame of its parent and appended to `meshes`; only the units in `MODULES`, which nobody
     takes apart, are one leaf made of several solids. Identical meshes, such as the panels of equal
-    bins, are stored once and placed by the matrix of each node."""
+    bins, are stored once and placed by the matrix of each node. `b` of a leaf are its rows in the bill
+    of materials, for `?focus=`."""
+    from .bom import row_ids  # here, because it needs `laser_sheets`
     index = {json.dumps(m): i for i, m in enumerate(meshes)}
 
     def mesh(solids) -> int:
@@ -158,9 +162,12 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
         t = parent.wrapped.Transformation()
         matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4)
                   for c in range(1, 5) for r in range(1, 5)]
-        return {"n": node.label, "m": mesh(list(leaves(node))), "x": matrix}
+        solids = list(leaves(node))
+        ids = dict.fromkeys(i for _ in solids for i in next(rows, ()))
+        return {"n": node.label, "m": mesh(solids), "x": matrix} | ({"b": list(ids)} if ids else {})
 
     sorter = build_sorter(cfg, 0.0)
+    rows = iter(row_ids(cfg, sorter))
     tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES]
     by_name = {node["n"]: node for node in tree}
     by_name["drum"]["spin"] = 1
@@ -191,7 +198,8 @@ def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> Non
     path.write_text(page, encoding="utf-8")
 
 
-def _build_variant(name: str, out: Path, step: bool) -> tuple[list[Path], dict, list[dict]]:
+def _build_variant(name: str, out: Path, step: bool) -> tuple[list[Path], dict, list[dict], tuple]:
+    from .bom import page_data  # here, because it needs `laser_sheets`
     cfg, meshes = PRESETS[name], []
     sorter = build_sorter(cfg)
     written = [out / f"tinysorter_{name}.glb"]
@@ -199,7 +207,7 @@ def _build_variant(name: str, out: Path, step: bool) -> tuple[list[Path], dict, 
     if step:
         written.append(out / f"tinysorter_{name}.step")
         export_step_file(sorter, written[1])
-    return written, viewer_scene(cfg, meshes), meshes
+    return written, viewer_scene(cfg, meshes), meshes, page_data(name)
 
 
 def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
@@ -224,21 +232,22 @@ def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
 
 
 def build_all(out: Path, step: bool = False) -> list[Path]:
-    """One process per variant, as they share nothing until the pages are written."""
-    from .bom import CONFIGS, variant_bom, write_bom  # here, because it needs `laser_sheets`
+    """One process per variant, as they share nothing until the pages are written. Each does everything
+    for its machine, because building the solids and nesting the sheets takes longest."""
+    from .bom import CONFIGS, page_data, write_bom  # here, because it needs `laser_sheets`
     out.mkdir(parents=True, exist_ok=True)
-    written, scenes, meshes = [], {}, []
-    with ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool:
+    written, scenes, meshes, pages = [], {}, [], {}
+    with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
-        counts = {name: pool.submit(variant_bom, cfg) for name, cfg in CONFIGS.items()}
+        others = {name: pool.submit(page_data, name) for name in CONFIGS if name not in PRESETS}
         sheets = {out / f"{name}.dxf": faces for cfg in PRESETS.values()
                   for name, faces in (feeder_sheets(cfg) or laser_sheets(cfg)).items()}
         for path, faces in sheets.items():
             write_dxf(faces, path)
         for name, job in jobs.items():
-            paths, scene, own = job.result()
+            paths, scene, own, pages[name] = job.result()
             written += paths
             scenes[name] = merge_scene(scene, own, meshes)
-        boms = {name: job.result() for name, job in counts.items()}
+        pages |= {name: job.result() for name, job in others.items()}
     write_viewer(scenes, meshes, out / "viewer.html")
-    return [*written, *sheets, out / "viewer.html", *write_bom(boms, out)]
+    return [*written, *sheets, out / "viewer.html", *write_bom(pages, out)]

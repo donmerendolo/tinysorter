@@ -21,10 +21,11 @@ from build123d import Compound, GeomType, Plane
 
 from .analysis import channel_travel, hopper_litres, loading_height
 from .assembly import build_sorter, sub
-from .core import MATERIALS, STOCK_CODE, leaves
+from .core import MATERIALS, STOCK_CODE, leaves, own_leaves
 from .export import laser_sheets
 from .feeder import feeder_sheets, tilted_frame
 from .params import FEEDERS, PRESETS, SorterConfig
+from .thumbs import media, visuals
 
 CATEGORIES = ("2020 extrusion", "Sawn boards", "Laser-cut sheets", "Printed parts", "Fasteners",
               "Motion, bearings and sensors", "Feeder drive and hardware", "V2 channels", "Electronics",
@@ -123,7 +124,8 @@ BOUGHT = {
     "clear_sheet": ("Clear PETG sheet 1 mm, 572 × 274 mm", FEEDER, 4.0,
                     "cut with a knife, rolled round the combs; polycarbonate also works, never PVC on a laser"),
 }
-SECOND_HALF = {"motor_shaft", "turntable_upper", "as5600_chip"}  # in the box with another kind
+# In the box with another kind
+SECOND_HALF = {"motor_shaft": "motor_body", "turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
 BOARDS = ("feeder_plate", "base_board")
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw",
          "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot"}
@@ -182,6 +184,56 @@ def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[
             "bottom_deck_locators_3mm": shared("bottom_deck_locators_3mm", "locator_inner"),
             "deck_ribs_6mm": shared("deck_ribs_6mm", "deck_rib"), "bottom_deck_6mm": kinds["bottom_deck"],
             "hub_rings_3mm": kinds["hub_ledge"], **dict.fromkeys(feeder_sheets(cfg), 1)}
+
+
+def _paths(node: Compound, path: str = "") -> Iterable[str]:
+    path = f"{path}/{node.label}"
+    if not node.children:
+        yield path
+    for c in node.children:
+        yield from _paths(c, path)
+
+
+# Panels of bins and mouths have the same names in two files, so their place tells which
+PLACES = ((r"/bin_L\d", "bin_45deg_3mm"), (r"/bin_B_", "bin_{}deg_bottom_3mm"), (r"/hood_1/", "hood_top_3mm"),
+          (r"/hood_\d+/", "hood_3mm"))
+
+
+def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
+    """The rows that each of `leaves(sorter)` belongs to, in the same order. A T-slot screw is in two,
+    as is a camera ring of V2. Used by the pictures and by the viewer; the quantities are counted apart
+    from this, and a test compares them."""
+    parts, sheets = list(leaves(sorter)), laser_sheets(cfg)
+    cut = sheet_quantities(cfg, sorter, sheets)
+    # Boards of one name on several sheets differ in area or are interchangeable: matched by size
+    slots, boards = defaultdict(list), defaultdict(list)
+    for name, faces in sheets.items():
+        clear = "acrylic" in name
+        for f in faces:
+            slots[f.label, clear] += [(f.area, name)] * cut[name]
+    out: list[tuple[str, ...]] = []
+    for i, (s, path) in enumerate(zip(parts, _paths(sorter), strict=True)):
+        kind, v2 = s.kind, re.fullmatch(r"(C\d)_(\w+)", s.kind)
+        ids = tuple(s.stock)
+        if v2:
+            channel, what = v2.groups()
+            ids = (("v2_nema17",) if what == "nema17" else ("v2_c1_2020_legs",) if (channel, what) == ("C1", "leg")
+                   else (f"v2_{channel.lower()}", *(("v2_leds",) if what == "camera_ring" else ())))
+        elif (kind, s.mat == "acrylic") in slots:
+            place = next((name for pattern, name in PLACES if re.search(pattern, path)), None)
+            ids = (place.format(cfg.bottom_bin_angle),) if place else ()
+            if not place:
+                boards[kind, s.mat == "acrylic"].append((s.volume, i))
+        elif not ids:
+            kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(kind, kind))
+            if kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
+                raise ValueError(f"not in the bill of materials: {kind}")
+            ids = (kind,)
+        out.append(ids)
+    for key, found in boards.items():
+        for (_, i), (_, name) in zip(sorted(found), sorted(slots[key]), strict=True):
+            out[i] = (name,)
+    return out
 
 
 def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, set[str]]:
@@ -277,7 +329,7 @@ def variant_bom(cfg: SorterConfig) -> dict:
     """Rows and totals for one configuration."""
     sorter = build_sorter(cfg)
     parts = list(leaves(sorter))
-    kinds, sample = Counter(s.kind for s in parts), {s.kind: s for s in _own(sorter)}
+    kinds, sample = Counter(s.kind for s in parts), {s.kind: s for s in own_leaves(sorter)}
     laser, laser_totals, laser_kinds = _laser_rows(cfg, sorter)
     rows = []
 
@@ -421,12 +473,6 @@ def _metrics(cfg: SorterConfig, sorter: Compound, rows: list[dict]) -> dict:
             "over_235mm": dict(over), "feeder_beds": dict(beds), "travel_deg": channel_travel(cfg)}
 
 
-def _own(node: Compound) -> Iterable:
-    """Leaves in their own frame, where the parts of the drum are square to the axes at any angle."""
-    for c in node.children:
-        yield from _own(c) if c.children else (c,)
-
-
 def _delta(base: dict, more: dict) -> dict:
     """What a third upper level changes: rows by quantity, new and dropped ones included."""
     old, new = ({r["id"]: r for r in b["rows"]} for b in (base, more))
@@ -460,19 +506,34 @@ def full_bom(boms: dict[str, dict]) -> dict:
             "c1_plywood_hopper": C1_PLYWOOD_HOPPER, "variants": variants, "delta_3plus1": _delta(boms["c1_c4"], boms["3+1"])}
 
 
-def build_boms() -> dict[str, dict]:
+def page_data(name: str) -> tuple[dict, dict | None]:
+    """The rows of one of CONFIGS and, for a preset, its pictures."""
+    cfg = CONFIGS[name]
+    bom = variant_bom(cfg)
+    if name not in PRESETS:
+        return bom, None
+    sorter = build_sorter(cfg)
+    return bom, visuals(cfg, sorter, bom["rows"], row_ids(cfg, sorter))
+
+
+def build_pages() -> dict[str, tuple[dict, dict | None]]:
     with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
-        return dict(zip(CONFIGS, pool.map(variant_bom, CONFIGS.values()), strict=True))
+        return dict(zip(CONFIGS, pool.map(page_data, CONFIGS), strict=True))
 
 
-def write_bom(boms: dict[str, dict], out: Path) -> list[Path]:
-    """bom.json, the interactive page and the landing page, all of them without outside resources."""
+def write_bom(pages: dict[str, tuple[dict, dict | None]], out: Path) -> list[Path]:
+    """bom.json, the interactive page and the landing page, all of them without outside resources, from
+    `page_data` of every entry in CONFIGS. The pictures are in the page only."""
+    boms = {name: bom for name, (bom, _) in pages.items()}
+    pictures = media({name: pages[name][1] for name in PRESETS})
     out.mkdir(parents=True, exist_ok=True)
-    bom, pages = full_bom(boms), files("tinysorter_cad")
+    bom, source = full_bom(boms), files("tinysorter_cad")
     (out / "bom.json").write_text(json.dumps(bom, indent=1, ensure_ascii=False), encoding="utf-8")
-    page = pages.joinpath("bom.html").read_text(encoding="utf-8")
-    data = json.dumps(bom, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
-    (out / "bom.html").write_text(page.replace("/*BOM*/null", data), encoding="utf-8")
+    page = source.joinpath("bom.html").read_text(encoding="utf-8")
+    for name, value in (("BOM", bom), ("MEDIA", pictures)):
+        data = json.dumps(value, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
+        page = page.replace(f"/*{name}*/null", data)
+    (out / "bom.html").write_text(page, encoding="utf-8")
     base, seen, items = bom["variants"]["c1_c4"], set(), []
     for name, v in bom["variants"].items():
         new = [r for r in v["rows"] if "file" in r and r["file"] not in seen]
@@ -485,7 +546,7 @@ def write_bom(boms: dict[str, dict], out: Path) -> list[Path]:
                 items += [f"  <h3>{escape(title)}</h3>", "  <ul>", *(
                     f'    <li><a href="{escape(r["file"])}" download>{escape(r["file"])}</a>'
                     f'<span>{escape(r["spec"])} · cut {r["qty"]}×</span></li>' for r in rows), "  </ul>"]
-    page = pages.joinpath("index.html").read_text(encoding="utf-8")
+    page = source.joinpath("index.html").read_text(encoding="utf-8")
     for mark, text in (("VERSION", bom["version"]), ("BINS", str(base["bins"])), ("DXFS", "\n".join(items))):
         page = page.replace(f"<!--{mark}-->", text)
     (out / "index.html").write_text(page, encoding="utf-8")

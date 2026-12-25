@@ -27,7 +27,7 @@
   #tree li { white-space: nowrap; }
   .node { display: flex; align-items: center; border-radius: 4px; }
   .node:hover { background: #fdeedd; }
-  .node.picked { background: #f9d3a8; }
+  .node.picked, .node.focused { background: #f9d3a8; }
   .node button { border: 0; background: none; padding: 1px 0; }
   .fold { width: 20px; flex: none; color: #55636f; }
   .node input { margin: 0 6px 0 0; }
@@ -45,6 +45,11 @@
   nav { font-size: 13px; } nav a { color: #14606b; }
   #toggle { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 1; min-height: 42px; padding: 6px 16px;
             border: 1px solid #14606b; border-radius: 21px; background: #fff; color: #14606b; }
+  #focusBar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: 10px;
+           box-sizing: border-box; max-width: calc(100% - 20px); padding: 5px 6px 5px 14px; border-radius: 8px; background: #fff;
+           border: 1px solid #d94e1f; font-size: 13px; }
+  #focusBar[hidden] { display: none; }
+  #focusBar button { flex: none; min-height: 32px; padding: 2px 12px; border: 0; border-radius: 6px; background: #d94e1f; color: #fff; }
   #error { position: absolute; inset: 0; display: none; place-items: center; padding: 24px; }
   @media (max-width: 640px) { body { flex-direction: column-reverse; height: 100dvh; }
     #toggle { display: block; } body.collapsed #panel { display: none; }
@@ -66,6 +71,7 @@
   <div id="tree"></div>
 </div>
 <div id="view"><canvas id="c" aria-label="3D model"></canvas><canvas id="overlay" aria-hidden="true"></canvas>
+<div id="focusBar" role="status" hidden><span id="focusText"></span><button type="button" id="focusClear">Clear</button></div>
 <button type="button" id="toggle" aria-controls="panel" aria-expanded="true">Hide</button>
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
@@ -82,14 +88,14 @@ in vec3 p; uniform mat4 vp, m; uniform vec3 eye; uniform float nudge; out vec3 w
 void main(){  // outlines are drawn slightly towards the eye, in front of their own faces
   w = (m * vec4(p / 16.0, 1.0)).xyz; gl_Position = vp * vec4(w + nudge * normalize(eye - w), 1.0); }`;
 const FS = `#version 300 es
-precision highp float; in vec3 w; uniform vec3 color, eye; uniform float lit, glow; out vec4 o;
+precision highp float; in vec3 w; uniform vec3 color, eye; uniform float lit, glow, dim; out vec4 o;
 void main(){
-  vec3 base = mix(color, vec3(1.0, 0.52, 0.05), glow);
-  if (lit < 0.5) { o = vec4(base, 0.42 + 0.5 * glow); return; }
+  vec3 base = mix(mix(color, vec3(1.0, 0.52, 0.05), glow), vec3(0.933, 0.945, 0.957), dim);
+  if (lit < 0.5) { o = vec4(base, (0.42 + 0.5 * glow) * (1.0 - 0.6 * dim)); return; }
   vec3 n = normalize(cross(dFdx(w), dFdy(w))), v = normalize(eye - w);
   if (dot(n, v) < 0.0) n = -n;
   float key = max(dot(n, normalize(v + vec3(0.35, -0.25, 0.8))), 0.0);
-  o = vec4(base * (0.42 + 0.22 * max(n.z, 0.0) + 0.5 * key), 1.0);
+  o = vec4(mix(base * (0.42 + 0.22 * max(n.z, 0.0) + 0.5 * key), base, 0.7 * dim), 1.0);
 }`;
 // Picking writes the exact world position and the part number of every pixel
 const PICK = `#version 300 es
@@ -105,7 +111,7 @@ function link(fragment, names) {
   gl.bindAttribLocation(program, 0, "p"); gl.linkProgram(program);
   return {program, ...Object.fromEntries(names.map(n => [n, gl.getUniformLocation(program, n)]))};
 }
-const paintProgram = link(FS, ["vp", "m", "color", "eye", "lit", "glow", "nudge"]);
+const paintProgram = link(FS, ["vp", "m", "color", "eye", "lit", "glow", "dim", "nudge"]);
 const pickProgram = link(PICK, ["vp", "m", "id"]);
 
 // Geometry ---------------------------------------------------------------
@@ -117,7 +123,10 @@ function attribute(data) {
 }
 function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all three machines at once
   if (g.mesh) return g;
-  g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh); attribute(bytes(g.v));
+  g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh);
+  const v = bytes(g.v), points = new Int16Array(v.buffer); attribute(v);
+  g.low = [Infinity, Infinity, Infinity]; g.high = [-Infinity, -Infinity, -Infinity];  // mm
+  points.forEach((k, i) => { g.low[i % 3] = Math.min(g.low[i % 3], k / 16); g.high[i % 3] = Math.max(g.high[i % 3], k / 16); });
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bytes(g.i), gl.STATIC_DRAW);
   g.wire = gl.createVertexArray(); gl.bindVertexArray(g.wire);
@@ -155,6 +164,8 @@ let spin = q.has("angle") ? +q.get("angle") || 0 : upperIndex;  // the drum open
 const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
+// `?focus=` marks every part of one row of the bill of materials, or everything below one path of the tree
+let wanted = q.get("focus") || q.get("select") || "", focus = new Set();
 // `at` is the point in the middle of the view and the pivot of every rotation; right, up and
 // back are the camera axes in the world. Free axes, not angles, so there is no gimbal lock.
 const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: 2900, at: [0, 0, 560]};
@@ -232,6 +243,7 @@ function drawOverlay() {
   const ratio = window.devicePixelRatio || 1;
   if (overlay.width !== canvas.width || overlay.height !== canvas.height) { overlay.width = canvas.width; overlay.height = canvas.height; }
   pen.setTransform(ratio, 0, 0, ratio, 0, 0); pen.clearRect(0, 0, overlay.width, overlay.height);
+  drawCallouts();
   const line = path => {  // dark on a light halo: readable over wood and background alike
     for (const [color, width] of [["rgba(255,255,255,.75)", 3.5], ["rgba(29,39,51,.8)", 1.3]]) {
       pen.strokeStyle = color; pen.lineWidth = width; pen.beginPath(); path(); pen.stroke(); }
@@ -256,6 +268,16 @@ function drawOverlay() {
     }
   }
 }
+function drawCallouts() {  // rings round marked parts that are only a few pixels large
+  for (const g of focus) if (!hidden.has(g.path)) {
+    const spots = corners(g).map(project), xs = spots.map(p => p[0]), ys = spots.map(p => p[1]);
+    const [left, right, low, high] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+    if (Math.max(right - left, high - low) > 16) continue;
+    for (const [color, width] of [["rgba(255,255,255,.8)", 4], ["#d94e1f", 1.6]]) for (const r of focus.size > 8 ? [11] : [10, 15]) {
+      pen.strokeStyle = color; pen.lineWidth = width; pen.beginPath(); pen.arc((left + right) / 2, (low + high) / 2, r, 0, 2 * Math.PI); pen.stroke();
+    }
+  }
+}
 let queued = false;
 function draw() { if (!queued) { queued = true; requestAnimationFrame(paint); } }
 function paint() {
@@ -267,10 +289,11 @@ function paint() {
   gl.uniformMatrix4fv(U.vp, false, vp); gl.uniform3fv(U.eye, eye);
   const glow = new Map();
   for (const [node, k] of [[picked, 0.55], [hover, 0.4]]) if (node) for (const g of node.leaves) glow.set(g, k);
-  for (const g of SCENES[variant].leaves) {
-    if (hidden.has(g.path)) continue;
-    const mesh = ready(MESHES[g.m]);
-    gl.uniformMatrix4fv(U.m, false, model(g)); gl.uniform1f(U.glow, glow.get(g) || 0);
+  const paintLeaf = g => {
+    if (hidden.has(g.path)) return;
+    const mesh = ready(MESHES[g.m]), marked = focus.has(g);
+    gl.uniform1f(U.dim, focus.size && !marked && !glow.has(g) ? 0.75 : 0);
+    gl.uniformMatrix4fv(U.m, false, model(g)); gl.uniform1f(U.glow, marked ? 0.85 : glow.get(g) || 0);
     gl.uniform1f(U.lit, 1); gl.uniform1f(U.nudge, 0); gl.bindVertexArray(mesh.mesh);
     for (const [start, count, color] of mesh.ranges) {
       gl.uniform3fv(U.color, color); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, start * 2);
@@ -279,7 +302,9 @@ function paint() {
       gl.uniform1f(U.lit, 0); gl.uniform1f(U.nudge, cam.dist * 0.0005); gl.uniform3f(U.color, 0.12, 0.15, 0.19);
       gl.bindVertexArray(mesh.wire); gl.drawArrays(gl.LINES, 0, mesh.lineCount);
     }
-  }
+  };
+  for (const g of SCENES[variant].leaves) if (!focus.has(g)) paintLeaf(g);
+  if (focus.size) { gl.clear(gl.DEPTH_BUFFER_BIT); focus.forEach(paintLeaf); }  // marked parts show through all others
   drawOverlay();
 }
 
@@ -355,7 +380,7 @@ function syncTree() {
   for (const [node, row] of rows) {
     const off = node.leaves.filter(g => hidden.has(g.path)).length;
     row.box.checked = off < node.leaves.length; row.box.indeterminate = off > 0 && off < node.leaves.length;
-    row.line.classList.toggle("picked", node === picked);
+    row.line.classList.toggle("picked", node === picked); row.line.classList.toggle("focused", focus.has(node));
     if (row.fold) {
       const open = unfolded.has(node.path);
       row.fold.textContent = open ? "▾" : "▸"; row.list.hidden = !open;
@@ -364,13 +389,47 @@ function syncTree() {
     }
   }
 }
+const unfoldTo = node => {
+  node.path.split("/").slice(0, -1).reduce((p, n) => {
+    p = p ? p + "/" + n : n; unfolded.add(p); return p; }, "");
+};
 function select(node, reveal) {
   picked = node;
-  if (node && reveal) node.path.split("/").slice(0, -1).reduce((p, n) => {
-    p = p ? p + "/" + n : n; unfolded.add(p); return p; }, "");
+  if (node && reveal) unfoldTo(node);
   syncTree(); draw();
   if (node && reveal) rows.get(node).line.scrollIntoView({block: "nearest"});
 }
+
+// Highlight from a link --------------------------------------------------
+function corners(g) {  // of the box round a leaf, in the world
+  const {low, high} = ready(MESHES[g.m]), x = model(g), out = [];
+  for (const a of [low[0], high[0]]) for (const b of [low[1], high[1]]) for (const c of [low[2], high[2]])
+    out.push([0, 1, 2].map(r => x[r] * a + x[4 + r] * b + x[8 + r] * c + x[12 + r]));
+  return out;
+}
+function applyFocus() {
+  focus = new Set(wanted && SCENES[variant].leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")));
+  $("focusBar").hidden = !wanted;
+  $("focusText").textContent = focus.size ? `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
+  if (focus.size) {
+    for (const g of focus) hidden.delete(g.path);
+    const [first] = focus;
+    unfoldTo(first); syncTree(); rows.get(first).line.scrollIntoView({block: "center"}); frameFocus();
+  } else syncTree();
+  draw();
+}
+function frameFocus() {  // move to the middle of the marked parts and close enough to fill the view
+  const all = [...focus].flatMap(corners), W = canvas.clientWidth, H = canvas.clientHeight, side = Math.min(W, H);
+  const [x, y, z] = [cam.right, cam.up, cam.back].map(axis => {
+    const k = all.map(p => dot(p, axis)), low = Math.min(...k), high = Math.max(...k);
+    return {middle: (low + high) / 2, size: high - low};
+  });
+  const at = [0, 1, 2].map(i => cam.right[i] * x.middle + cam.up[i] * y.middle + cam.back[i] * z.middle);
+  const reach = 1.35 * Math.max(x.size * side / W, y.size * side / H) / (2 * HALF) + (proj === "persp" ? z.size / 2 : 0);
+  glideTo(at, Math.min(9000, Math.max(500, reach)), 700);  // no closer, so that one still sees where it is
+}
+function clearFocus() { wanted = ""; applyFocus(); }
+$("focusClear").onclick = clearFocus;
 
 // Controls ---------------------------------------------------------------
 function choices(host, options, isOn, choose) {
@@ -387,7 +446,7 @@ const sync = () => {
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
 choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
-choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; buildTree(); });
+choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; buildTree(); applyFocus(); });
 choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
 choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
 const degrees = v => `${v}°`.replace("-", "−");
@@ -463,17 +522,22 @@ function begin(name) {
 function aim() {  // cursor for the present gesture
   showCursor(gesture === "rotate" ? (onCircle(last).inside ? "orbit" : "roll") : gesture || "idle");
 }
-let glide = 0;
 function recenter(x, y) {
   const hit = pick(x, y, 60);
   if (!hit) return;
   pulse = {point: hit.point, start: performance.now()};
-  const from = cam.at, start = performance.now(), run = ++glide;
-  const time = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 220;
+  glideTo(hit.point, null, 220);
+}
+let glide = 0;
+function glideTo(at, far, duration) {  // `far` is the new distance, or null to keep it
+  const from = cam.at, near = cam.dist, start = performance.now(), run = ++glide;
+  const time = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : duration;
   const step = now => {
     if (run !== glide) return;
     const t = time ? Math.min(1, Math.max(0, now - start) / time) : 1, e = t * t * (3 - 2 * t);
-    cam.at = t === 1 ? hit.point : from.map((v, i) => v + (hit.point[i] - v) * e); paint();
+    cam.at = t === 1 ? at : from.map((v, i) => v + (at[i] - v) * e);
+    if (far) cam.dist = near + (far - near) * e;
+    paint();
     if (t < 1) requestAnimationFrame(step);
   };
   requestAnimationFrame(step);
@@ -516,15 +580,15 @@ canvas.addEventListener("auxclick", e => e.preventDefault());
 // The right button is part of the gestures: its menu must not open, on the canvas or anywhere mid-gesture
 window.addEventListener("contextmenu", e => { if (gesture || chord || e.buttons & 4 || e.target === canvas) e.preventDefault(); });
 window.addEventListener("blur", () => begin(null));
-window.addEventListener("keydown", e => { if (e.key === "Escape") select(null); });
+window.addEventListener("keydown", e => { if (e.key === "Escape") { select(null); if (wanted) clearFocus(); } });
 let wheelEnd = 0;
 canvas.addEventListener("wheel", e => {
-  e.preventDefault(); zoom(Math.exp(e.deltaY * 0.0011));
+  e.preventDefault(); glide++; zoom(Math.exp(e.deltaY * 0.0011));
   showCursor("zoom"); clearTimeout(wheelEnd); wheelEnd = setTimeout(aim, 300);
 }, {passive: false});
 
 const touches = new Map();
-canvas.addEventListener("pointerdown", e => { if (e.pointerType === "touch") touches.set(e.pointerId, [e.clientX, e.clientY]); });
+canvas.addEventListener("pointerdown", e => { if (e.pointerType === "touch") { glide++; touches.set(e.pointerId, [e.clientX, e.clientY]); } });
 for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, e => touches.delete(e.pointerId));
 canvas.addEventListener("pointermove", e => {
   const old = touches.get(e.pointerId); if (!old) return;
@@ -536,6 +600,7 @@ canvas.addEventListener("pointermove", e => {
 
 new ResizeObserver(draw).observe(canvas);
 buildTree(); sync(); aim(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
+if (wanted) applyFocus();
 </script>
 </body>
 </html>
