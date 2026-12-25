@@ -16,7 +16,7 @@ from math import cos, dist, hypot, radians, sin, sqrt
 from build123d import Compound, Face, Plane, Pos, Vector
 
 from .analysis import PRINT_ORIENTATION
-from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, leaves, locknut, nut, own_leaves, part, profile_2020, t_nut
+from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, leaves, locknut, nut, own_leaves, part, profile_2020, t_nut, washer
 from .export import ANGULAR, TOLERANCE, laser_sheets
 from .feeder import kits, tilted_frame
 from .params import SorterConfig
@@ -301,7 +301,7 @@ def picture(solids: list, view: View, size: int = SIZE) -> str:
     return "".join(text)
 
 
-def layout(faces: list[Face], stock: str) -> str:
+def layout(faces: list[Face]) -> str:
     """The nested outlines of a DXF on the smallest usual sheet, to scale."""
     boxes = Compound(children=list(faces)).bounding_box()
     w, h = boxes.size.X, boxes.size.Y
@@ -319,9 +319,8 @@ def layout(faces: list[Face], stock: str) -> str:
         edges = {(t[i], t[i - 2]) for t in triangles for i in range(3)}
         rim = [(a, b, tuple(points[a]), tuple(points[b])) for a, b in edges if (b, a) not in edges]
         text.append(_trace(rim, fit))
-    fill = {"ply": "#f1dcb4", "pp": "#f6d3a0"}[stock]
     return (f'<path fill="#fff" stroke="#9aa7b2" stroke-dasharray="9 6" d="M{round(x0)} {round(y0)}h{round(frame[0] * k)}'
-            f'v{round(frame[1] * k)}h{-round(frame[0] * k)}z"/><path fill="{fill}" stroke="#b3261e" d="{"".join(text)}"/>')
+            f'v{round(frame[1] * k)}h{-round(frame[0] * k)}z"/><path fill="#f1dcb4" stroke="#b3261e" d="{"".join(text)}"/>')
 
 
 def _fastener(code: str):
@@ -334,6 +333,8 @@ def _fastener(code: str):
         return part(t_nut() - cyl(d / 2, 0, 10), code, "steel")
     if kind == "nut":
         return nut((0, 0, 0), (0, 0, 1), d)
+    if kind in ("washer", "penny"):
+        return washer((0, 0, 0), (0, 0, 1), d, kind)
     if kind == "locknut":
         return locknut((0, 0, 0), (0, 0, 1))
     return {"csk": csk_screw, "cap": cap_screw, "grub": grub_screw}[kind](*down, length, d)
@@ -390,7 +391,7 @@ ICONS = {name: _icon(body) for name, body in {
 
 # The bought units with more than one solid, by the kinds of their parts: patterns for `re.fullmatch`
 UNITS = {
-    "motor_body": r"motor_body|motor_shaft", "lazy_susan_lower": r"lazy_susan_lower|turntable_upper",
+    "lazy_susan_lower": r"lazy_susan_lower|turntable_upper",
     "as5600_pcb": r"as5600_pcb|as5600_chip",
     **{f"v2_c{n}": rf"C{n}_(?!nema17|leg).*" + (rf"|C{n}_leg" if n != 1 else "") for n in range(1, 5)},
 }
@@ -403,18 +404,18 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
     if key in ICONS:
         return ICONS[key], NOT_MODELLED
     if "file" in row:
-        return layout(laser_sheets(cfg)[key], row["stock"]), ""
+        return layout(laser_sheets(cfg)[key]), ""
     if key == "v2_c1_2020_legs":
         return _bar(228), ""
     if STOCK_CODE.fullmatch(key):
         return (_bar(row["length_mm"]) if key.startswith("2020_") else picture([_fastener(key)], View(PART_TILT))), ""
     if key in UNITS:
-        up = (0, 0, -1) if key in ("motor_body", "as5600_pcb") else (0, 0, 1)  # shaft and chip point down
+        up = (0, 0, -1) if key == "as5600_pcb" else (0, 0, 1)  # its chip points down
         return picture([s for s in parts if re.fullmatch(UNITS[key], s.kind)], View(PART_TILT, up)), ""
     if not own:
         raise ValueError(f"no picture for {key}: neither modelled nor drawn")
-    up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, 1)))
-    if key in ("drive_pinion", "discharge_guide"):  # lie in the frame of the cartridge
+    up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, -1 if key == "drum_nema17" else 1)))  # its shaft points down
+    if key == "drive_pinion":  # lies in the frame of the cartridge
         place = kits(cfg)[cfg.feeder].place
         up = (place * Pos(up)).position - place.position
     elif row["category"] == "Feeder drive and hardware":  # round parts on tilted axles

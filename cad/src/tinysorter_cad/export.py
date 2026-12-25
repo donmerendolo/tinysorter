@@ -6,10 +6,11 @@ import multiprocessing
 import struct
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
+from importlib.metadata import version
 from importlib.resources import files
 from pathlib import Path
 
-from build123d import Axis, Compound, Face, GeomType, Location, Shape, Unit, export_gltf
+from build123d import Axis, Compound, Face, GeomType, Location, Plane, Pos, Shape, Unit, export_gltf
 from build123d.exporters3d import _create_xde
 from nanocct.DESTEP import DESTEP_Parameters
 from nanocct.IFSelect import IFSelect_ReturnStatus
@@ -82,7 +83,7 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         "bottom_deck_6mm": panels(("bottom_deck", deck), width=610),
         "deck_ribs_6mm": panels(*ribs, width=398),
         "hub_rings_3mm": hub_rings,
-        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch(cfg)), width=298),
+        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch()), width=298),
         **feeder_sheets(cfg),
     }
 
@@ -181,12 +182,47 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
         # the pushrod stays level and follows the pins
         (x0, z0), (x1, z1) = (crank_pin(cfg, a) for a in (0, cfg.flap_open_angle))
         linkage["pushrod"]["flap"], linkage["pushrod"]["shift"] = level, [x1 - x0, z1 - z0]
+    helix: dict[str, list[float]] = {}
+    if cfg.feeder == "stave_helical":
+        from . import short_helical as sh
+        feeder_node = sub(sorter, "feeder")
+        world = feeder_node.location * sh.place(cfg)
+        cart_plane = Plane(world * sh.tube_frame(cfg).location)
+        pinion_o = (world * Pos(sh.pinion_origin(cfg))).position
+        axis_v = cart_plane.z_dir
+        axis = [round(v, 6) for v in axis_v]
+        helix = {
+            "cart": [round(cart_plane.origin.X, 4), round(cart_plane.origin.Y, 4), round(cart_plane.origin.Z, 4), *axis, 1.0],
+            "pinion": [round(pinion_o.X, 4), round(pinion_o.Y, 4), round(pinion_o.Z, 4), *axis, -sh.TEETH / sh.PINION],
+        }
+        stave_cad = next(c for c in feeder_node.children if c.label == "stave_helical")
+        cradle_cad = next(c for c in stave_cad.children if c.label == "roller_cradle")
+        fast_cad = next(c for c in cradle_cad.children if c.label == "fasteners")
+        acc = feeder_node.location * stave_cad.location * cradle_cad.location * fast_cad.location
+        nut_hits = [
+            c.label for c in fast_cad.children
+            if (c.label == "m3_nut" or c.label.startswith("m3_nut_"))
+            and ((acc * Pos(c.center())).position - pinion_o).cross(axis_v).length < 12.0
+        ]
+        if len(nut_hits) != 1:
+            raise RuntimeError(f"expected 1 pinion m3_nut, found {nut_hits}")
+        stave_tree = next(c for c in by_name["feeder"]["c"] if c["n"] == "stave_helical")
+        kit_nodes = {c["n"]: c for c in stave_tree["c"]}
+        kit_nodes["helical_cartridge"]["helix"] = "cart"
+        cradle_nodes = {c["n"]: c for c in kit_nodes["roller_cradle"]["c"]}
+        cradle_nodes["drive_pinion"]["helix"] = "pinion"
+        fast_nodes = {c["n"]: c for c in cradle_nodes["fasteners"]["c"]}
+        fast_nodes["m3_grub_8"]["helix"] = "pinion"
+        fast_nodes[nut_hits[0]]["helix"] = "pinion"
     figure = human()
     figure.location = FIGURE_SPOT
     tree.append(walk(figure, Location()))
-    return {"name": FEEDERS[cfg.feeder], "tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
-            "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg,
-            "tools": {k: v for k, v in LOOSE.items() if k in feeder_sheets(cfg)}}
+    scene = {"name": FEEDERS[cfg.feeder], "tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
+             "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg,
+             "tools": {k: v for k, v in LOOSE.items() if k in feeder_sheets(cfg)}}
+    if helix:
+        scene["helix"] = helix
+    return scene
 
 
 def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> None:
@@ -195,6 +231,7 @@ def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> Non
     trees: dict[str, int] = {}
     scenes = {name: scene | {"tree": [trees.setdefault(json.dumps(n, separators=(",", ":")), len(trees))
                                       for n in scene["tree"]]} for name, scene in scenes.items()}
+    page = page.replace("<!--VERSION-->", version("tinysorter-cad"))
     for name, value in (("SCENES", scenes), ("TREES", [json.loads(t) for t in trees]), ("MESHES", meshes)):
         page = page.replace(f"/*{name}*/null", json.dumps(value, separators=(",", ":")))
     path.write_text(page, encoding="utf-8")

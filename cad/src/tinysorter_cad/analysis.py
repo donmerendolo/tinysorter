@@ -13,10 +13,10 @@ from .bins import (
     BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, forward_payload,
     payload, upper_spec,
 )
-from .channels import V2_CHANNELS, build_channel, channel_center, channel_names, exit_angle, laser_stands, travel
+from .channels import V2_CHANNELS, build_channel, channel_center, exit_angle, laser_stands, travel
 from .chute import hood_throat, open_flap_face
 from .core import MATERIALS, box, cyl, leaves, tube
-from .drum import deck_sides, hub, top_collar
+from .drum import build_drum, deck_sides, hub, top_collar
 from .export import laser_sheets
 from .feeder import kits, plate_bolts, tilted_frame
 from .frame import motor_axis
@@ -131,7 +131,12 @@ def loads(cfg: SorterConfig) -> dict[str, list[MassProps]]:
 def motor_margin(cfg: SorterConfig, inertia: float, seconds: float) -> float:
     """Available over required torque for a 180 deg move, half accelerating, half braking."""
     needed = inertia * 4 * pi / seconds**2 + cfg.friction_nm
-    return cfg.nema23_holding_nm * cfg.dynamic_torque_fraction * cfg.reduction / needed
+    return cfg.nema17_holding_nm * cfg.dynamic_torque_fraction * cfg.reduction / needed
+
+
+def loaded_inertia(cfg: SorterConfig) -> float:
+    """Of the drum with every bin full, kg m2 about its axis."""
+    return mass_props(build_drum(cfg)).inertia_z + sum(p.inertia_z for level in loads(cfg).values() for p in level)
 
 
 # Local strength and fits, measured on the solids ------------------------------
@@ -167,14 +172,14 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
 
 
 # Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed.
-# The two parts of the short cartridges are given in the frame of their kit: x is the heading of the tube.
+# The pinion is given in the frame of its kit: x is the heading of the tube.
 PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
     "motor_bracket": (0, 0, -1), "tensioner_slide": (0, 0, -1), "bearing_housing": (0, 0, 1),
     "as5600_holder": (0, 0, -1), "top_collar": (0, 0, 1), "magnet_cap": (0, 0, -1),
     "drive_wheel_188t": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1),
     "chute_flange_left": (1, 0, 0), "chute_flange_right": (1, 0, 0), "chute_bracket": (1, 0, 0),
     "flap_panel": (0, 0, -1), "servo_standoff": (0, 1, 0),
-    "discharge_guide": short.GUIDE_UP, "drive_pinion": short.PINION_UP,
+    "drive_pinion": short.PINION_UP,
 }
 STEEPEST = -0.71  # 45 deg, with a little room for rounding; 1 deg more on the facets of curved faces
 BRIDGED_BORE = 4.0  # radius of a level hole that any printer closes without support
@@ -323,7 +328,7 @@ def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 4.0) -
     ball runs along its helix, just ahead of a flight, until that has turned it to the mouth. It leaves near the
     lowest line, tips over the lip and passes under the camera ring; the last leg is an assumed fall line."""
     r, frame, low = diameter / 2 + PLAY, short.tube_frame(cfg), 185.0
-    start, z0, rise, free = short.helix(cfg)
+    start, z0, rise, free = short.helix()
     lead = r / cos(atan2(rise, 2 * pi * (free - r))) + 6
 
     def inside(angle, z, radius):
@@ -334,7 +339,7 @@ def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 4.0) -
         turns -= 1
     n = ceil(turns * 72)
     path = [inside(low + 360 * turns * (1 - k / n), z0 + rise * turns * k / n + lead, free - r) for k in range(n + 1)]
-    lip = inside(low, short.LENGTH, short.LIP if free == short.COMB_IN else free)
+    lip = inside(low, short.LENGTH, free)
     over = (inside(low, short.LENGTH, 0) - lip).normalized()
     path += [lip + over * r - frame.z_dir * 6]
     path += [lip + (over * cos(a) + Vector(1, 0, 0) * sin(a)).normalized() * (r + 1.5 * sin(a)**4) for a in (radians(5 * k) for k in range(19))]
@@ -371,9 +376,10 @@ def belt(cfg: SorterConfig, inertia: float, seconds: float) -> dict:
     torque = inertia * 4 * pi / seconds**2 + cfg.friction_nm
     pull = torque / (cfg.wheel_teeth / pi / 1000)
     rated = cfg.belt_rating_n_per_mm * cfg.belt_width
-    motor = cfg.nema23_holding_nm * cfg.dynamic_torque_fraction / (cfg.pulley_teeth / pi / 1000)
+    motor = cfg.nema17_holding_nm * cfg.dynamic_torque_fraction / (cfg.pulley_teeth / pi / 1000)
     return {"width_mm": cfg.belt_width, "tension_n": round(pull, 1), "rated_n": round(rated, 1),
-            "margin": round(rated / pull, 2), "tension_at_motor_limit_n": round(motor, 1)}
+            "margin": round(rated / pull, 2), "tension_at_motor_limit_n": round(motor, 1),
+            "tension_at_full_holding_torque_n": round(motor / cfg.dynamic_torque_fraction, 1)}
 
 
 def belt_pitch_length_mm(cfg: SorterConfig, shift: float | None = None) -> float:
@@ -543,11 +549,11 @@ def gear_drive(cfg: SorterConfig) -> dict:
     lego, own = lego_kg * G * cos(tilt), props.mass * G * cos(tilt)
     weight, axial = lego + own, (lego_kg + props.mass) * G * sin(tilt)
 
-    def share(load):  # of the weight on the geared hoop, over the rollers of the closed end
-        return (load * lego_z + own * props.cog.Z) / (load + own) / (short.HOOP_Z + 3)
+    def share(load):  # of the weight on the rolling track, over the rollers of the closed end
+        return (load * lego_z + own * props.cog.Z) / (load + own) / (short.HOOP_Z + 1.5 * short.T)
 
     needed = (lego * centroid * sin(radians(cfg.repose_moving_deg)) + 0.02 * weight / cos(a) * r
-              + 0.05 * axial * short.FLANGE / 1000)
+              + 0.3 * axial * 0.002)  # the rim of the thrust roller rolls, but slews over its 7 mm on the cap
     pull = needed / r
     held = min(((weight - s * pull * sin(a)) / cos(a) + s * pull * cos(a) / sin(a)) / 2
                for s in (1, -1)) * share(lego)
@@ -556,6 +562,8 @@ def gear_drive(cfg: SorterConfig) -> dict:
         "cartridge_kg": round(props.mass, 2), "lego_kg": round(lego_kg, 2),
         "centre_of_gravity_along_tube_mm": round(props.cog.Z, 1),
         "gear_ratio": short.TEETH / short.PINION, "gear_module_mm": short.MODULE,
+        "pressure_angle_deg": round(degrees(short.PRESSURE), 1), "contact_ratio": round(short.contact_ratio(), 2),
+        "pinion_tip_mm": round(short.pinion_tip(), 2),
         "weight_on_geared_hoop": round(share(lego), 2),
         "torque_needed_nm": round(needed, 2),
         "tooth_force_n": round(pull, 1),
@@ -641,11 +649,11 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
     spec = upper_spec(cfg, 45)
     sheets = laser_sheets(cfg)
     printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))
-               if s.label in ("bearing_housing", "motor_bracket", "tensioner_slide", "top_collar", "magnet_cap")}
+               if s.label in ("bearing_housing", "motor_bracket", "tensioner_slide", "top_collar", "magnet_cap", "shaft_coupler")}
     fdm = fdm_parts(sorter)
 
     def margins(inertia):
-        return {f"180deg_{s}s": round(motor_margin(cfg, inertia, s), 1) for s in (2, 3)}
+        return {f"180deg_{s}s": round(motor_margin(cfg, inertia, s), 2) for s in (2, 3)}
 
     out = {
         "variant": name,
@@ -663,10 +671,11 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "drum_inertia_empty_kg_m2": round(drum.inertia_z, 3),
         "drum_inertia_loaded_kg_m2": round(loaded.inertia_z, 3),
         "belt_reduction": round(cfg.reduction, 2),
-        "nema23_margin_loaded": margins(loaded.inertia_z),
+        "nema17_margin_loaded": margins(loaded.inertia_z),
+        "nema17_margin_loaded_3plus1": margins(loaded_inertia(cfg.with_(upper_bin_angles=(45, 45, 45)))),
         "belt_fit": belt_fit(cfg),
         "motor_bracket_g": round(printed["motor_bracket"].volume * MATERIALS["print"].density * 1e-6),
-        "belt_180deg_2s": belt(cfg, loaded.inertia_z, 2),
+        "belt_180deg_3s": belt(cfg, loaded.inertia_z, 3),
         "45deg_bin_on_a_table": bin_on_a_table(cfg, spec),
         "45deg_bin_hook_load_n": round(hook_load(cfg, spec), 2),
         "printed_per_hub_g": round(hub_print_mass(cfg) * 1000, 1),

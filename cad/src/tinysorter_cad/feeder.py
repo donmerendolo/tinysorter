@@ -1,7 +1,7 @@
-"""Everything that stands on the feeder plate: one of four bulk feeders and the V2 channels.
+"""Everything that stands on the feeder plate: one of two bulk feeders and the V2 channels.
 
-`c1_c4` is V2 as published, all of it space claims. The other three are short, laser-cut helical feeders
-that drop into the same C2: see `short_helical.py`. Also the template that drills the feeder plate for them.
+`c1_c4` is V2 as published, all of it space claims. `stave_helical` is a short, laser-cut helical feeder
+that drops into the same C2: see `short_helical.py`. Also the template that drills the feeder plate for them.
 Local frame: origin on the chute centre line at the top of the feeder plate.
 """
 
@@ -41,7 +41,7 @@ def tilted_frame(cfg: SorterConfig) -> Plane:
 
 ARM, PILOT = 12.0, 1.6  # half the width of an arm, and the radius of the pilot holes
 SEAM = -150.0  # x at which the two halves meet, with two dovetails
-KEY_FIT, KEYS_AT = 0.05, 42.0  # play of the keys, on either side, in the opening of the chute and in the template; and y of
+KEY_FIT, KEYS_AT = SorterConfig.dry_fit, 42.0  # play of the keys, on either side, in the opening of the chute and in the template; and y of
 # the two parallel ones. One key each way would centre the template but let it turn
 
 
@@ -68,7 +68,7 @@ def drill_template(cfg: SorterConfig) -> dict[str, Face]:
         outline([(SEAM, -80), (SEAM, -20), (-118, -20), (-118, -80)], 0, 0)).clean()
     right = right.cut(*(outline([(-reach, y - slot), (reach, y - slot), (reach, y + slot), (-reach, y + slot)], 0, 0) for y in (-KEYS_AT, KEYS_AT)),
                       outline([(-slot, -reach), (slot, -reach), (slot, reach), (-slot, reach)], 0, 0),
-                      *(_dovetail(y, 0.05) for y in (-65, -35)), *(disc(PILOT, p.X, p.Y) for p in sub))
+                      *(_dovetail(y, KEY_FIT) for y in (-65, -35)), *(disc(PILOT, p.X, p.Y) for p in sub))
     near, far, end = c2
     left = outline([(SEAM, -80), (SEAM, -20), (-215, -20), (-215, -80)], 0, 0).fuse(
         *arms((near, end), (end, far), (near, c3[0]), (far, c3[0]), (c3[0], c3[1]), (c3[1], c3[2]), (c3[2], c3[0])),
@@ -99,7 +99,7 @@ def _template_sheet(cfg: SorterConfig) -> list[Face]:
     return out
 
 
-# Files that every helical feeder shares, by the name of a unit or a board
+# Laser files of the parts that stay on the feeder plate, by the name of a unit or a board
 SHARED_FILES = {"c2_stand": "feeder_stands", "c3_stand": "feeder_stands", "feeder_subplate": "feeder_subplate"}
 
 

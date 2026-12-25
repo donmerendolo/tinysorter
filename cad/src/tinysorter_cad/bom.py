@@ -32,9 +32,7 @@ CATEGORIES = ("2020 extrusion", "Sawn boards", "Laser-cut sheets", "Printed part
               "Consumables")
 EXTRUSION, SAWN, LASER, PRINTED, FASTENERS, MOTION, FEEDER, V2, ELECTRONICS, CONSUMABLES = CATEGORIES
 TITLES = {"c1_c4": "V2 bulk feeder C1, then C2–C4 on V2's own legs",
-          "short_stave_fixed": "Short lift-off cartridge of birch staves with a fixed end, then V2 C2–C4 on birch stands",
-          "short_stave_removable": "Short lift-off cartridge of birch staves with a removable cap, then V2 C2–C4 on birch stands",
-          "short_rolled_helical": "Short lift-off cartridge with a rolled clear sheet, then V2 C2–C4 on birch stands"}
+          "stave_helical": "Short lift-off cartridge of birch staves with a removable cap, then V2 C2–C4 on birch stands"}
 TOOLS = ("hub_assembly_gauge", "table_sieve", "drill_template")
 GRAMS_PER_HOUR = 14.0  # net, preparation and slow outer walls included: an assumption
 BED_MM = 235.0
@@ -46,18 +44,12 @@ VERDICTS = {
               "About 1.5 kg of extra prints, eight pieces over a 235 mm bed, and the highest loading point.",
               "Low to medium: known behaviour, pieces can bridge over the rotor",
               "Slow: a new hopper is 60 hours of printing"),
-    "short_stave_fixed": ("Filled on a table and set down at 0.76 m; all flat birch, nothing bent, glued or printed in it; fewer parts than B.",
-                          "Many small parts and M3 nuts; opaque, so the load shows only at the mouth; a jam at the closed end is reached from the mouth.",
-                          "Low: every lap steps down towards the mouth and no slit is wider than 2 mm, but the step is 13 mm high at the wall",
-                          "Medium: slope and depth of the baffles are flat 3 mm birch, but they go in and out through the mouth only"),
-    "short_stave_removable": ("As A, and four screws open the whole closed end: jams and test loads come out backwards.",
-                              "Two more boards, four more screws and four more nuts than A; the cap adds 3 mm behind the barrel; opaque as well.",
-                              "Low: the same baffles as A, and the first one starts on the cap itself, so nothing hides behind it",
-                              "Fast: the same flat baffles as A, reached from either end once the cap is off"),
-    "short_rolled_helical": ("Same cradle, drive and height with half as many parts; clear all round; smooth wall.",
-                             "Sheet and flights are bent by hand and spring back; needs 1 mm PP and a 1 mm clear sheet.",
-                             "Low: nothing pinches, but thin plates can slip under the edge of a flight",
-                             "Medium: pitch is set by the combs, a new flight takes minutes to cut"),
+    "stave_helical": ("Filled on a table and set down at 0.76 m; all flat birch, nothing bent, glued or printed in the cartridge; four screws open "
+                      "the whole closed end, so jams and test loads come out backwards.",
+                      "Many small parts and M3 nuts; opaque, so the load shows only at the mouth.",
+                      "Low to medium: no slit is wider than 1.5 mm and each baffle steps down 1.5 mm at the wall, but at its crest "
+                      "the next one stands 4.6 mm higher, which may turn a flat piece over",
+                      "Fast: slope and depth of the baffles are flat 3 mm birch, reached from either end once the cap is off"),
 }
 C1_PLYWOOD_HOPPER = (
     "Option for C1, not modelled: an eight-sided 3 mm birch hopper of the same 8.5 L instead of the printed bulk cap "
@@ -70,20 +62,22 @@ ESTIMATE = ("All prices are rough estimates [E] in EUR, VAT included, for generi
 
 EUR_2020_PER_M = 4.9
 EUR_FASTENER = {"cap": (0.05, 0.10, 0.35), "csk": (0.05, 0.10), "button": (0.05, 0.09), "grub": (0.04, 0.08),
-                "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.06), "tnut": (0.08, 0.12)}  # up to M3, M5, M8
+                "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.06), "tnut": (0.08, 0.12), "washer": (0.01, 0.02), "penny": (0.02,)}  # up to M3, M5, M8
 EUR_BOARD_PER_M2 = {6: 18.0, 9: 13.0, 12: 17.0}  # by thickness, with offcuts
-STOCK = {"": "birch", "pp": "polypropylene"}
-EUR_NEST = {("", 3): 1.2, ("", 6): 2.0, ("pp", 1): 1.5}  # 400 x 300 mm, cutting not included
+EUR_NEST = {3: 1.2, 6: 2.0}  # birch, 400 x 300 mm by thickness, cutting not included
 EUR_FILAMENT_PER_KG = {"PLA": 12.0, "PETG": 14.0}
 
-HEAT = "NEMA 23 heat or clamp load: PETG, ABS or ASA, not PLA"
+# Small hardware is ordered with a fifth to spare, in the next pack that shops sell
+PACK_SIZES, SPARE = (5, 10, 20, 25, 50, 100), 1.2
+SPARED = {"flanged_bushing", "bearing_608", "axle_shim"}  # and all fasteners
+
+HEAT = "motor heat or clamp load: PETG, ABS or ASA, not PLA"
 PETG = {  # printed parts that must not creep, and why
     "motor_bracket": HEAT, "tensioner_slide": HEAT, "bearing_housing": HEAT, "as5600_holder": HEAT,
     "top_collar": HEAT, "magnet_cap": HEAT,
     "drive_wheel_188t": "belt and clamp load; opaque, for the optical sensor",
     "flap_panel": "its clamp jaws flex, so PETG here as well",
     "drive_pinion": "teeth and set screw: PETG, 100 % solid",
-    "discharge_guide": "takes knocks, so PETG here as well",
 }
 # How each print lies on the bed, in words: `PRINT_ORIENTATION` in analysis.py has the same as vectors, and
 # a test measures that none of them needs support that way.
@@ -94,7 +88,7 @@ ON_THE_BED = {
     "shaft_coupler": "upright, flange on the bed", "shaft_collar": "either way up",
     "chute_flange_left": "on end, its L on the bed", "chute_flange_right": "on end, its L on the bed",
     "chute_bracket": "on the face that lies on the chute wall", "flap_panel": "standing on its free edge, with a brim",
-    "servo_standoff": "standing on end", "discharge_guide": "wall flat on the bed, foot leaning up by 23°",
+    "servo_standoff": "standing on end",
     "drive_pinion": "teeth on the bed, hub up",
 }
 
@@ -103,10 +97,10 @@ ON_THE_BED = {
 BOUGHT = {
     "corner_bracket": ("2020 corner bracket, 25 mm legs", FASTENERS, 0.45, "aluminium, for slot 6"),
     "foot": ("Rubber foot Ø28 × 10 mm", FASTENERS, 0.50, "with a recess for the M5 head"),
-    "motor_body": ("NEMA 23 stepper, 1.2 N·m, shaft ≥ 24 mm", MOTION, 22.0, "Ø6.35 mm shaft, about 2 A"),
-    "motor_shaft": ("NEMA 23 stepper, 1.2 N·m, shaft ≥ 24 mm", MOTION, 22.0, ""),
+    "drum_nema17": ("NEMA 17 stepper, 0.4 N·m", MOTION, 9.0, "24 mm shaft Ø5; turns the drum. The same motor as in the feeder"),
+    "roller_nema17": ("NEMA 17 stepper, 0.4 N·m", FEEDER, 9.0, "24 mm shaft Ø5; turns the cartridge through the printed pinion"),
     "gt2_belt": ("Closed belt 960-2GT-10", MOTION, 7.0, "480 teeth, 10 mm wide; 950-2GT-10 also fits"),
-    "pulley_20t": ("GT2 pulley 20T, 10 mm belt, Ø6.35 bore", MOTION, 2.5, "with its own set screws"),
+    "pulley_20t": ("GT2 pulley 20T, 10 mm belt, Ø5 bore", MOTION, 2.5, "with its own set screws"),
     "bearing_6807": ("Bearing 6807, 35 × 47 × 7 mm", MOTION, 5.0, ""),
     "lazy_susan_lower": ("Turntable (Lazy Susan) 200 mm, 10 mm high", MOTION, 15.0,
                          "aluminium; drill four Ø5.5 holes in each ring, countersink the lower ones"),
@@ -122,25 +116,29 @@ BOUGHT = {
     "rod_collar": ("Shaft collar 3 × 9 × 5 mm", MOTION, 0.6, "tapped M3 for its grub screw"),
     "pivot_rod": ("Steel rod Ø3 × 121 mm", MOTION, 0.5, "file two flats 0.5 mm deep; nothing to drill"),
     "flanged_bushing": ("Flanged bushing 3 × 7 mm, or 683ZZ bearing", MOTION, 0.5, ""),
-    **{f"{name}_nema17": ("NEMA 17 stepper, 0.4 N·m", FEEDER, 9.0, f"24 mm shaft Ø5; turns the {what}")
-       for name, what in (("roller", "cartridge through the printed pinion"),)},
-    "bearing_608": ("Bearing 608, 8 × 22 × 7 mm", FEEDER, 0.6, "pressed into birch"),
+    "bearing_608": ("Bearing 608, 8 × 22 × 7 mm", FEEDER, 0.6, "three pressed into birch rollers, one bare behind the cap for the thrust"),
     "axle_shim": ("Shim ring 8 × 12 × 1 mm", FEEDER, 0.1, "touches only the inner ring of the bearing"),
     "friction_tire": ("Rubber ring 42 × 50 × 8 mm", FEEDER, 0.8, "stretched on its birch core"),
-    "clear_sheet": ("Clear PETG sheet 1 mm, 572 × 274 mm", FEEDER, 4.0,
-                    "cut with a knife, rolled round the combs; polycarbonate also works, never PVC on a laser"),
 }
 # In the box with another kind
-SECOND_HALF = {"motor_shaft": "motor_body", "turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
+SECOND_HALF = {"turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
 BOARDS = ("feeder_plate", "base_board")
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw",
-         "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot"}
+         "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot",
+         "washer": "flat washer, DIN 125", "penny": "wide washer, DIN 9021"}
+
+
+def order_quantity(used: int) -> int:
+    """A fifth more than is used, rounded up to a pack of `PACK_SIZES`; over 100, to whole packs of 50."""
+    need = ceil(used * SPARE - 1e-9)
+    return next((n for n in PACK_SIZES if n >= need), 50 * ceil(need / 50))
 
 
 def _row(category: str, key: str, name: str, qty: float, eur: float, unit: str = "pcs", spec: str = "",
          note: str = "", **more) -> dict:
-    return {"id": key, "category": category, "name": name, "spec": spec, "qty": qty, "unit": unit,
-            "unit_eur": round(eur, 3), "total_eur": round(eur * qty, 2), "note": note, **more}
+    order = order_quantity(qty) if category == FASTENERS or key in SPARED else qty
+    return {"id": key, "category": category, "name": name, "spec": spec, "qty": qty, "order": order, "unit": unit,
+            "unit_eur": round(eur, 3), "total_eur": round(eur * qty, 2), "order_eur": round(eur * order, 2), "note": note, **more}
 
 
 def _size(solid, cfg: SorterConfig) -> list[float]:
@@ -166,7 +164,7 @@ def _nodes(node: Compound) -> Iterable[str]:
 
 
 def fasteners(parts: Iterable) -> Counter:
-    """Every modelled screw and nut by its code, T-nuts apart from their screws."""
+    """Every modelled screw, nut and washer by its code, T-nuts apart from their screws."""
     return Counter(code for s in parts for code in s.stock if not code.startswith("2020_"))
 
 
@@ -243,35 +241,29 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
 
 def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, set[str]]:
     sheets, rows = laser_sheets(cfg), []
-    net, nests, larger, others = defaultdict(float), Counter(), Counter(), Counter()
+    net, nests, larger = defaultdict(float), Counter(), Counter()
     for name, qty in sheet_quantities(cfg, sorter, sheets).items():
-        stock, t = re.search(r"(?:_(pp))?_(\d)mm$", name).groups(default="")
-        faces, t = sheets[name], int(t)
+        faces, t = sheets[name], int(name[-3])
         size = sorted(tuple(Compound(children=list(faces)).bounding_box().size)[:2], reverse=True)
         fits = size[0] <= 400 and size[1] <= 300
         area = sum(f.area for f in faces) / 1e6
         gross = 0.12 if fits else ceil(size[0] / 100) * ceil(size[1] / 100) / 100
-        if stock:
-            others[f"{t} mm {STOCK[stock]}"] += qty
-        else:
-            net[t] += area * qty
-            nests[t] += qty if fits else 0
-            larger[t] += 0 if fits else qty
+        net[t] += area * qty
+        nests[t] += qty if fits else 0
+        larger[t] += 0 if fits else qty
         rows.append(_row(
-            LASER, name, f"{name}.dxf", qty, EUR_NEST[stock, t] * gross / 0.12, "×",
-            f"{_by(size)} mm, {len(faces)} part{"s" * (len(faces) > 1)}, {t} mm {STOCK[stock]}",
+            LASER, name, f"{name}.dxf", qty, EUR_NEST[t] * gross / 0.12, "×",
+            f"{_by(size)} mm, {len(faces)} part{"s" * (len(faces) > 1)}, {t} mm birch",
             ("a tool, not a part of the machine; " if name.startswith(TOOLS) else "")
-            + ("fits 400 × 300 mm" if fits else "needs a larger bed, or a router")
-            + ("; NEVER laser-cut PVC instead: it gives off chlorine gas" if stock else ""),
-            file=f"{name}.dxf", sheet_mm=[round(v, 1) for v in size], thickness_mm=t, stock=stock or "ply", fits_400x300=fits,
+            + ("fits 400 × 300 mm" if fits else "needs a larger bed, or a router"),
+            file=f"{name}.dxf", sheet_mm=[round(v, 1) for v in size], thickness_mm=t, fits_400x300=fits,
             net_m2=round(area * qty, 4), gross_m2=round(gross * qty, 4)))
-    gross = {t: round(sum(r["gross_m2"] for r in rows
-                          if (r["stock"], r["thickness_mm"]) == ("ply", t)), 3) for t in (3, 6)}
+    gross = {t: round(sum(r["gross_m2"] for r in rows if r["thickness_mm"] == t), 3) for t in (3, 6)}
     # A 1220 x 2440 mm sheet gives 24 nests of 400 x 300 mm, or 8 blanks of 600 x 600 mm. The deck is
     # the only larger one of 6 mm; the walls of a 3+1 chute take a 600 x 400 mm sheet of their own.
     totals = {"net_m2": {str(t): round(net[t], 3) for t in (3, 6)},
               "gross_m2": {str(t): gross[t] for t in (3, 6)},
-              "beds_400x300": {str(t): nests[t] for t in (3, 6)}, "other_beds": dict(others),
+              "beds_400x300": {str(t): nests[t] for t in (3, 6)},
               "sheets_600x400": {"3": ceil(nests[3] / 2) + larger[3], "6": ceil(nests[6] / 2)},
               "deck_blanks_600x600": larger[6],
               "sheets_1220x2440": {str(t): ceil(nests[t] / 24 + larger[t] / 8) for t in (3, 6)}}
@@ -282,7 +274,7 @@ def _electronics(steppers: int, servos: int) -> list[dict]:
     """Not modelled, so listed by hand; the counts that follow from the machine are passed in."""
     items = (
         ("board", "5-axis stepper control board", 1, 18.0, "the choice of board is still open"),
-        ("tmc2209", "TMC2209 stepper driver", steppers, 2.5, "one per motor; limit the NEMA 23 to about 1 A"),
+        ("tmc2209", "TMC2209 stepper driver", steppers, 2.5, "one per motor"),
         ("pca9685", "PCA9685 servo board", 1, 3.0, f"for {servos} servos"),
         ("psu", "Certified 24 V 120 W external power supply", 1, 30.0, "do not save here"),
         ("mains", "Mains lead", 1, 3.0, ""),
@@ -383,7 +375,7 @@ def variant_bom(cfg: SorterConfig) -> dict:
     if lost := bought - counted:
         raise ValueError(f"not in the bill of materials: {sorted(lost)}")
     rows += _v2_rows(kinds)
-    steppers = sum(n for k, n in kinds.items() if k == "motor_body" or k.endswith("nema17"))
+    steppers = sum(n for k, n in kinds.items() if k.endswith("nema17"))
     servos = sum(n for k, n in kinds.items() if re.fullmatch(r"servo_\d+", k))
     rows += _electronics(steppers, servos)
     rows += [_row(CONSUMABLES, "c_tape", "PTFE or UHMW-PE tape, 0.13–0.25 mm × 25 mm", 2, 1.5, "m",
@@ -397,19 +389,19 @@ def variant_bom(cfg: SorterConfig) -> dict:
              for p in ("PLA", "PETG")}
     return {"title": TITLES[cfg.feeder], "short": FEEDERS[cfg.feeder], "bins": cfg.bin_count, "rows": rows,
             "metrics": _metrics(cfg, sorter, rows), "packs": packs(rows), "totals": {
-        "eur": round(sum(in_category.values()), 2), "eur_by_category": {k: v for k, v in in_category.items() if v},
+        "eur": round(sum(in_category.values()), 2), "order_eur": round(sum(r["order_eur"] for r in rows), 2), "eur_by_category": {k: v for k, v in in_category.items() if v},
         "extrusion_m": round(sum(r["total_m"] for r in rows if "total_m" in r), 3), "laser": laser_totals,
         "sawn_m2": round(sum(r["size_mm"][0] * r["size_mm"][1] * r["qty"] / 1e6 for r in rows
                              if r["category"] == SAWN), 3),
-        "printed_g": grams | {"all": sum(grams.values())}, "fasteners": sum(fasteners(parts).values())}}
+        "printed_g": grams | {"all": sum(grams.values())}, "fasteners": sum(fasteners(parts).values()),
+        "small_hardware": {k: sum(r[q] for r in rows if r["category"] == FASTENERS or r["id"] in SPARED) for k, q in (("used", "qty"), ("order", "order"))}}}
 
 
 # Smart EU pack and kit buying [E]. Every line replaces rows of the list above, and is only counted if it is
 # cheaper than they are for one machine: (name, ids of the rows, EUR or EUR per sheet of 24 beds, note)
 POPLAR = r"(bin|hood|chute).*_3mm"
 PACKS = (
-    ("5 × NEMA 17, EU warehouse", r"v2_nema17|roller_nema17", 20.0,
-     "Four turn the feeder, the fifth is a spare. The drum keeps its NEMA 23"),
+    ("5 × NEMA 17, EU warehouse", r"(v2|roller|drum)_nema17", 20.0, "All five steppers of the machine: four in the feeder and one on the drum"),
     ("5-axis printer mainboard with 5 × TMC2209", r"e_board|e_tmc2209", 26.0,
      "SKR or MKS class, 24–28 €. Check that it has free PWM pins for the servos; the PCA9685 stays in the list until then"),
     ("3 × OV9732 USB camera with cables, and a plain hub", r"v2_camera|e_usb", 24.0,
@@ -421,14 +413,12 @@ PACKS = (
     ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, stands, sub-plate, yokes and hoops. Pays from the third machine on"),
     ("2020 corner kit: brackets, T-nuts and M5 × 8 screws", r"corner_bracket|m5_tnut|m5_button_8", 12.0,
      "24 or more brackets with their nuts and screws; count the T-nuts, some kits bring two per bracket"),
-    ("M3 screw and nut assortment", r"m3_(?!grub|locknut).*", 9.0, "Check the lengths against the list, above all M3 × 16 and × 20"),
-    ("10 × bearing 608", r"bearing_608", 3.0, "Only for several machines: one needs three"),
+    ("M3 assortment of screws, nuts and washers", r"m3_(?!grub|locknut|penny).*", 9.0, "Check the lengths against the list, above all M3 × 16 and × 20"),
+    ("10 × bearing 608", r"bearing_608", 3.0, "Only for several machines: one needs four"),
 )
 # Further cuts, each with what it costs otherwise: (name, EUR saved, adult-only prototype, note)
 FURTHER = (
     ("Bins of 3 mm corrugated cardboard", 11.0, False, "Same DXF with wider slots; leaves one sheet of poplar. They wear out"),
-    ("NEMA 17 instead of NEMA 23 on the drum, 2+1 machine only", 13.0, False,
-     "A third of the torque: enough for a full 2+1 drum in 3 s on paper, too little for 3+1 or 4+1"),
     ("2020 corners screwed through into tapped M5 bores, no brackets", 7.0, False, "More drilling, and the frame is only as square as the saw cuts"),
     ("USB hub from the drawer", 5.0, False, "The camera set brings its own cables"),
     ("No guard and interlock yet", 18.0, True, "Bench tests by an adult alone. NEVER leave the guard out in a classroom"),
@@ -471,7 +461,7 @@ def _metrics(cfg: SorterConfig, sorter: Compound, rows: list[dict]) -> dict:
     beds, files = Counter(), feeder_sheets(cfg)
     for r in rows:
         if r["id"] in files:
-            beds[f"{r['thickness_mm']} mm {STOCK.get(r['stock'], 'birch')}"] += r["qty"]
+            beds[f"{r['thickness_mm']} mm birch"] += r["qty"]
     return {"loading_mm": round(loading_height(sorter)), "litres": hopper_litres(cfg),
             "feeder_print_g": round(own), "feeder_print_h": round(own / GRAMS_PER_HOUR, 1),
             "machine_print_g": round(every - own), "machine_print_h": round((every - own) / GRAMS_PER_HOUR, 1),
@@ -505,7 +495,7 @@ def comparison(variants: dict[str, dict]) -> list[dict]:
 
 
 def full_bom(boms: dict[str, dict]) -> dict:
-    """All four machines, their comparison and the step to three upper levels, from `variant_bom` of every entry in CONFIGS."""
+    """Both machines, their comparison and the step to three upper levels, from `variant_bom` of every entry in CONFIGS."""
     variants = {name: boms[name] for name in PRESETS}
     return {"version": version("tinysorter-cad"), "baseline": "2+1", "estimate": ESTIMATE,
             "print_g_per_hour": GRAMS_PER_HOUR, "comparison": comparison(variants),
@@ -545,7 +535,7 @@ def write_bom(pages: dict[str, tuple[dict, dict | None]], out: Path) -> list[Pat
         new = [r for r in v["rows"] if "file" in r and r["file"] not in seen]
         seen |= {r["file"] for r in new}
         parts = {"Drum, chute and bins, for every machine": new} if name == "c1_c4" else {
-            "Stands, sub-plate, table sieve and drill template, for every short cartridge": [r for r in new if r["id"].startswith(SHARED)],
+            "Stands, sub-plate, table sieve and drill template, for the stave helix": [r for r in new if r["id"].startswith(SHARED)],
             v["short"]: [r for r in new if not r["id"].startswith(SHARED)]}
         for title, rows in parts.items():
             if rows:
@@ -570,5 +560,5 @@ def summary(bom: dict) -> str:
                   f"  birch, gross    {laser['gross_m2']['3']:.2f} m2 of 3 mm, {laser['gross_m2']['6']:.2f} m2 of 6 mm",
                   f"  sawn boards     {t['sawn_m2']:.2f} m2",
                   f"  printed         {t['printed_g']['PLA']} g PLA, {t['printed_g']['PETG']} g PETG/ABS/ASA",
-                  f"  fasteners       {t['fasteners']}"]
+                  f"  small hardware  {t['small_hardware']['used']} used, {t['small_hardware']['order']} to order, which makes {t['order_eur']:.0f} EUR [E] in all"]
     return "\n".join([*lines, f"3+1: {bom['delta_3plus1']['eur']:+.0f} EUR [E]"])

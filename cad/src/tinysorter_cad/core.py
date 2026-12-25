@@ -43,8 +43,6 @@ MATERIALS = {
     "rubber": Material((0.13, 0.13, 0.14), 1100),
     "feeder": Material((0.66, 0.68, 0.66), 750),
     "feeder_rotor": Material((0.42, 0.45, 0.47), 750),
-    "petg": Material((0.80, 0.88, 0.92), 1270),  # clear sheet
-    "pp": Material((0.93, 0.62, 0.20), 910),
     "ball": Material((0.55, 0.20, 0.62), 1000),  # test balls, drawn on review sheets only
 }
 
@@ -66,8 +64,8 @@ def part(shape: Shape, label: str, material: str, stock: tuple[str, ...] = ()) -
 
 
 # <size>_<kind>[_<length in mm>], as in m3_csk_12, m5_tnut or 2020_620. A fastener is also labelled
-# with its code, so that the viewer and the STEP file say which one goes where.
-STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[2358])_(csk|cap|button|grub|nut|locknut|tnut)(?:_(\d+))?")
+# with its code, so that the viewer and the STEP file say which one goes where. A penny washer is a wide one.
+STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[2358])_(csk|cap|button|grub|nut|locknut|tnut|washer|penny)(?:_(\d+))?")
 
 
 def child(node: Compound, *path: str) -> Compound:
@@ -89,7 +87,7 @@ def group(label: str, children) -> Compound:
 
 
 # Bought or bonded units that nobody takes apart: one leaf in the viewer, whatever is inside
-MODULES = frozenset({"nema23", "as5600_module"})
+MODULES = frozenset({"as5600_module"})
 
 
 def leaves(node: Shape, parent: Location | None = None) -> Iterator[Shape]:
@@ -144,9 +142,12 @@ def _profile_2020() -> Face:
 PROFILE_2020 = _profile_2020()
 
 
-def shaft_bore(size: float, z0: float, z1: float) -> Solid:
+SHAFT_BORE = 20.4  # side of every square hole for the 2020 shaft, printed or cut
+
+
+def shaft_bore(z0: float, z1: float) -> Solid:
     """Square hole with rounded corners for the 2020 shaft."""
-    return Pos(0, 0, z0) * extrude(RectangleRounded(size, size, 1.5), amount=z1 - z0)
+    return Pos(0, 0, z0) * extrude(RectangleRounded(SHAFT_BORE, SHAFT_BORE, 1.5), amount=z1 - z0)
 
 
 def rounded(face: Face, radius: float, *corners) -> Face:
@@ -205,11 +206,12 @@ def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
 LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 8: (20, 25, 30, 35, 40, 50), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40)}
 NUT_HEIGHT = {3: 2.4, 5: 4.0, 8: 6.5}
 LOCKNUT_HEIGHT = 4.0  # M3, with its nylon ring
+WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0)}, "penny": {3: (4.5, 0.8)}}  # radius and thickness: DIN 125 and DIN 9021
 
 
-def screw_length(grip: float, d: int = 3) -> int:
-    """Shortest stock screw that reaches through `grip` and a whole nut."""
-    return next(n for n in LENGTHS[d] if n >= grip + NUT_HEIGHT[d] + 0.1)
+def screw_length(grip: float, d: int = 3, washers: int = 0) -> int:
+    """Shortest stock screw that reaches through `grip`, that many washers and a whole nut."""
+    return next(n for n in LENGTHS[d] if n >= grip + (washers and washers * WASHER["washer"][d][1]) + NUT_HEIGHT[d] + 0.1)
 
 
 def _toward(solid, at, toward) -> Solid:
@@ -261,6 +263,31 @@ def cap_screw(at, toward, length: int, d: int = 3) -> Solid:
     """Socket-head screw: head standing on the surface at `at`, shank along `toward`."""
     code = f"m{d}_cap_{length}"
     return part(_toward(_socket_head(length, d), at, toward), code, "steel", (code,))
+
+
+def washer(at, toward, d: int = 3, kind: str = "washer") -> Solid:
+    """Flat washer that lies on the surface at `at`, on the side of `toward`."""
+    radius, height = WASHER[kind][d]
+    return part(_toward(tube(radius, d / 2 + 0.1, 0, height), at, toward), f"m{d}_{kind}", "steel", (f"m{d}_{kind}",))
+
+
+def bolted(at, toward, length: int, d: int = 3, grip: float | None = None, flush: bool = False) -> list:
+    """Screw whose head bears on wood or print at `at`, over a washer unless it is countersunk. With `grip`
+    it goes through that much and ends in a washer and a free nut."""
+    at, toward, high = Vector(*at), Vector(*toward).normalized(), WASHER["washer"][d][1]
+    out = [csk_screw(at, toward, length, d)] if flush else [
+        cap_screw(at - toward * high, toward, length, d), washer(at, -toward, d)]
+    if grip is not None:
+        if (0 if flush else high) + grip + high + NUT_HEIGHT[d] > length + 1e-6:
+            raise ValueError(f"an M{d} x {length} screw is too short for a grip of {grip:g} mm")
+        out += [washer(at + toward * grip, toward, d), nut(at + toward * (grip + high), toward, d)]
+    return out
+
+
+def t_slot_bolt(centre, toward, along, seat: float) -> list:
+    """`t_slot_screw` with a button head on a washer, which lies on a print `seat` mm from the centre line."""
+    return [t_slot_screw(centre, toward, along, seat + WASHER["washer"][5][1]),
+            washer(Vector(*centre) + Vector(*toward) * seat, toward, 5)]
 
 
 def grub_screw(at, toward, length: int, d: int = 3) -> Solid:

@@ -11,8 +11,7 @@ SLOT_DEG = 15.0  # 24-slot modular grid
 GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face of the 2020 shaft
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
-FEEDERS = {"c1_c4": "V2 C1–C4", "short_stave_fixed": "Stave helix A: fixed end",
-           "short_stave_removable": "Stave helix B: removable cap", "short_rolled_helical": "Short rolled helix"}
+FEEDERS = {"c1_c4": "V2 C1–C4", "stave_helical": "Stave helix (removable cap)"}
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
 
 
@@ -22,7 +21,8 @@ class SorterConfig:
 
     # Sheet and fits
     ply: float = 3.0
-    joint_fit: float = 0.15  # clearance per side in tab-and-slot joints
+    joint_fit: float = 0.15  # clearance per side in tab-and-slot joints that are glued
+    dry_fit: float = 0.08  # and in those that are only screwed: stands, sub-plate, cartridge, drill template
     kerf: float = 0.15  # laser kerf width, compensated in the DXF only
 
     # Levels and bins
@@ -58,8 +58,8 @@ class SorterConfig:
     # Left and right hook; staggered so that every bridge of wood in the ring is >= 6.5 mm
     hook_radii: tuple[tuple[float, float], tuple[float, float]] = ((57.5, 64.4), (43.2, 50.1))
     # Clamp collars on the 2020 shaft, one under the ledge and one under the hook ring
-    collar_radius: float = 20.0
-    collar_height: float = 10.0
+    collar_radius: float = 22.0
+    collar_height: float = 11.5
 
     # Bottom ring
     bottom_ring_outer_radius: float = 300.0
@@ -116,6 +116,7 @@ class SorterConfig:
     belt_rating_n_per_mm: float = 111 / 25.4  # working tension of 2 mm GT2, 25 lb per inch
     motor_position: str = "bottom"
     motor_offset: float = 262.0
+    belt_lift: float = 5.5  # from the underside of the drive wheel, whose foot is 3 mm thick, to the belt
     belt_slot_travel: float = 9.0  # each way, along the line from the drum to the motor
     motor_shift: float = 0.0  # where the motor sits in its slots, positive away from the drum
 
@@ -128,7 +129,7 @@ class SorterConfig:
     # Loads
     lego_density_kg_l: float = 0.26
     repose_deg: float = 25.0
-    nema23_holding_nm: float = 1.2
+    nema17_holding_nm: float = 0.4  # of all five steppers, the drum's included
     dynamic_torque_fraction: float = 0.5
     friction_nm: float = 0.2
 
@@ -139,7 +140,7 @@ class SorterConfig:
     channel_drop: float = 80.0
     c1_rim_above_plate: float = 505.0
 
-    # Channels of the two short helical feeders. Bearings, seen from above: chute to C4, C4 to C3, C3
+    # Channels of the helical feeder. Bearings, seen from above: chute to C4, C4 to C3, C3
     # to C2. Distances stay those of V2. Chosen by a search over the bearings and the heading of the tube
     # for the travel round each channel that comes closest to V2, with every part over the plate.
     chain_bearings: tuple[float, float, float] = (86.0, 176.0, 246.0)
@@ -150,9 +151,8 @@ class SorterConfig:
     tube_exit_above_plate: float = 251.0
     tube_exit_radius: float = 90.0  # lower lip of the mouth, from the C2 axis: over C2, and 80 mm pass under its camera
 
-    # Loads and drives of the feeders
+    # Loads of the cartridge
     repose_moving_deg: float = 40.0  # LEGO in a turning drum rides up to here
-    nema17_holding_nm: float = 0.4
     cartridge_litres: float = 2.2  # that still tumble freely; brim-full it holds more
 
     def __post_init__(self):
@@ -222,7 +222,7 @@ class SorterConfig:
         """For the bins of the bottom ring: -15 with 30 deg bins."""
         return -GRID_ORIGIN_DEG - self.bottom_bin_angle / 2
 
-    # base stack: feet, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 7 mm)
+    # base stack: feet, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 9 mm)
     @property
     def base_top(self) -> float:
         return self.feet + self.ext
@@ -237,7 +237,12 @@ class SorterConfig:
 
     @property
     def wheel_top(self) -> float:
-        return self.wheel_z + self.belt_width + 7.0
+        return self.wheel_z + self.belt_width + 9.0
+
+    @property
+    def belt_z(self) -> tuple[float, float]:
+        """Both edges of the belt."""
+        return self.wheel_z + self.belt_lift, self.wheel_z + self.belt_lift + self.belt_width
 
     @property
     def chute_bottom_z(self) -> float:

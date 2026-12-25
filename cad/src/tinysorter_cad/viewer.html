@@ -11,6 +11,7 @@
            flex-direction: column; overflow: auto; background: #fff; border-right: 1px solid #d5dbe1; }
   #panel > * { flex: none; margin-right: 14px; }
   h1 { font-size: 17px; margin-top: 0; margin-bottom: 2px; }
+  #version { padding: 1px 6px; border-radius: 8px; background: #e3eef0; color: #14606b; font-size: 12px; font-weight: 600; vertical-align: 2px; }
   h2 { font-size: 12px; margin-top: 11px; margin-bottom: 4px; color: #55636f; font-weight: 600; }
   #hint { margin-top: 5px; margin-bottom: 0; color: #55636f; font-size: 11px; }
   .row { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -32,9 +33,9 @@
   .fold { width: 20px; flex: none; color: #55636f; }
   .node input { margin: 0 6px 0 0; }
   .name { flex: 1; text-align: left; font-size: 13px; }
-  #view { flex: 1; min-width: 0; position: relative; }
-  canvas { width: 100%; height: 100%; display: block; touch-action: none; }
-  #overlay { position: absolute; inset: 0; pointer-events: none; }
+  #view { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+  #overlay { pointer-events: none; }
   /* The cursor tells what the mouse is doing. During a drag it holds outside the view as well */
   #c { cursor: var(--idle); }
   [data-cursor=pan], [data-cursor=pan] * { cursor: var(--pan) !important; }
@@ -43,7 +44,8 @@
   [data-cursor=zoom], [data-cursor=zoom] * { cursor: var(--zoom) !important; }
   .top { display: flex; justify-content: space-between; align-items: baseline; }
   nav { font-size: 13px; } nav a { color: #14606b; }
-  #toggle { display: none; position: absolute; right: 12px; bottom: 12px; z-index: 1; min-height: 42px; padding: 6px 16px;
+  #toggle { display: none; right: 12px; } #center { left: 12px; } #center[hidden] { display: none; }
+  #toggle, #center { position: absolute; bottom: 12px; z-index: 1; min-height: 42px; padding: 6px 16px;
             border: 1px solid #14606b; border-radius: 21px; background: #fff; color: #14606b; }
   #focusBar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1; display: flex; align-items: center; gap: 10px;
            box-sizing: border-box; max-width: calc(100% - 20px); padding: 5px 6px 5px 14px; border-radius: 8px; background: #fff;
@@ -58,7 +60,7 @@
 </head>
 <body>
 <div id="panel">
-  <div class="top"><h1>tinysorter</h1><nav><a href="index.html">Home</a> · <a href="bom.html">BOM</a></nav></div>
+  <div class="top"><h1>tinysorter <span id="version">v<!--VERSION--></span></h1><nav><a href="index.html">Home</a> · <a href="bom.html">BOM</a> · <a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
   <div class="row"><span class="row" id="proj"></span><span class="row" id="nav"></span></div>
   <p id="hint"></p>
   <h2>Feeder</h2><div class="row" id="variants"></div>
@@ -66,12 +68,17 @@
   <h2>Drum angle: <span id="angleText"></span></h2>
   <input type="range" id="angle" min="-180" max="180" step="0.5" value="0" aria-label="Drum angle">
   <div class="row" id="snaps"></div>
+  <div id="helixWrap" hidden>
+    <h2>Helical angle: <span id="helixText"></span></h2>
+    <input type="range" id="helix" min="0" max="360" step="1" value="0" aria-label="Helical angle">
+  </div>
   <h2>Open flap</h2><div class="row" id="flaps"></div>
   <h2>Specification tree</h2>
   <div id="tree"></div>
 </div>
 <div id="view"><canvas id="c" aria-label="3D model"></canvas><canvas id="overlay" aria-hidden="true"></canvas>
 <div id="focusBar" role="status" hidden><span id="focusText"></span><button type="button" id="focusClear">Clear</button></div>
+<button type="button" id="center" title="Move the selected part to the middle of the view" hidden>Center</button>
 <button type="button" id="toggle" aria-controls="panel" aria-expanded="true">Hide</button>
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
@@ -79,8 +86,9 @@ const SCENES = /*SCENES*/null;
 const TREES = /*TREES*/null;  // sub-assemblies, shared by the machines that have them
 const MESHES = /*MESHES*/null;
 const $ = id => document.getElementById(id);
-const canvas = $("c"), gl = canvas.getContext("webgl2", {alpha: false, antialias: true, preserveDrawingBuffer: true});
+const view = $("view"), canvas = $("c"), gl = canvas.getContext("webgl2", {alpha: false, antialias: true, preserveDrawingBuffer: true});
 if (!gl) { $("error").style.display = "grid"; throw new Error("WebGL 2 unavailable"); }
+const MAX_DIM = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
 
 // Programs ---------------------------------------------------------------
 const VS = `#version 300 es
@@ -121,7 +129,7 @@ function attribute(data) {
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
 }
-function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all four machines at once
+function ready(g) {  // to the graphics card when it is first drawn: nobody looks at both machines at once
   if (g.mesh) return g;
   g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh);
   const v = bytes(g.v), points = new Int16Array(v.buffer); attribute(v);
@@ -140,6 +148,7 @@ for (const scene of Object.values(SCENES)) {
   const walk = (node, parent) => {
     node.path = parent ? parent.path + "/" + node.n : node.n;
     node.spin = node.spin || (parent && parent.spin);
+    node.helix = node.helix || (parent && parent.helix);
     if (!node.flap && parent && parent.flap) { node.flap = parent.flap; node.pivot = parent.pivot; }
     node.leaves = [];
     if (node.c) for (const child of node.c) { walk(child, node); node.leaves.push(...child.leaves); }
@@ -152,8 +161,8 @@ for (const scene of Object.values(SCENES)) {
 const VIEWS = {Isometric: [-52, 22], Front: [-90, 0], Back: [90, 0], Side: [0, 0], Top: [-90, 89.9]};
 const HUMAN = "human_1600mm";
 const HINTS = {
-  catia: "MMB pan · MMB+LMB or RMB rotate, outside the circle roll · MMB+click, Ctrl+MMB or wheel zoom · MMB click sets the centre",
-  standard: "LMB orbit · RMB or Shift+LMB pan · wheel zoom"};
+  catia: "MMB pan · MMB+LMB or RMB rotate, outside the circle roll · MMB+click, Ctrl+MMB or wheel zoom · MMB click sets the centre · touch: double-tap sets the centre",
+  standard: "LMB orbit · RMB or Shift+LMB pan · wheel zoom · touch: double-tap sets the centre"};
 const q = new URLSearchParams(location.search), rad = d => d * Math.PI / 180;
 let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4";
 let proj = q.get("proj") === "persp" ? "persp" : "ortho";
@@ -161,6 +170,7 @@ let nav = q.get("nav") === "standard" ? "standard" : "catia";
 const {levels, upperIndex, bottomIndex} = SCENES[variant];
 let flap = +q.get("flap") <= levels ? +q.get("flap") : 0, edges = true;
 let spin = q.has("angle") ? +q.get("angle") || 0 : upperIndex;  // the drum opens with an upper bin at the chute
+let helixSpin = q.has("helix") ? ((+q.get("helix") || 0) % 360 + 360) % 360 : 0;
 const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
@@ -195,7 +205,20 @@ function turn(axis, angle) {
   const spun = v => { const k = dot(axis, v) * (1 - c), x = cross(axis, v); return v.map((q, i) => q * c + x[i] * n + axis[i] * k); };
   cam.back = unit(spun(cam.back)); cam.right = unit(cross(spun(cam.up), cam.back)); cam.up = cross(cam.back, cam.right);
 }
+function rotAbout(o, u, a) {  // column-major Rodrigues 4x4 about axis u through point o
+  const c = Math.cos(a), n = Math.sin(a), k = 1 - c, [ux, uy, uz] = u;
+  const r00 = c + ux*ux*k, r01 = ux*uy*k - uz*n, r02 = ux*uz*k + uy*n;
+  const r10 = uy*ux*k + uz*n, r11 = c + uy*uy*k, r12 = uy*uz*k - ux*n;
+  const r20 = uz*ux*k - uy*n, r21 = uz*uy*k + ux*n, r22 = c + uz*uz*k;
+  const [ox, oy, oz] = o;
+  return new Float32Array([r00,r10,r20,0, r01,r11,r21,0, r02,r12,r22,0,
+    ox - (r00*ox + r01*oy + r02*oz), oy - (r10*ox + r11*oy + r12*oz), oz - (r20*ox + r21*oy + r22*oz), 1]);
+}
 function model(g) {
+  if (g.helix && helixSpin && SCENES[variant].helix) {
+    const [ox, oy, oz, ux, uy, uz, ratio] = SCENES[variant].helix[g.helix];
+    return multiply(rotAbout([ox, oy, oz], [ux, uy, uz], rad(helixSpin * ratio)), g.x);
+  }
   if (!g.spin && !(g.flap && g.flap === flap)) return g.x;
   const s = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
   if (g.spin) { const c = Math.cos(rad(spin)), n = Math.sin(rad(spin)); s[0]=c; s[1]=n; s[4]=-n; s[5]=c; }
@@ -219,7 +242,9 @@ function camera(W, H) {
   return {vp: multiply(P, V), eye};
 }
 function resize() {
-  const ratio = window.devicePixelRatio || 1, W = canvas.clientWidth * ratio | 0, H = canvas.clientHeight * ratio | 0;
+  const ratio = window.devicePixelRatio || 1;
+  const W = Math.max(1, Math.min(MAX_DIM[0], Math.round(view.clientWidth * ratio)));
+  const H = Math.max(1, Math.min(MAX_DIM[1], Math.round(view.clientHeight * ratio)));
   if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
   gl.viewport(0, 0, W, H); gl.enable(gl.DEPTH_TEST);
   return [W, H];
@@ -377,6 +402,7 @@ function buildTree() {
   $("tree").replaceChildren(list(SCENES[variant].tree)); syncTree();
 }
 function syncTree() {
+  $("center").hidden = !picked;
   for (const [node, row] of rows) {
     const off = node.leaves.filter(g => hidden.has(g.path)).length;
     row.box.checked = off < node.leaves.length; row.box.indeterminate = off > 0 && off < node.leaves.length;
@@ -446,6 +472,8 @@ function choices(host, options, isOn, choose) {
 const sync = () => {
   document.querySelectorAll("button").forEach(b => b.sync && b.sync());
   $("hint").textContent = HINTS[nav]; $("angle").value = spin; $("angleText").textContent = degrees(spin);
+  $("helixWrap").hidden = !SCENES[variant].helix;
+  $("helix").value = helixSpin; $("helixText").textContent = degrees(helixSpin);
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
 choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
@@ -458,8 +486,10 @@ choices($("flaps"), [[0, "None"], ...Array.from({length: levels}, (_, i) => [i +
 $("toggle").onclick = () => {  // narrow screens only: the model takes the whole page
   const off = document.body.classList.toggle("collapsed");
   $("toggle").textContent = off ? "Controls" : "Hide"; $("toggle").setAttribute("aria-expanded", !off);
+  draw();
 };
 $("angle").oninput = e => { spin = +e.target.value; sync(); draw(); };
+$("helix").oninput = e => { helixSpin = +e.target.value; sync(); draw(); };
 
 // Cursors ----------------------------------------------------------------
 // Drawn here as inline SVG, a dark line on a white halo. [paths, hot spot, fallback]
@@ -531,6 +561,11 @@ function recenter(x, y) {
   pulse = {point: hit.point, start: performance.now()};
   glideTo(hit.point, null, 220);
 }
+$("center").onclick = () => {  // the middle of the box round the selected part
+  const seen = picked.leaves.filter(g => !hidden.has(g.path)), all = (seen.length ? seen : picked.leaves).flatMap(corners);
+  const point = [0, 1, 2].map(i => (Math.min(...all.map(p => p[i])) + Math.max(...all.map(p => p[i]))) / 2);
+  pulse = {point, start: performance.now()}; glideTo(point, null, 220);
+};
 let glide = 0;
 function glideTo(at, far, duration) {  // `far` is the new distance, or null to keep it
   const from = cam.at, near = cam.dist, start = performance.now(), run = ++glide;
@@ -590,18 +625,30 @@ canvas.addEventListener("wheel", e => {
   showCursor("zoom"); clearTimeout(wheelEnd); wheelEnd = setTimeout(aim, 300);
 }, {passive: false});
 
-const touches = new Map();
-canvas.addEventListener("pointerdown", e => { if (e.pointerType === "touch") { glide++; touches.set(e.pointerId, [e.clientX, e.clientY]); } });
+const touches = new Map(), apart = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+let down = {time: 0, at: [0, 0], alone: true}, tap = {time: -1e9, at: [0, 0]};
+canvas.addEventListener("pointerdown", e => {
+  if (e.pointerType !== "touch") return;
+  glide++; touches.set(e.pointerId, [e.clientX, e.clientY]);
+  down = {time: performance.now(), at: [e.clientX, e.clientY], alone: touches.size === 1};
+});
+// Double tap: the middle click of the mouse. Swallowed, or the mouse events that follow a touch would stop the glide
+canvas.addEventListener("touchend", e => {
+  const now = performance.now(), {clientX, clientY} = e.changedTouches[0], at = [clientX, clientY];
+  const quick = down.alone && now - down.time < 300 && apart(at, down.at) < 12;
+  if (quick && now - tap.time < 400 && apart(at, tap.at) < 40) { e.preventDefault(); tap.time = -1e9; recenter(...at); }
+  else tap = {time: quick ? now : -1e9, at};
+}, {passive: false});
 for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, e => touches.delete(e.pointerId));
 canvas.addEventListener("pointermove", e => {
   const old = touches.get(e.pointerId); if (!old) return;
-  const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a[0]-b[0], a[1]-b[1]); };
+  const spread = () => apart(...touches.values());
   const before = touches.size === 2 ? spread() : 0, to = [e.clientX, e.clientY];
   touches.set(e.pointerId, to);
   if (touches.size === 2) { zoom(before / Math.max(spread(), 1)); act.pan(old, [(old[0] + to[0]) / 2, (old[1] + to[1]) / 2]); } else act.orbit(old, to);
 });
 
-new ResizeObserver(draw).observe(canvas);
+new ResizeObserver(draw).observe(view);
 buildTree(); sync(); aim(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
 if (wanted) applyFocus();
 </script>

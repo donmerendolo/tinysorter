@@ -1,6 +1,6 @@
 [project]
 name = "tinysorter-cad"
-version = "0.11.0"
+version = "0.12.0"
 description = "Parametric build123d CAD for the tinysorter inverted-drum sorter"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -25,5 +25,14 @@ dev = [
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-n 4 --dist worksteal"
+addopts = "-n auto --dist worksteal --strict-markers"
+markers = [
+    "frame: frame, belt drive, shaft head and engineering numbers",
+    "drum: drum, hubs, deck and bins",
+    "chute: chute, mouths, flaps and linkages",
+    "feeder: cartridge, cradle, gear, stands and drill template",
+    "bom: bill of materials, its pages and pictures",
+    "export: GLB, STEP, DXF, viewer and review sheets",
+    "slow: takes more than about ten seconds on its own",
+]
 filterwarnings = ["error::DeprecationWarning"]

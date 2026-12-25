@@ -72,24 +72,24 @@
     #parts thead { display: none; }
     #parts, #parts tbody { display: block; }
     #parts tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
-    #parts tr.group { grid-template-columns: 1fr auto; background: #f7f9fa; }
+    #parts tr.group { grid-template-columns: 1fr auto auto; column-gap: 8px; background: #f7f9fa; }
     #parts th, #parts td { border: 0; padding: 0 4px 0 0; }
-    .wide::before { content: "Swipe the table to see all four →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
+    .wide::before { content: "Swipe the table to see both →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
     #matrix { font-size: 13px; } #matrix th, #matrix td { padding: 6px; } #matrix th:first-child { min-width: 92px; }
-    .unit { display: none; }
-    .qty { grid-column: 3; grid-row: 1; } .sum { grid-column: 3; grid-row: 2; }
-    .item { grid-row: 1 / 3; grid-column: 2; }
-    #parts .look { grid-row: 3; grid-column: 2 / 4; padding-top: 6px; } .pics { width: min(100%, 280px); }
+    .unit { display: none; } #parts [data-label]::before { content: attr(data-label) " "; font-size: 12px; color: #55636f; }
+    .qty { grid-column: 3; grid-row: 1; } .order { grid-column: 3; grid-row: 2; } .sum { grid-column: 3; grid-row: 3; } .ordersum { grid-column: 3; grid-row: 4; }
+    .item { grid-row: 1 / 5; grid-column: 2; }
+    #parts .look { grid-row: 5; grid-column: 2 / 4; padding-top: 6px; } .pics { width: min(100%, 280px); }
     #zoomPics { gap: 6px; } dialog { padding: 12px; }
   }
 </style>
 </head>
 <body>
 <main id="compare">
-  <div class="bar top"><h1>tinysorter: four feeders, one machine</h1>
-    <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a> · <a href="#list">Parts list</a></nav></div>
+  <div class="bar top"><h1>tinysorter: two feeders, one machine</h1>
+    <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a> · <a href="#list">Parts list</a> · <a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
   <p class="note" id="compareNote"></p>
-  <div class="wide" tabindex="0" role="region" aria-label="Comparison of the four feeders"><table id="matrix"></table></div>
+  <div class="wide" tabindex="0" role="region" aria-label="Comparison of both feeders"><table id="matrix"></table></div>
   <div class="cards" id="verdicts"></div>
   <p class="note" id="hopper"></p>
 </main>
@@ -104,13 +104,16 @@
 </div></header>
 <main>
   <dl aria-live="polite">
-    <div><dt>Total [E]</dt><dd id="total"></dd></div>
-    <div><dt>Still to buy [E]</dt><dd id="left"></dd></div>
+    <div><dt>Used, exact count [E]</dt><dd id="total"></dd></div>
+    <div><dt>Order, with spares [E]</dt><dd id="order"></dd></div>
+    <div><dt>Small hardware, used / order</dt><dd id="hardware"></dd></div>
+    <div><dt>Still to order [E]</dt><dd id="left"></dd></div>
     <div><dt>Rows shown [E]</dt><dd id="shown"></dd></div>
   </dl>
   <p class="note" id="about"></p>
+  <p class="note">Used is the exact count on the 3D model. Order is what to buy: for screws, nuts, washers and small bearings a fifth more, rounded up to packs of 5, 10, 20, 25, 50 or 100.</p>
   <table id="parts">
-    <thead><tr><th>Have</th><th>Part, and where it goes</th><th>Item</th><th class="num">Quantity</th><th class="num">Unit EUR [E]</th><th class="num">EUR [E]</th></tr></thead>
+    <thead><tr><th>Have</th><th>Part, and where it goes</th><th>Item</th><th class="num">Used</th><th class="num">Order</th><th class="num">Unit EUR [E]</th><th class="num">Used EUR [E]</th><th class="num">Order EUR [E]</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
   <p id="none" hidden>No part matches. Clear the search or choose all categories.</p>
@@ -197,7 +200,7 @@ function enlarge(name, r) {
   const row = MEDIA.rows[name][r.id], ghost = MEDIA.ghosts[name], [x, y, side] = ghost.box;
   const machine = `<g class="ghost">${ghost.paths.map(([tone, d]) => `<path class="g${tone}" d="${d}"/>`).join("")}</g>`;
   $("zoomName").textContent = r.name; $("zoomSpec").textContent = [r.category, r.spec].filter(Boolean).join(" · ");
-  $("zoomQty").textContent = `Quantity: ${r.qty} ${r.unit}` + (row[2] ? `. Parts marked in the machine: ${row[2]}.` : "");
+  $("zoomQty").textContent = `Used: ${r.qty} ${r.unit}. Order: ${r.order} ${r.unit}` + (row[2] ? `. Parts marked in the machine: ${row[2]}.` : ".");
   $("zoomNote").textContent = r.note;
   $("zoomPics").replaceChildren();
   for (const [content, caption] of [[partOf(row), row[3] || (r.file ? "Cutting layout on its sheet" : "The part")],
@@ -210,7 +213,7 @@ function enlarge(name, r) {
 }
 $("zoomClose").onclick = () => $("zoom").close();
 $("zoom").onclick = e => { if (e.target === $("zoom")) $("zoom").close(); };  // on the dark surround
-const sum = rows => rows.reduce((s, r) => s + r.total_eur, 0);
+const sum = (rows, key = "total_eur") => rows.reduce((s, r) => s + r[key], 0);
 function shownRows() {
   const words = $("search").value.toLowerCase().split(/\s+/).filter(Boolean), category = $("category").value;
   return BOM.variants[variant].rows.filter(r => {
@@ -221,7 +224,9 @@ function shownRows() {
 function totals() {
   const all = BOM.variants[variant].rows;
   $("total").textContent = eur(sum(all));
-  $("left").textContent = eur(sum(all.filter(r => !have.has(r.id))));
+  const small = BOM.variants[variant].totals.small_hardware;
+  $("order").textContent = eur(sum(all, "order_eur")); $("hardware").textContent = `${small.used} / ${small.order}`;
+  $("left").textContent = eur(sum(all.filter(r => !have.has(r.id)), "order_eur"));
   $("shown").textContent = eur(sum(shownRows()));
 }
 function render() {
@@ -234,8 +239,9 @@ function render() {
     if (r.category !== category) {
       category = r.category;
       const head = add(body, "tr", "group"), th = add(head, "th", "", category);
-      th.colSpan = 5; th.scope = "rowgroup";
-      add(head, "th", "num", eur(sum(rows.filter(o => o.category === category))));
+      th.colSpan = 6; th.scope = "rowgroup";
+      const group = rows.filter(o => o.category === category);
+      add(head, "th", "num", eur(sum(group))).dataset.label = "Used"; add(head, "th", "num", eur(sum(group, "order_eur"))).dataset.label = "Order";
     }
     const tr = add(body, "tr", have.has(r.id) ? "have" : ""), box = add(add(tr, "td"), "input");
     box.type = "checkbox"; box.checked = have.has(r.id);
@@ -247,8 +253,10 @@ function render() {
     if (r.spec && r.spec !== r.id) add(item, "span", "spec", r.spec);
     if (r.note) add(item, "span", "hint", r.note);
     if (r.fits_235x235 === false) add(item, "span", "hint", "Does not fit a 235 × 235 mm bed in one piece");
-    add(tr, "td", "num qty", `${r.qty} ${r.unit}`);
-    add(tr, "td", "num unit", r.unit_eur.toFixed(2)); add(tr, "td", "num sum", eur(r.total_eur));
+    for (const [name, label, text] of [["qty", "Used", `${r.qty} ${r.unit}`], ["order", "Order", `${r.order} ${r.unit}`],
+        ["unit", "", r.unit_eur.toFixed(2)], ["sum", "Used", eur(r.total_eur)], ["ordersum", "Order", eur(r.order_eur)]]) {
+      const td = add(tr, "td", "num " + name, text); if (label) td.dataset.label = label;
+    }
   }
   $("none").hidden = rows.length > 0;
   const lines = [
@@ -256,9 +264,9 @@ function render() {
     `3 mm birch plywood: ${l.net_m2["3"].toFixed(2)} m² of parts, ${l.gross_m2["3"].toFixed(2)} m² of 400 × 300 mm blanks; about ${l.sheets_600x400["3"]} sheets of 600 × 400 mm, or ${l.sheets_1220x2440["3"]} of 1220 × 2440 mm`,
     `6 mm birch plywood: ${l.net_m2["6"].toFixed(2)} m² of parts, ${l.gross_m2["6"].toFixed(2)} m² of blanks; ${l.sheets_600x400["6"]} sheet of 600 × 400 mm and ${l.deck_blanks_600x600} of 600 × 600 mm for the deck, or ${l.sheets_1220x2440["6"]} of 1220 × 2440 mm`,
     `Sawn boards: ${t.sawn_m2.toFixed(2)} m²`,
-    ...Object.entries(l.other_beds).map(([k, n]) => `${k}: ${n} blanks of 400 × 300 mm. Never PVC: the laser turns it into chlorine gas`),
     `Printed parts at 60 % solid: ${t.printed_g.PLA} g PLA and ${t.printed_g.PETG} g PETG, ABS or ASA, V2 channels not included`,
-    `Screws and nuts: ${t.fasteners}, none of them a heat-set insert`];
+    `Screws, nuts and washers: ${t.fasteners} used, none of them a heat-set insert`,
+    `All small hardware: ${t.small_hardware.used} pieces used, ${t.small_hardware.order} to order in packs`];
   const k = v.packs, line = (parent, name, note, off, ...figures) => {
     const tr = add(parent, "tr", off ? "have" : ""), td = add(tr, "td");
     add(td, "span", "name", name); add(td, "span", "hint", note);
@@ -317,7 +325,7 @@ function compare() {
     }
   }
   $("compareNote").textContent = `v${BOM.version}. Counted on the 3D model, except prices and V2 masses, which are estimates [E]. `
-    + `Feeder price: what this machine costs above the parts that all four share. Print time: ${BOM.print_g_per_hour} g/h; `
+    + `Feeder price: what this machine costs above the parts that both share. Print time: ${BOM.print_g_per_hour} g/h; `
     + `every machine also needs ${all[0].machine_print_g} g (${all[0].machine_print_h} h) of prints below the feeder. `
     + "Beds are 400 × 300 mm. Every new print is laid out to need no support. The cards are judgements: nothing has been built.";
   $("hopper").textContent = BOM.c1_plywood_hopper;
@@ -331,9 +339,12 @@ function fillCategories() {
 $("category").onchange = $("search").oninput = render;
 $("csv").onclick = () => {
   const cell = v => `"${String(v).replace(/"/g, '""')}"`;
-  const lines = [["Category", "Item", "Specification", "Quantity", "Unit", "Unit EUR [E]", "Total EUR [E]", "Note", "Have"]];
+  const lines = [["Category", "Item", "Specification", "Used", "Order", "Unit", "Unit EUR [E]", "Used EUR [E]", "Order EUR [E]", "Note", "Have"]];
   for (const r of BOM.variants[variant].rows)
-    lines.push([r.category, r.name, r.spec, r.qty, r.unit, r.unit_eur, r.total_eur, r.note, have.has(r.id) ? "yes" : ""]);
+    lines.push([r.category, r.name, r.spec, r.qty, r.order, r.unit, r.unit_eur, r.total_eur, r.order_eur, r.note, have.has(r.id) ? "yes" : ""]);
+  const {rows, totals: t} = BOM.variants[variant];
+  lines.push(["Total", "Small hardware", "", t.small_hardware.used, t.small_hardware.order, "pcs", "", "", "", "", ""],
+    ["Total", "Everything", "", "", "", "", "", sum(rows).toFixed(2), sum(rows, "order_eur").toFixed(2), "", ""]);
   const link = document.createElement("a");  // the mark at the start tells spreadsheets that it is UTF-8
   link.href = URL.createObjectURL(new Blob(["\ufeff" + lines.map(l => l.map(cell).join(",")).join("\r\n")], {type: "text/csv"}));
   link.download = `tinysorter_bom_${variant}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 1000);

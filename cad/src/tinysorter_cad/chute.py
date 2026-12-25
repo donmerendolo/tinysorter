@@ -16,8 +16,8 @@ from build123d import (
 
 from .bins import CORNER, Panel
 from .core import (
-    bed, box, cap_screw, countersink, csk_screw, cyl, ease, group, grub_screw, locknut, nut, nut_pocket,
-    part, polygon, prism, rounded, screw_length, t_slot_screw, tube,
+    bed, bolted, box, cap_screw, countersink, csk_screw, cyl, ease, group, grub_screw, locknut, nut, nut_pocket,
+    part, polygon, prism, rounded, screw_length, t_slot_bolt, tube,
 )
 from .params import SorterConfig
 
@@ -207,8 +207,8 @@ def _hood(cfg: SorterConfig, level: int) -> Compound:
 
 
 def _csk_and_nut(at, way, grip: float) -> list:
-    """Flush screw from the inside of the chute, nut on the outside."""
-    return [csk_screw(at, way, screw_length(grip)), nut(Vector(*at) + way * grip, way)]
+    """Flush screw from the inside of the chute, washer and nut on the outside."""
+    return bolted(at, way, screw_length(grip, washers=1), grip=grip, flush=True)
 
 
 # Flaps and their linkage -----------------------------------------------------------
@@ -252,7 +252,7 @@ def _y_cyl(radius, x, z, y0, y1) -> Solid:
 # beside the rod, too little for a nut in line with a grub screw, so a screw above the rod does it.
 CLAMPS = (-30.0, 30.0)  # y of both
 JAW, JAW_ROOT = 7.2, 10.0  # half its width, and the height at which it joins the flap
-JAW_SLIT = (-0.8, -0.2)  # x, between jaw and flap
+JAW_SLIT = (-1.5, -1.0)  # x, between jaw and flap: 1.5 mm of flap before it and 1.6 mm of jaw under the nut
 JAW_SCREW, JAW_NUT = 5.5, 0.6  # height of the screw, and x of the seat of its nut
 ROD_FLAT = 1.0  # from the axis of the rod to the flat that is filed on it, 0.5 mm deep
 
@@ -328,6 +328,9 @@ def crank_pin(cfg: SorterConfig, angle: float) -> tuple[float, float]:
     return cfg.crank_radius * sin(a), cfg.crank_radius * cos(a)
 
 
+SERVO_HOLES = (-14.4, 35.1)  # heights of the holes in its ears, from the axis: 49.5 mm apart, and 10 mm crosswise
+
+
 def _linkage(cfg: SorterConfig, level: int) -> Compound:
     """MG995 on the side of the chute, clear of the drum. Horn and crank arm are equally long and
     the pushrod is as long as the distance of their axes, so the flap copies the servo."""
@@ -340,11 +343,11 @@ def _linkage(cfg: SorterConfig, level: int) -> Compound:
     body += _y_cyl(6, x, z, y + ARM[1] + 0.1, face)
     body -= _y_cyl(1.55, x, z, y + ARM[1], y + ARM[0] + 8.5)  # centre screw of the horn
     standoffs, hardware = [], []
-    for z0, z1 in ((z - 17.5, z - 10.3), (z + 31, z + 38.2)):
-        post = box(x - 9.5, x + 9.5, y, flange, z0, z1)
+    for dz in SERVO_HOLES:
+        post = box(x - 9.5, x + 9.5, y, flange, z + dz - 4.1, z + dz + 4.1)
         post = post.fillet(2, post.edges().filter_by(Axis.Y))
         for dx in (-5, 5):
-            at = Vector(x + dx, y - cfg.chute_wall, (z0 + z1) / 2)
+            at = Vector(x + dx, y - cfg.chute_wall, z + dz)
             hole = _y_cyl(1.6, at.X, at.Z, y - 1, flange + 9)
             post, body = post - hole, body - hole
             hardware += _csk_and_nut(at, Y, flange + 2.5 - at.Y)
@@ -407,6 +410,9 @@ def bracket_heights(cfg: SorterConfig) -> tuple[float, float]:
     return joint_z(cfg), cfg.under_plate - 70
 
 
+SPARE = [(10 + dx, dz) for dz in (45, 65) for dx in (0, 20)]  # spare M3 holes in the upper walls, above the joint
+
+
 @lru_cache(maxsize=None)
 def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
     """The flat walls, all drawn in true height; the sides over the radius, the others over y.
@@ -434,17 +440,19 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
     for level in range(1, cfg.upper_levels + 1):
         base = cfg.level_z(level)
         x, z = cfg.hinge_radius, base + cfg.hinge_above_bin
-        side += polygon([(x - EAR, z - 6), (x + 1, z - 6), (x + 1, z + 14), (x - EAR, z + 6)])
+        side += polygon([(x - EAR, z - 7.2), (x + 1, z - 7.2), (x + 1, z + 14), (x - EAR, z + 6)])
         side -= _disc(cfg.bushing_diameter / 2 + 0.05, x, z)
         side -= _rect(front - 1, front + t + fit, z + SILL_TAB[0] - fit, z + SILL_TAB[1] + fit)
         for dx, dz in _hood_bolts(cfg):
             side -= _disc(1.6, dx, base + dz)
     for x, z in side_bolts + _splice_bolts(cfg):
         side -= _disc(1.6, x, z)
+    for dx, dz in SPARE:
+        side -= _disc(1.6, cfg.chute_x + dx, joint + dz)
     left = side
     for level in range(1, cfg.upper_levels + 1):
         x, z = servo_axis(cfg, level)
-        for dz in (-13.9, 34.6):
+        for dz in SERVO_HOLES:
             for dx in (-5, 5):
                 left -= _disc(1.6, x + cfg.chute_x + dx, z + dz)
 
@@ -457,6 +465,8 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
     rear = across(z0, z1, back_tabs)
     for y, z in back_bolts:
         rear -= _disc(1.6, y, z)
+    for dy, dz in SPARE:
+        rear -= _disc(1.6, dy - 20, joint + dz)
 
     def facing(x):
         return Plane(origin=(x, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
@@ -488,7 +498,7 @@ def _walls(cfg: SorterConfig) -> list:
     for level in range(1, cfg.upper_levels + 1):
         both += [(x - cfg.chute_x, z + cfg.level_z(level)) for x, z in _hood_bolts(cfg)]
         x, z = servo_axis(cfg, level)
-        left += [(x + dx, z + dz) for dx in (-5, 5) for dz in (-13.9, 34.6)]
+        left += [(x + dx, z + dz) for dx in (-5, 5) for dz in SERVO_HOLES]
     cutters = {
         "side_left": [((x, inner, z), Y) for x, z in both + left],
         "side_right": [((x, -inner, z), -Y) for x, z in both],
@@ -556,14 +566,14 @@ def _mount_parts(cfg: SorterConfig) -> list:
             way = Vector(1, 0, 0)
             angle -= Plane(origin=(outer - 1, y, z + dz), z_dir=way) * cyl(1.6, 0, w + 2)
             hardware += _csk_and_nut((inner, y, z + dz), way, cfg.chute_wall + w)
-        hardware.append(t_slot_screw((post, 0, z), Y, (0, 0, 1), 16.2))
+        hardware += t_slot_bolt((post, 0, z), Y, (0, 0, 1), 16.2)
         out.append(part(angle, "chute_bracket", "print"))
     return [*out, group("fasteners", hardware)]
 
 
 def _bushings(cfg: SorterConfig) -> list:
     """Flanged 3 x 7 bushings from the outside. A 683ZZ bearing fits the same 7 mm bore."""
-    inner, outer, r = cfg.chute_inner / 2, cfg.chute_outer / 2, cfg.bushing_diameter / 2
+    inner, r = cfg.chute_inner / 2, cfg.bushing_diameter / 2
     out = []
     for level in range(1, cfg.upper_levels + 1):
         for side in (LEFT, RIGHT):

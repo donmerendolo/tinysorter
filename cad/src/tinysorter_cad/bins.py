@@ -233,8 +233,8 @@ def bin_panels(cfg: SorterConfig, spec: BinSpec) -> tuple[Panel, ...]:
     corner = (s_corner * cos(h) + (w_in + fit) * sin(h), s_corner * sin(h) - (w_in + fit) * cos(h))
     span = corner[0] - x_back
     right = [(x_back, y_side(x_back, w_in + fit))]
-    # In bottom bins the outer tab makes room for the notch of the outer locating ring
-    for a, b in ((0.12, 0.38), (0.54, 0.80) if spec.notches else (0.62, 0.88)):
+    # In bottom bins both tabs make room for the notches of the locating rings, with 3 mm of wood between
+    for a, b in ((0.135, 0.395), (0.54, 0.80)) if spec.notches else ((0.12, 0.38), (0.62, 0.88)):
         x1, x2 = x_back + a * span, x_back + b * span
         right += [(x1, y_side(x1, w_in + fit)), (x1, y_side(x1, w_out + fit)),
                   (x2, y_side(x2, w_out + fit)), (x2, y_side(x2, w_in + fit))]

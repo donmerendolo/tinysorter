@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-25, CAD v0.8 (Session 3 complete).
+Living document. Last updated: 2026-12-25, CAD v0.12 (Session 3 complete).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -206,6 +206,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Zero-shear cartridges, geared hoop & support-free FDM (`v0.9`).** Retired the three shear-gap feeders (`step_feeder`, `paddle_wheel`, `cleated_belt`), replaced the `420 mm` rolled tube with `280 mm` `short_stave_helical` and `short_rolled_helical` cartridges on a `6 mm` birch `84T` geared hoop + `20T` PETG pinion (`m = 2.5`), redesigned all 16 printed kinds to `0 mm²` overhang (enforced by `test_printed_parts_need_no_supports`, adding a `3 mm` birch `motor_shim`), and integrated EU pack/kit totals in `bom.py`/`bom.html`.
 - **Pure-Python BOM thumbnails & 3D viewer `?focus=` links (`v0.10`).** Added `thumbs.py` (zero new runtime dependencies; runs in `--no-dev` CI) producing shaded isolated part / 2D DXF layout SVGs and shared ghosted-machine locator overlays for every row of `bom.html` (`1.25 MB` raw / `263 KB` gzipped), plus a zoom modal deep-linking into `viewer.html?variant=...&focus=...` to highlight all matching instances simultaneously (`207 passed, 0 warnings`).
 - **All-birch shingle staves (A vs B), `6 mm` stands, swap sub-plate & drill template (`v0.11`).** Replaced acrylic staves and `8× stave_lug`s with all-birch `3 mm` staves, downward-shingled `25°` baffles + `12` `baffle_riser`s, and a `22.5°` twist-lock bayonet `cartridge_flange` across Option A (`short_stave_fixed`) and Option B (`short_stave_removable`, dual octagonal rings + removable back cap). Upgraded C2/C3 stands to `6 mm` birch (`feeder_stands_6mm.dxf`), added a removable `6 mm` `feeder_subplate_6mm.dxf` (verified clear for V2 C1), and added a 2-half, 3-key `3 mm` `drill_template_3mm.dxf` (`248 passed, 0 warnings`).
+- **Consolidation, NEMA 17 drum, `20°` gear, washers/spares & mobile DPR fix (`v0.12`, [Devlog 012](../devlog/012-cad-v012-nema17-drum-involute-gear-washers-and-mobile-viewer.md)).** Consolidated to 2 presets (`c1_c4` + `stave_helical`), switched drum drive to NEMA 17 (5-pack covers all 5 steppers, `−22 €`, `2.37×` at `3 s`), upgraded the cartridge gear to a `20°` involute (`ε = 1.69`) + smooth `Ø210` rolling track, added a rear `608` axial thrust roller, flat M3/M5 washers + `Used`/`Order` spare-pack quantities in `bom.html`/`bom.json`/CSV, closed the `as5600_holder` roof, added `pytest -n auto --dist worksteal` + 7 markers, fixed a real high-DPI mobile `Hide`/`Controls` Flexbox runaway loop (verified at `390×844`, `dpr = 3`), linked the GitHub repo from all 3 HTML pages (`bom.json` URL-free), and added a `Helical angle` slider matching `short_helical(turn=37.5)` within `0.1 mm` (`200 passed, 0 warnings`).
 
 ### Executor catches (caught pre-commit)
 
@@ -250,6 +251,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `render.py` `ProcessPoolExecutor` still lacked `mp_context="spawn"` (`v0.8`) | G6 `spawn` audit across `cad/src/tinysorter_cad/*.py` | Added `mp_context=multiprocessing.get_context("spawn")` for Linux CI parity |
 | Living `.md` docs drifted (`3+1`, `6806`, `heat-set inserts`, `spring pins`, `v0.6` helical rails) | Full `.md` cross-document audit (`README.md`, `ADR 0002`, `Prototyping 01`) | Synced all living docs to `2+1`, zero-shear helical direction, `v0.7–v0.8` hardware, and CAD-derived EU pack pricing |
 | `bom.py` kept an `adult_only` PSU reuse cut (`−30 €`) and `.gitignore` lacked `.ruff_cache/` / `.pytest_cache/` (`v0.9`) | G6 audit against owner's non-negotiable PSU rule & `git check-ignore` | Stripped PSU reuse from `FURTHER`, updated `bom.html` notice & added negative `pytest` guard (`198` tests); added cache dirs to `.gitignore` |
+| Helical slider test collided on leaf label `m3_nut_1` & `build_sorter()` centers lacked `feeder.location` (`v0.12`) | `task-1412` distance check (`683 mm` vs `6.6 mm`) & `pytest` failure | Accumulated `parent.location` in `export.py` and keyed `walk_helix` by full path (`200 passed, 0 warnings`) |
 
 ### Limits: what required a human
 
@@ -263,6 +265,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Stacked-slice → polygonal flat stave-barrel insight & EU pack skepticism | Questioning single-item `476 €` retail pricing led to verified EU pack/kit bundles (`StepperOnline` 5-pack, 3-pack OV9732, full poplar sheets) and flat-stave barrel geometry |
 | Enforcing non-negotiable certified PSU rule & commissioning visual BOM thumbnails | Explicitly banned cost-cutting/substituting the certified external 24 V 120 W PSU and requested part + in-machine locator images in `bom.html` (`v0.10`) |
 | Requesting shingle baffles, dropping acrylic, `6 mm` stands, drill template, swap sub-plate, washers & spare-pack order quantities | Workshop manufacturability & future-proofing review (`v0.11` mechanics + `v0.12` BOM washers and `Used` vs `Order` spares) |
+| Reporting mobile `Hide`/`Controls` runaway canvas bug & commissioning `Helical angle` slider + GitHub Pages link | Real phone testing caught a `dpr = 3` Flexbox/`ResizeObserver` loop invisible in `1280 px` desktop screenshots (`v0.12`) |
 
 ## Metrics per session
 
@@ -270,9 +273,9 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
 | Executor errors caught pre-commit | 7 | 7 | 28 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 6 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 7 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 13 |
+| Human-only interventions | 2 | 5 | 14 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

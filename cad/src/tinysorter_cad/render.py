@@ -3,29 +3,29 @@
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
-from math import cos, radians, sin
+from math import cos, degrees, pi, radians, sin
 from pathlib import Path
 
 import matplotlib
 import numpy as np
 import pyvista as pv
-from build123d import Axis, Location, Plane, Pos, Rot, Solid, Vector, extrude
+from build123d import Axis, Location, Plane, Pos, Solid, Vector, extrude
 from PIL import Image, ImageDraw, ImageFont
 
 from . import short_helical as flat
 from .analysis import (
     PRINT_ORIENTATION, ball_path_bottom, ball_path_discharge, ball_path_upper, bin_load, bin_on_a_table, c1_on_the_bolts, channel_travel,
-    collar_min_wall, hook_ring_ligament, hopper_litres, hub_print_mass, loading_height, stream_to_divider,
+    collar_min_wall, hook_ring_ligament, hub_print_mass, loading_height, stream_to_divider,
 )
 from .assembly import build_sorter, sub
 from .bins import bin_solids, payload, upper_spec
 from .channels import channel_center, laser_stands
 from .chute import hinge, hood_roof, hood_throat, joint_z
 from .core import MATERIALS, box, child, cyl, leaves, part
-from .drum import assembly_gauges, bearing_z, deck_sides, hub, magnet_top
+from .drum import RIM_REACH, WHEEL_RIM, assembly_gauges, bearing_z, deck_sides, hub, magnet_top
 from .export import edge_segments, laser_sheets
 from .feeder import KEYS_AT, drill_template, plate_bolts
-from .frame import SCREW_SIDE, beside, bracket_z, tensioner_axis
+from .frame import HOLDER_SCREWS, _plan, beside, bracket_z, tensioner_axis
 from .params import FEEDERS, GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
 
 INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
@@ -220,17 +220,17 @@ def _mesh_tile(cfg: SorterConfig, solids, height: float, middle, size=(1200, 100
 
 
 def _printed_tile(cfg: SorterConfig, size=(1200, 1000)):
-    """Both printed parts of the feeder as they lie on the bed of the printer."""
-    shown, x = [part(box(-117.5, 117.5, -117.5, 117.5, -2, 0), "bed", "feeder")], 0
-    for kind, spot, turn in (("discharge_guide", (-5, 25), 0), ("drive_pinion", (45, -65), 0)):
-        solid = next(s for s in kit_parts(cfg) if s.kind == kind).moved(_kit_place(cfg, plate=False).inverse())
-        laid = Plane(solid.center(), z_dir=PRINT_ORIENTATION[kind]).to_local_coords(solid)
-        bb = laid.bounding_box()
-        shown.append(part(Pos(spot[0] - bb.center().X, spot[1] - bb.center().Y, -bb.min.Z) * laid, kind, solid.mat))
-    v = View((0, 0, 12), -62, 24, 190, size)
-    image = shoot(shown, [v])[0]
-    callout(image, v, tuple(shown[1].bounding_box().center() - Vector(0, 10, 12)), "discharge_guide: wall flat on the bed,\nno face over 45\u00b0", (size[0] * 0.27, size[1] * 0.13))
-    callout(image, v, tuple(shown[2].bounding_box().center() + Vector(0, 0, 5)), "drive_pinion: teeth down,\nevery step above is smaller", (size[0] * 0.72, size[1] * 0.9))
+    """The one printed part of the feeder as it lies on the bed of the printer."""
+    solid = next(s for s in kit_parts(cfg) if s.kind == "drive_pinion").moved(_kit_place(cfg, plate=False).inverse())
+    laid = Plane(solid.center(), z_dir=PRINT_ORIENTATION["drive_pinion"]).to_local_coords(solid)
+    bb = laid.bounding_box()
+    laid = part(Pos(-bb.center().X, -bb.center().Y, -bb.min.Z) * laid, "drive_pinion", solid.mat)
+    v = View((0, 0, 8), -62, 32, 72, size)
+    image = shoot([part(box(-40, 40, -40, 40, -1, 0), "bed", "feeder"), laid], [v])[0]
+    grams = solid.volume * MATERIALS[solid.mat].density * 1e-6
+    callout(image, v, (0, -flat.ROLLER, 3), f"{flat.PINION} teeth, 20\u00b0 involute, on the bed", (330, 900))
+    callout(image, v, (flat.ROLLER * 0.7, -flat.ROLLER * 0.7, 9), "smooth shoulder: rolls on the\ntrack and carries the weight", (930, 820))
+    callout(image, v, (0, 0, bb.size.Z), f"drive_pinion, {grams:.0f} g, no support", (600, 60))
     return image
 
 
@@ -240,54 +240,49 @@ def kit_parts(cfg: SorterConfig) -> list:
 
 def _cartridge_tiles(cfg: SorterConfig, sorter):
     """The cartridge on its rollers, taken off, over C2, on a table, and as the flat sheets that it is made of."""
-    feeder, staves = sub(sorter, "feeder"), cfg.feeder != "short_rolled_helical"
+    feeder = sub(sorter, "feeder")
     unit = child(feeder, cfg.feeder)
     here = feeder.location * unit.location
-    tube_parts, cradle, guide = (list(leaves(child(unit, n), here))
-                                 for n in ("helical_cartridge", "roller_cradle", "discharge_guide"))
+    tube_parts, cradle = (list(leaves(child(unit, n), here)) for n in ("helical_cartridge", "roller_cradle"))
+    foot = list(leaves(child(unit, "feeder_subplate"), here))
     plate = [s for s in leaves(sub(sorter, "frame")) if s.label == "feeder_plate"]
     where = _kit_place(cfg)
 
     def at(x, y, z):
         return _at(cfg, x, y, z)
 
-    def beside(x, y, z):  # the same in the frame of C2
+    def over_c2(x, y, z):  # the same in the frame of C2
         return tuple((where * Pos(x, y, z)).position)
 
     a, away = radians(flat.CONTACT), flat.HOOP + flat.ROLLER
     end, v, zc = _mesh_tile(cfg, tube_parts + cradle, 330, (-30, 0))
-    callout(end, v, at(-away * cos(a), -away * sin(a), zc), "pinion on the NEMA 17,\ncarries and turns", (980, 900))
-    callout(end, v, at(-away * cos(a), away * sin(a), zc), "birch core, rubber ring, 608", (250, 930))
-    callout(end, v, at(*polar(flat.HOOP - 2, 170 - 90), zc), f"{flat.TEETH} teeth, module {flat.MODULE}, in the birch hoop", (300, 60))
-    if staves:
-        callout(end, v, at(*polar(flat.FACE_IN + 1.5, 0), zc), "8 flat staves, 3 mm birch", (600, 170))
-        callout(end, v, at(*polar(72, 180), zc), "straight baffles, each laps over\nthe next one like a shingle", (600, 540))
-    else:
-        callout(end, v, at(*polar(flat.BORE - 6, flat.COMBS[1]), zc), "comb: 3 mm birch", (780, 170))
-        callout(end, v, at(*polar(flat.BORE + 0.5, 80), zc), "1 mm clear sheet", (170, 330))
-        callout(end, v, at(*polar(flat.FLIGHT_IN + 14, 180), zc), "1 mm PP flight", (560, 620))
+    callout(end, v, at(-away * cos(a), -away * sin(a), zc), "pinion on the NEMA 17:\nturns and carries", (980, 900))
+    callout(end, v, at(*polar(flat.HOOP - 2, 170 - 90), zc), f"{flat.TEETH} teeth, module {flat.MODULE}, 20\u00b0, in the birch hoop", (330, 60))
+    callout(end, v, at(*polar(flat.FACE_IN + 1.5, 0), zc), "8 flat staves, 3 mm birch,\nedge to edge", (600, 170))
+    callout(end, v, at(*polar(72, 180), zc), "straight baffles", (600, 560))
 
     up = Location((0, 0, 150))
     v = View(at(-60, 0, 150)[:2] + (cfg.feeder_plate_top + 235,), cfg.tube_heading + 90, 14, 640)
-    off = shoot([s.moved(up) for s in tube_parts] + cradle + guide + plate, [v])[0]
-    lifted = [Vector(*at(*p)) + Vector(0, 0, 150) for p in ((-88, 0, flat.LENGTH), (0, 0, 0), (flat.FLANGE, 0, flat.HOOP_Z + 8))]
+    off = shoot([s.moved(up) for s in tube_parts] + cradle + foot + plate, [v])[0]
+    lifted = [Vector(*at(*p)) + Vector(0, 0, 150) for p in ((-88, 0, flat.LENGTH), (0, 0, 0), (flat.HOOP, 0, flat.HOOP_Z + 9))]
     callout(off, v, tuple(lifted[0]), "mouth: fill and exit end", (200, 420))
     callout(off, v, tuple(lifted[1]), "flat closed end:\nstands on a table", (1040, 330))
-    callout(off, v, tuple(lifted[2]), "flange: leans on\nroller and pinion", (330, 90))
+    callout(off, v, tuple(lifted[2]), "round rolling track\nbeside the gear", (330, 90))
+    callout(off, v, at(0, flat.THRUST_Y, -14), "608 thrust roller\nbehind the cap", (1060, 700))
     callout(off, v, at(-150, 45, flat.HIGH_YOKE[0]), "two yokes, two stringers", (900, 930))
 
-    # from the loading side, camera ring of C2 hidden
     names = ("c2", "c3", "c2_stand", "c3_stand")
-    near = tube_parts + cradle + guide + plate + [s for n in names for s in leaves(child(feeder, n), feeder.location)]
-    v1 = View(beside(-70, -20, 245), cfg.tube_heading + 50, 34, 330)
-    g = shoot([s for s in near if s.label not in ("C2_camera_ring", "C2_camera_mast")], [v1])[0]
-    callout(g, v1, beside(-40, -56, 270), "guide: one flat wall on the exit side", (330, 90))
-    callout(g, v1, beside(-60, 40, 178), "all of C2 stays open below", (330, 930))
-
-    # looking down with the tube cut open along its axis
+    near = tube_parts + cradle + foot + plate + [s for n in names for s in leaves(child(feeder, n), feeder.location)]
     path = ball_path_discharge(cfg, 80)
-    v2 = View(beside(-45, 0, 200), cfg.tube_heading - 90, 90, 330)
-    low = _cut([s for s in near if "camera" not in s.label and s.kind != "flight"], where * box(-600, 300, -400, 400, 0, 300))
+    # cut lengthwise through the middle, and looking down with the tube cut open along its axis
+    v1 = View(over_c2(-150, 0, 205), cfg.tube_heading - 90, 0, 450)
+    long = _cut([s for s in near if "camera" not in s.label], where * box(-600, 200, 0, 300, -20, 420))
+    g = shoot([*long, *_ball_row(cfg, path)], [v1])[0]
+    callout(g, v1, at(-30, 0, -3), "removable cap, 3 mm", (200, 930))
+    callout(g, v1, at(flat.HOOP, 0, flat.HOOP_Z + 3), "gear hoop and rolling track", (500, 90))
+    callout(g, v1, tuple(path[-1]), "\u00d880 ball in C2", (960, 930))
+    v2 = View(over_c2(-45, 0, 200), cfg.tube_heading - 90, 90, 330)
+    low = _cut([s for s in near if "camera" not in s.label], where * box(-600, 300, -400, 400, 0, 300))
     b = shoot([*low, *_ball_row(cfg, path)], [v2])[0]
     callout(b, v2, tuple(path[-1]), f"\u00d880 ball lands {channel_travel(cfg)['C2']}\u00b0 before the exit", (330, 90))
     out = channel_center(cfg, "C3") - channel_center(cfg, "C2")
@@ -295,10 +290,9 @@ def _cartridge_tiles(cfg: SorterConfig, sorter):
     callout(b, v2, tuple(p.position), "exit to C3", (960, 930))
 
     # upright on a table, sieve on the open mouth
-    upright = [s.moved((where * flat.tube_frame(cfg).location).inverse()) for s in tube_parts]
     sieve = part(Pos(0, 0, flat.LENGTH) * extrude(flat.table_sieve(), amount=flat.THIN), "table_sieve", "ply_front")
     v4 = View((0, 0, 140), 40, 30, 400)
-    t = shoot([*upright, sieve, part(box(-170, 170, -170, 170, -8, 0), "table", "feeder")], [v4])[0]
+    t = shoot([*_upright(cfg), sieve, part(box(-170, 170, -170, 170, -11, -3), "table", "feeder")], [v4])[0]
     callout(t, v4, (60, 60, flat.LENGTH + 3), "table sieve: lets 79 mm through", (900, 90))
     callout(t, v4, (flat.HOOP * 0.7, flat.HOOP * 0.7, 3), "stands on the closed end", (260, 930))
 
@@ -309,15 +303,14 @@ def _cartridge_tiles(cfg: SorterConfig, sorter):
     s = shoot(stands + clips + plate, [v3])[0]
     for n, drop, text, spot in (("C2", 60, "C2: 160 mm seat", (950, 90)), ("C3", 30, "C3: 80 mm seat", (250, 90))):
         callout(s, v3, tuple((feeder.location * Pos(*channel_center(cfg, n)) * Pos(0, 0, -drop)).position), text, spot)
-    drawn = ((f"{cfg.feeder}_1_3mm", "DXF, staves, baffles and risers"), (f"{cfg.feeder}_1_6mm", "DXF, 6 mm birch")) if staves else (
-        ("short_rolled_helical_3mm", "DXF, the combs and flange"), ("short_rolled_helical_1_pp_1mm", "DXF, two of three flights, 1 mm PP"))
-    return [("Section through the teeth: gravity on a pinion and three idlers", end),
+    return [("Section through the teeth", end),
             ("Cartridge lifted straight off, no fastener or belt", off),
-            ("Discharge guide, camera of C2 hidden", g),
+            ("Cut lengthwise with an \u00d880 ball", g),
             ("From above, cut open: the ball starts on the far side of C2", b),
             ("Filled on a table, through the loose sieve", t),
             ("Birch stands of C2 and C3 with the six V2 adapters", s),
-            *(_sheet_tile(cfg, file, title, (400, 300)) for file, title in drawn)]
+            _sheet_tile(cfg, "stave_helical_1_3mm", "DXF, staves and baffles", (400, 300)),
+            _sheet_tile(cfg, "stave_helical_1_6mm", "DXF, 6 mm birch", (400, 300))]
 
 
 def _ball_row(cfg: SorterConfig, path) -> list:
@@ -330,9 +323,6 @@ def _ball_row(cfg: SorterConfig, path) -> list:
     return [part(Solid.make_sphere(40).moved(Location(p)), "ball", "ball") for p in picks]
 
 
-TILE = (800, 740)
-
-
 def _upright(cfg: SorterConfig) -> list:
     """The cartridge alone, standing on its closed end: the axis of the tube is z."""
     solids, screws = flat.short_helical(cfg).units()["helical_cartridge"]
@@ -340,125 +330,96 @@ def _upright(cfg: SorterConfig) -> list:
     return [s.moved(back) for s in (*solids, *screws)]
 
 
-def _rear_tile(cfg: SorterConfig):
-    """The closed end from behind; that of B with its cap taken off."""
-    v = View((0, 0, 0), -60, -38, 330, TILE)
-    parts, fixed = _upright(cfg), cfg.feeder == "short_stave_fixed"
-    if fixed:
-        image = shoot(parts, [v])[0]
-        callout(image, v, (*polar(flat.FACE_IN + 1.5, 270 + 10), 0), "16 tabs of 8 staves\nin closed slots", (170, 660))
-        k = flat.SCREWED[0]
-        callout(image, v, (*polar(flat.FACE_IN + 1.5, 270 - 45 * k), 0), "4 flush M3 screws", (150, 90))
-        callout(image, v, (0, 0, 0), "cartridge_end:\none closed 6 mm board", (590, 60))
-        return image
-    def off(s):  # the cap and the four screws that hold it
-        return s.kind == "cartridge_back_cap" or s.kind == "m3_csk_16"
-    image = shoot([s.moved(Pos(0, 0, -95)) if off(s) else s for s in parts], [v])[0]
-    callout(image, v, (*polar(60, 250), -98), "cartridge_back_cap, 3 mm:\nfour flush M3 screws", (210, 690))
-    callout(image, v, (*polar(100, 300), 0), "cartridge_rear_hoop", (640, 560))
-    return image
+def _rear_tiles(cfg: SorterConfig):
+    """The closed end taken apart from behind, its bayonet in the notches, and the roller behind the cap."""
+    parts, z = _upright(cfg), flat.T
+    rear = [s for s in parts if s.bounding_box().min.Z < z + 6]
+
+    def moved(s):  # apart along the tube: cap with its long screws, short screws, hoop; the lock ring stays
+        way = {"cartridge_back_cap": -120, "m3_csk_16": -150, "m3_csk_12": -80, "cartridge_rear_hoop": -45}
+        return s.moved(Pos(0, 0, way.get(s.kind, 0)))
+
+    v = View((0, 0, -45), -60, -34, 370)
+    a = shoot([*(moved(s) for s in rear if "nut" not in s.kind and "washer" not in s.kind),
+               *(s for s in parts if s.kind == "cartridge_stave" and s not in rear)], [v])[0]
+    callout(a, v, (*polar(60, 250), -123), "cartridge_back_cap, 3 mm", (180, 640))
+    callout(a, v, (*polar(96.2, 270 + 11.25), -150), "4 M3 \u00d7 16: through cap,\nhoop and lock ring", (250, 920))
+    callout(a, v, (*polar(96.2, 315 + 11.25), -80), "4 M3 \u00d7 12: keep hoop and lock ring\ntogether when the cap is off", (900, 930))
+    callout(a, v, (*polar(101, 345), -45), "cartridge_rear_hoop, 6 mm", (1000, 640))
+    callout(a, v, (*polar(100, 15), z + 1), "cartridge_rear_lock, in the notches", (1000, 230))
+
+    v = View((*polar(88, 292.5), z + 2), 292.5, -40, 62)
+    b = shoot([s for s in parts if s.kind in ("cartridge_stave", "cartridge_rear_lock", "cartridge_baffle")], [v])[0]
+    callout(b, v, (*polar(91, 292.5), z + 0.1), "tooth of the lock ring, across the corner\nof two staves, in the notch of each", (640, 90))
+    callout(b, v, (*polar(93.5, 270), z + 0.1), "gap: here the ring slid over", (260, 900))
+    callout(b, v, (*polar(85.5, 281), 0), "stave", (960, 850))
+
+    kit = [s.moved(_kit_place(cfg, plate=False).inverse()) for s in kit_parts(cfg)]
+    f = flat.tube_frame(cfg)
+    centre = f.from_local_coords(Vector(-30, 0, 0))
+    v = View((centre.X, 0, centre.Z), 90, 0, 230)
+    c = shoot(_cut(kit, box(-600, centre.X + 170, -300, flat.THRUST_Y + 5, 0, 400)), [v])[0]
+    callout(c, v, tuple(f.from_local_coords(Vector(0, flat.THRUST_Y, -14))), "608 on an M8 bolt: takes the 5 N of thrust\nand stops the cartridge tipping back", (690, 90))
+    callout(c, v, tuple(f.from_local_coords(Vector(-60, 0, -9))), "thrust_post, 6 mm birch", (980, 560))
+    callout(c, v, tuple(f.from_local_coords(Vector(-124, 0, 12))), "yoke_low", (240, 900))
+    callout(c, v, tuple(f.from_local_coords(Vector(50, 5, -1.5))), "cap: nothing over it or\nin front, so it lifts off", (250, 90))
+    return [("Rear end apart: cap, hoop, bayonet ring, staves", a), ("Bayonet: teeth of the lock ring in the notches", b),
+            ("Cut beside the axis: the thrust roller behind the cap", c)]
 
 
-def _lock_tile(cfg: SorterConfig):
-    """Notches of the staves, with the flange turned back and lifted off over them."""
-    z = flat.HOOP_Z
-    v = View((62, 62, z + 26), 45, 34, 125, TILE)
-    keep = [s for s in _upright(cfg) if s.kind in ("cartridge_stave", "cartridge_gear_hoop")]
-    flange = next(s for s in _upright(cfg) if s.kind == "cartridge_flange")
-    image = shoot([*keep, flange.moved(Pos(0, 0, 42) * Rot(0, 0, 180 / flat.SIDES))], [v])[0]
-    callout(image, v, (*polar((flat.FACE_IN + 1.5) / flat.COS, 22.5), z + 7.5), "notch in the edge\nof every stave", (150, 650))
-    callout(image, v, (*polar(100, 40), z + 6), "geared hoop, octagonal bore", (560, 690))
-    callout(image, v, (*polar(flat.TOOTH, 48), z + 51), "flange: slides down over the flats, turns\n22.5\u00b0 into the notches, then four M3", (400, 60))
-    return image
+def _gear_tiles(cfg: SorterConfig):
+    """Teeth in mesh, and the round track beside them."""
+    a, away = radians(flat.CONTACT), flat.AWAY
+    parts = [s.moved(Location((cfg.chute_x, 0, cfg.feeder_plate_top))) for s in kit_parts(cfg)]
+    mesh, v, zc = _mesh_tile(cfg, parts, 46, (-(flat.HOOP + 2) * cos(a), -(flat.HOOP + 2) * sin(a)))
+    callout(mesh, v, _at(cfg, -(away - 8) * cos(a), -(away - 8) * sin(a), zc), f"printed pinion, {flat.PINION} teeth,\ntip {flat.pinion_tip():.2f} mm", (930, 900))
+    callout(mesh, v, _at(cfg, *polar(flat.HOOP - 7, 180 + flat.CONTACT + 3), zc), f"6 mm birch hoop, {flat.TEETH} teeth", (300, 60))
+    callout(mesh, v, _at(cfg, *polar(flat.HOOP, 180 + flat.CONTACT), zc), f"module {flat.MODULE}, 20\u00b0 involute,\ncontact ratio {flat.contact_ratio():.2f}", (260, 900))
+
+    back = (_kit_place(cfg, plate=False) * flat.tube_frame(cfg).location).inverse()
+    kinds = ("cartridge_gear_hoop", "cartridge_flange", "drive_pinion", "roller_core_ply", "friction_tire", "cartridge_stave", "bearing_608")
+    near = [s.moved(back) for s in kit_parts(cfg) if s.kind in kinds]
+    spot = polar(flat.HOOP + 8, 180 + flat.CONTACT)
+    v = View((*spot, flat.HOOP_Z + 6), 180 + flat.CONTACT - 55, 34, 95)
+    b = shoot([s for s in near if s.center().Z > 100 or s.kind == "cartridge_stave"], [v])[0]
+    callout(b, v, (*polar(flat.HOOP, 180 + flat.CONTACT - 22), flat.HOOP_Z + 9), "smooth track, \u00d8210: the pinion's shoulder\nand the idler roll on it", (420, 70))
+    callout(b, v, (*polar(flat.HOOP + 1, 180 + flat.CONTACT - 18), flat.HOOP_Z + 3), "teeth: torque only,\nthey carry no weight", (260, 930))
+    callout(b, v, (*polar(flat.AWAY + 12, 180 + flat.CONTACT - 6), flat.HOOP_Z + 11.9), "shoulder on the pitch circle", (930, 930))
+    return [("Hoop and pinion in mesh, cut square to the tube", mesh), ("Gear hoop with the rolling track beside it", b)]
 
 
-def _shingle_tile(cfg: SorterConfig):
-    """One corner of the barrel from the inside: what a piece on its way to the mouth slides over."""
-    j, s = 5, flat.shingles(cfg)
+def _baffle_tiles(cfg: SorterConfig):
+    """One corner of the barrel from the inside, and half of the barrel: straight boards and no loose wedges."""
+    j, s = 5, flat.baffles()
     turn = 270 - 360 / flat.SIDES * (j + 0.5)
     z = s.middle(j) + s.climb / 2
-    v = View((*polar(80, turn), z - 4), turn + 180 + 28, 32, 84, TILE)
-    keep = Location((0, 0, 0), (0, 0, turn)) * box(48, 130, -70, 70, z - 60, z + 45)
-    image = shoot(_cut([p for p in _upright(cfg) if p.kind in ("cartridge_stave", "cartridge_baffle", "baffle_riser")], keep), [v])[0]
+    v = View((*polar(80, turn), z), turn + 180, 24, 70)
+    keep = Location((0, 0, 0), (0, 0, turn)) * box(40, 130, -70, 70, z - 60, z + 45)
+    wood = [p for p in _upright(cfg) if p.kind in ("cartridge_stave", "cartridge_baffle")]
+    a = shoot(_cut(wood, keep), [v])[0]
+    callout(a, v, (*polar(flat.FACE_IN / flat.COS - 1, turn), z + 1.5), f"steps down {flat.STEP} mm at the wall,\ntowards the mouth", (300, 70))
     crest = (flat.FACE_IN - flat.FIN) / flat.COS
-    callout(image, v, (*polar(crest + 1, turn), z - flat.FIN * flat.SIN / flat.COS * s.climb / 2 / flat.HALF + 1.5),
-            f"steps down {flat.LAP_STEP} mm at the crest,\n{s.step:.0f} mm at the wall, never up", (400, 60))
-    callout(image, v, (*polar(crest + 14, turn), z - 9), "baffle_riser closes\nthe wedge under the lap", (600, 690))
-    return image
+    callout(a, v, (*polar(crest + 1, turn), z + 1), f"slit at the crest 1.5 mm at most:\nno riser needed. The next board stands\n{-s.step(flat.FIN):.1f} mm higher here", (860, 930))
+    v = View((0, 0, 140), -90, 18, 320)
+    b = shoot(_cut([p for p in _upright(cfg) if not p.stock], box(-130, 130, 0, 130, -10, 300)), [v])[0]
+    callout(b, v, (0, flat.FACE_IN - 8, s.middle(4)), f"{flat.FINS} flat baffles, leaning {degrees(s.lean):.1f}\u00b0,\nmitred edge to edge", (300, 900))
+    callout(b, v, (-40, 30, 1), "the removable cap closes the far end", (900, 930))
+    return [("One mitre of the baffles, from the axis", a), ("Half of the barrel: stepped baffles, no loose part", b)]
 
 
-def _compare_tiles(name: str) -> dict[str, Image.Image]:
-    """One machine from the front; for a cartridge also a lengthwise section with the test ball and the feeder
-    as a whole, and what tells its barrel apart."""
-    cfg = PRESETS[name]
-    sorter = build_sorter(cfg)
-    bb, mouth = sorter.bounding_box(), loading_height(sorter)
-    v = View((0, 0, 560), -90, 0, 1340, (800, 1000))
-    front = shoot(list(leaves(sorter)), [v])[0]
-    dimension(front, v, (-343, 0, 0), (-343, 0, mouth), f"{mouth:.0f}", (-50, 0))
-    dimension(front, v, (343, 0, 0), (343, 0, cfg.feeder_plate_top), f"{cfg.feeder_plate_top:.0f}", (50, 0))
-    dimension(front, v, (bb.min.X, 0, 0), (bb.max.X, 0, 0), f"{bb.size.X:.0f}", (0, 45))
-    out = {"front": front}
-    if name == "c1_c4":
-        return out
-
-    feeder, where = sub(sorter, "feeder"), _kit_place(cfg)
-    own = list(leaves(child(feeder, name), feeder.location))
-    c2 = [s for n in ("c2", "c2_stand") for s in leaves(child(feeder, n), feeder.location)]
-    plate = [s for s in leaves(sub(sorter, "frame")) if s.label == "feeder_plate"]
-    v = View(tuple((where * Pos(-190, 0, 200)).position), cfg.tube_heading - 105, 24, 520, TILE)
-    out["whole"] = shoot(own + [s for s in c2 if "camera" not in s.label], [v])[0]
-
-    # Cut lengthwise through the middle, with a ball of 80 mm on its way into C2
-    v = View(tuple((where * Pos(-150, 0, 205)).position), cfg.tube_heading - 90, 0, 450, TILE)
-    cut = _cut([s for s in own if s.kind != "flight"] + c2 + plate, where * box(-600, 200, 0, 300, -20, 420))
-    out["section"] = shoot([*cut, *(s for s in own if s.kind == "flight"), *_ball_row(cfg, ball_path_discharge(cfg, 80))], [v])[0]
-    if name == "short_rolled_helical":
-        return out
-    out["rear"] = _rear_tile(cfg)
-    if name == "short_stave_removable":
-        return out | {"lock": _lock_tile(cfg), "shingle": _shingle_tile(cfg)}
-    a, away = radians(flat.CONTACT), flat.HOOP + flat.ROLLER
-    parts = [s for s in own if s.kind != "discharge_guide"]
-    mesh, v, zc = _mesh_tile(cfg, parts, 78, (-away * cos(a) + 12, -away * sin(a) + 6), TILE)
-    callout(mesh, v, _at(cfg, -away * cos(a), -away * sin(a), zc), f"printed pinion,\n{flat.PINION} teeth, on the motor shaft", (570, 660))
-    p = polar(flat.HOOP - 5, 180 + flat.CONTACT + 9)
-    callout(mesh, v, _at(cfg, *p, zc), f"6 mm birch hoop, {flat.TEETH} teeth", (250, 60))
-    return out | {"mesh": mesh, "prints": _printed_tile(cfg, TILE)}
-
-
-def compare_sheet(tiles: dict[str, dict[str, Image.Image]], path: Path) -> Path:
-    """Four machines at one scale above; below, the insides of the cartridges, both closed ends, the lock and the
-    laps of the stave barrels, and the drive and prints that all cartridges share."""
-    (w, h), (cw, ch), gap = tiles["c1_c4"]["front"].size, TILE, 20
-    page = Image.new("RGB", (4 * (w + gap) + gap, 150 + h + 3 * (ch + 60)), PAPER)
-    draw = ImageDraw.Draw(page)
-    draw.text((30, 22), "Four bulk feeders on the same 2+1 machine: loading height at the left, feeder plate at the right  (mm)",
-              font=font(36), fill=INK)
-    a, b, rolled = (tiles[n] for n in ("short_stave_fixed", "short_stave_removable", "short_rolled_helical"))
-    rows = [
-        [(m["front"], f"{FEEDERS[n]}: {hopper_litres(PRESETS[n]):.1f} L") for n, m in tiles.items()],
-        [(a["section"], "A cut lengthwise, \u00d880 ball"), (b["section"], "B cut lengthwise, \u00d880 ball"),
-         (rolled["section"], "Rolled barrel cut lengthwise, \u00d880 ball"), (a["mesh"], "Hoop and pinion in mesh, cut square")],
-        [(a["rear"], "A from behind: fixed closed end"), (b["rear"], "B from behind: cap taken off"),
-         (b["lock"], "A and B: notched staves, flange lifted off"), (b["shingle"], "A and B: a lap of the baffles, from inside")],
-        [(a["whole"], "A over C2, camera hidden"), (b["whole"], "B over C2, camera hidden"),
-         (rolled["whole"], "Rolled helix over C2, camera hidden"), (a["prints"], "The two prints of A, B and rolled, no support")]]
-    y = 90
-    for row in rows:
-        for i, (image, caption) in enumerate(row):
-            x = gap + i * (w + gap)
-            draw.text((x + 8, y), caption, font=font(27), fill=INK)
-            page.paste(image, (x, y + 40))
-            draw.rectangle([x, y + 40, x + image.width, y + 40 + image.height], outline=(205, 212, 219), width=2)
-        y += 55 + row[0][0].height
-    page.save(path)
-    return path
+def detail_cartridge(path: Path) -> Path:
+    """Close-ups of what turns the cartridge and the drum."""
+    cfg = PRESETS["stave_helical"]
+    sorter = build_sorter(cfg, 0.0)
+    drive = {n.label: n for n in sub(sorter, "shaft_and_drive").children}
+    return sheet("Close-ups: closed end, gear and track, baffles, drum motor and sensor holder  (mm)", [
+        *_rear_tiles(cfg), *_gear_tiles(cfg), *_baffle_tiles(cfg), ("The only print of the feeder, on the bed", _printed_tile(cfg)),
+        *_motor_tiles(cfg, sorter, drive), *_holder_tiles(cfg, drive)], path)
 
 
 def detail_feeder(path: Path) -> Path:
     """What lies on the feeder plate: the drill template, the removable sub-plate, the room for V2's C1, the stands."""
-    cfg = PRESETS["short_stave_removable"]
+    cfg = PRESETS["stave_helical"]
     sorter = build_sorter(cfg)
     feeder, z = sub(sorter, "feeder"), cfg.feeder_plate_top
     plate = [s for s in leaves(sub(sorter, "frame")) if s.label == "feeder_plate"]
@@ -637,12 +598,10 @@ def detail_bin(path: Path) -> Path:
     up += [s.moved(Location((0, 0, 48))) for s in leaves(drive["head_screws"]) if s.label.startswith(("m3_nut", "m2"))]
     v8 = View((0, 0, zb + 34), -40, 28, 175)
     x = shoot(low + up, [v8])[0]
-    callout(x, v8, (30, -16, zb + 66), "holder: spigot, four M3 screws from below", (860, 930))
+    callout(x, v8, (30, -16, zb + 66), "holder: spigot, four M3 screws from below,\nnuts captive in its roof", (820, 930))
     callout(x, v8, (4, 0, magnet), "magnet in its cap", (180, 560))
     callout(x, v8, (12, -46, zb + 37), "pillars up to the gantry beam", (240, 930))
     callout(x, v8, (16.7, 19.9, zb + 13), "round register", (1040, 700))
-
-    motor_tiles = _motor_tiles(cfg, sorter, drive)
 
     # Gauge on the shaft
     comb = extrude(Plane.XZ * assembly_gauges(cfg)["level_gauge"], amount=cfg.ply / 2, both=True)
@@ -667,7 +626,7 @@ def detail_bin(path: Path) -> Path:
     callout(q, v13, (125, 0, top), "upper and bottom dividers and a deck rib\nin one plane with the slot", (800, 780))
     callout(q, v13, polar3(130, 45, top), "every other upper divider\nlies between two ribs", (330, 330))
 
-    return sheet("Hub on the bare 2020 shaft, laser-cut bins, shaft head and motor bracket  (mm)", [
+    return sheet("Hub on the bare 2020 shaft, laser-cut bins and shaft head  (mm)", [
         ("Hub level with four of eight bins", a),
         ("The hub alone: plywood rings on two small collars", h),
         ("Section along a side wall: hook, ledge and tabs", b),
@@ -676,7 +635,6 @@ def detail_bin(path: Path) -> Path:
         ("Worst cases on a flat table: LEGO packed against the front", tables[1]),
         ("Section through the shaft head", e),
         ("Sensor holder lifted off its register", x),
-        *motor_tiles,
         ("Assembly gauge between two levels", g),
         _sheet_tile(cfg, "bin_45deg_3mm", "DXF, upper 45\u00b0 bin", (300, 300)),
         _sheet_tile(cfg, "bin_30deg_bottom_3mm", "DXF, bottom 30\u00b0 bin", (400, 300)),
@@ -687,54 +645,82 @@ def detail_bin(path: Path) -> Path:
 
 def _motor_tiles(cfg: SorterConfig, sorter, drive):
     """The motor bracket and its belt tensioner: from above, from below, from outside and cut."""
-    m, (low, top) = -cfg.motor_offset, bracket_z(cfg)
+    low, face = bracket_z(cfg)
     names = ("motor_bracket", "motor_shim", "gt2_belt", "pulley_20t", "bracket_screws", "belt_tensioner")
     base = [s for n in names for s in leaves(drive[n])]
     beams = [s for s in leaves(sub(sorter, "frame")) if s.label.startswith(("post", "base_beam"))]
-    motor = [s for n in ("nema23", "motor_bolts") for s in leaves(drive[n])]
+    motor = [s for n in ("drum_nema17", "motor_bolts") for s in leaves(drive[n])]
     corner = box(-345, -165, -345, -165, 5, 150)
 
     def at(u, v, z):
         """Point `u` mm from the drum axis along the belt axis and `v` mm beside it."""
-        return -(u + v) * 0.5**0.5, -(u - v) * 0.5**0.5, z
+        return (*_plan(u, v), z)
 
-    centre = -m * 2**0.5
+    centre = cfg.motor_offset * 2**0.5
     v1 = View((-255, -255, 70), -90, 90, 200)
-    a = shoot(_cut(base + beams, corner), [v1])[0]
-    callout(a, v1, at(centre, -33.3, top), f"M5 slot, \u00b1{cfg.belt_slot_travel:.0f} along the belt", (860, 930))
-    callout(a, v1, at(centre, 19, top - 2), "3 mm birch shim round the pilot;\nthe print below it is flat", (960, 560))
-    callout(a, v1, at(centre - 12, 0, low), "shaft slot", (560, 90))
-    for x, y in ((-320, -196), (-320, -256)):
-        callout(a, v1, (x, y, 40), "four M5 screws,\ntwo in each beam", (130, 350))
+    a = shoot(_cut([s for s in base if s.label != "motor_shim"] + beams, corner), [v1])[0]
+    callout(a, v1, at(centre + 15.5, -15.5, face), f"four M3 slots, \u00b1{cfg.belt_slot_travel:.0f} along the belt", (330, 930))
+    callout(a, v1, at(centre - 20, 0, low), "slot for shaft and pulley", (860, 90))
+    callout(a, v1, (-320, -214, 40), "four M5 screws,\ntwo in each beam", (150, 250))
 
     v2 = View((-262, -262, 62), 28, -38, 195)
     b = shoot(_cut(base, corner) + motor, [v2])[0]
-    callout(b, v2, (-275, -212, 52), "edge rib, one on each leg", (930, 930))
-    callout(b, v2, (-256, -300, 46), "middle rib", (190, 90))
-    callout(b, v2, (-275.6, -245, 52), "slide: holds the nuts of two motor\nbolts and of the tensioner", (330, 930))
+    callout(b, v2, (-275, -218, 52), "edge rib, one on each leg", (930, 930))
+    callout(b, v2, at(centre + 15.5, 15.5, low - 6), "slide: two motor screws go through it", (330, 930))
+    callout(b, v2, at(centre - 15.5, -15.5, low - 1), "wide washers over the slots", (900, 90))
 
     # from outside, with a 4 mm key in the screw
     seat = tensioner_axis(cfg)
-    key = part(seat * cyl(2.3, 5, 90), "key", "print_flap")
+    key = part(seat * cyl(2.3, 6, 90), "key", "print_flap")
     outside = [s for s in leaves(sub(sorter, "frame"))
                if s.label.startswith(("post", "base_beam", "corner_bracket"))]
-    v3 = View((-290, -290, 68), -146, 20, 190)
+    v3 = View((-290, -290, 78), -146, 20, 190)
     c = shoot(_cut(base + outside, corner) + motor + [key], [v3])[0]
     callout(c, v3, (seat * Pos(0, 0, 70)).position, "4 mm key goes straight in,\npast the corner post", (300, 930))
-    callout(c, v3, (-320, -196, 38), "base screw, reached\nfrom above", (170, 330))
+    callout(c, v3, at(centre, 0, face + 30), "NEMA 17, 42.3 mm square", (930, 90))
+    callout(c, v3, at(centre + 21.2, 12, face - 1.5), "3 mm birch shim", (180, 250))
 
-    # cut along the screw, seen square to the belt axis
-    v4 = View(at(405, SCREW_SIDE, 60), 135, 0, 100)
-    d = shoot(_cut(base + motor + outside, beside(300, 470, -60, SCREW_SIDE, 5, 130)) + [key], [v4])[0]
-    z = seat.origin.Z
-    callout(d, v4, at(423, SCREW_SIDE, z - 6), "boss of the bracket", (900, 760))
-    callout(d, v4, at(400.3, SCREW_SIDE, z - 3.5), "M5 nut in the slide", (560, 900))
-    callout(d, v4, at(431, SCREW_SIDE, z + 2), "head of the M5 \u00d7 40 screw:\ntightening it pulls the motor out", (900, 90))
-    callout(d, v4, at(389, SCREW_SIDE, z), "room for the end", (190, 800))
-    return [("Motor bracket from above, motor removed", a),
-            ("Motor bracket from below: ribs and belt tensioner", b),
-            ("Belt tensioner from outside the frame, key in place", c),
-            ("Section along the tensioner screw", d)]
+    # cut on the belt axis: the belt between wheel, ribs and bracket
+    drum = [s for s in leaves(sub(sorter, "drum")) if s.label.startswith(("drive_wheel", "deck_rib", "bottom_deck", "turntable"))]
+    v4 = View(at(330, 0, 66), 135, 0, 150, (1200, 1000))
+    air = shoot(_cut(base + motor + outside + drum, beside(20, 470, -130, 0, 5, 160)), [v4])[0]
+    belt_low, belt_top = cfg.belt_z
+    callout(air, v4, at(centre, 0, face + 25), "NEMA 17", (760, 90))
+    callout(air, v4, at(centre, 0, belt_low + 3), "20T pulley, belt in its middle", (860, 930))
+    callout(air, v4, at(340, 0, belt_top), "GT2 belt, raised", (380, 930))
+    # cut on the axis of the drum, at the rim of the wheel
+    r = cfg.wheel_teeth / pi
+    v5 = View((r - 3, 0, (belt_low + belt_top) / 2), -90, 0, 34)
+    rim = shoot(_cut([*base, *drum], box(r - 40, r + 30, 0, 40, 30, 110)), [v5])[0]
+    dimension(rim, v5, (r + 0.7, 0, cfg.wheel_z + 3), (r + 0.7, 0, belt_low), f"{belt_low - cfg.wheel_z - 3:.1f}", (90, 0))
+    dimension(rim, v5, (r + RIM_REACH, 0, cfg.wheel_top - WHEEL_RIM), (r + RIM_REACH, 0, cfg.wheel_top), f"rim {WHEEL_RIM}", (330, 0))
+    dimension(rim, v5, (r + 0.7, 0, belt_top), (r + 0.7, 0, cfg.wheel_top), f"{cfg.wheel_top - belt_top:.1f} to the ribs", (150, 0))
+    callout(rim, v5, (r + 0.7, 0, (belt_low + belt_top) / 2), "belt, 10 wide", (950, 600))
+    return [("Drum motor bracket from above, motor and shim removed", a), ("From below: ribs, wide washers and slide", b),
+            ("Belt tensioner from outside the frame, key in place", c), ("Cut along the belt: motor, pulley and belt", air),
+            ("Air over and under the belt, at the rim of the wheel", rim)]
+
+
+def _holder_tiles(cfg: SorterConfig, drive):
+    """The holder of the AS5600: from above, from below, and cut through two of its screws."""
+    parts = [s for n in ("as5600_holder", "as5600_module", "head_screws") for s in leaves(drive[n]) if "t_slot" not in s.label]
+    housing = [s for n in ("bearing_housing", "bearing_6807") for s in leaves(drive[n])]
+    top = next(s for s in parts if s.label == "as5600_holder").bounding_box().max.Z
+    v = View((0, 0, top - 5), -52, 48, 92)
+    a = shoot(parts, [v])[0]
+    x, y = HOLDER_SCREWS[2]
+    callout(a, v, (x, y, top), "M3 nut captive in the roof", (960, 900))
+    callout(a, v, (8.75, 8.75, top + 2), "M2 \u00d7 6 screws hold the board", (900, 90))
+    callout(a, v, (-25, -20, top), "closed roof, 3 mm", (230, 90))
+    v = View((0, 0, top - 6), -52, -48, 92)
+    b = shoot([s for s in parts if "csk" not in s.label], [v])[0]
+    callout(b, v, (0, 0, top - 2), "pocket for the chip and the magnet", (600, 90))
+    callout(b, v, (23, -10, top - 17), "round spigot sets the centre", (930, 930))
+    v = View((0, y, top - 12), -90, 0, 82)
+    c = shoot(_cut(parts + housing, box(-60, 60, y, 60, top - 60, top + 10)), [v])[0]
+    callout(c, v, (x, y, top - 1), "nut on a 45\u00b0 seat,\nunder the top", (1010, 90))
+    callout(c, v, (-x, y, top - 25), "M3 \u00d7 30 from below", (230, 930))
+    return [("AS5600 holder from above", a), ("AS5600 holder from below", b), ("Cut through two screws of the holder", c)]
 
 
 def shaft_whole(sorter):
@@ -951,13 +937,12 @@ def polar3(radius, angle, z):
 
 
 def render_all(out: Path) -> list[Path]:
-    """One process per sheet: they share nothing, and VTK keeps to its own process."""
+    """One process per sheet: they share nothing, and VTK keeps to its own process. Three at a time, about 1 GB each."""
     out.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool:
-        machines = {name: pool.submit(_compare_tiles, name) for name in PRESETS}
+    with ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = [pool.submit(overview, name, out / f"overview_{name}.png") for name in PRESETS]
         jobs += [pool.submit(detail_bin, out / "detail_bin_and_hub.png"),
                  pool.submit(detail_chute, out / "detail_chute_and_bottom.png"),
-                 pool.submit(detail_feeder, out / "detail_feeder_plate.png")]
-        compared = compare_sheet({name: job.result() for name, job in machines.items()}, out / "compare_helical.png")
-        return [compared, *(job.result() for job in jobs)]
+                 pool.submit(detail_feeder, out / "detail_feeder_plate.png"),
+                 pool.submit(detail_cartridge, out / "detail_cartridge_and_drive.png")]
+        return [job.result() for job in jobs]

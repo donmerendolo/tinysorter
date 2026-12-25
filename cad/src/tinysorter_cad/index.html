@@ -11,6 +11,8 @@
   h1 { font-size: 26px; margin: 0 0 4px; }
   h2 { font-size: 18px; margin: 28px 0 8px; }
   h3 { font-size: 15px; margin: 18px 0 6px; }
+  .top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+  nav { font-size: 14px; flex: none; }
   p { margin: 4px 0 16px; color: #55636f; }
   a { color: #14606b; }
   :focus-visible { outline: 2px solid #14606b; outline-offset: 2px; }
@@ -26,12 +28,12 @@
 </head>
 <body>
 <main>
-  <h1>tinysorter CAD</h1>
+  <div class="top"><h1>tinysorter CAD</h1><nav><a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
   <p>Inverted-drum LEGO sorter, v<!--VERSION-->, <!--BINS--> bins. A concept model for review: nothing has been built yet.</p>
   <div class="main">
     <a href="viewer.html">Interactive 3D viewer<span>Turn the drum, open the flaps, hide and find parts</span></a>
-    <a href="bom.html#compare">Compare the four feeders<span>Loading height, price, printing, laser beds, jam risk</span></a>
-    <a href="bom.html">Interactive bill of materials<span>All four machines, prices [E], packs and kits, ticks for what you have, CSV</span></a>
+    <a href="bom.html#compare">Compare both feeders<span>Loading height, price, printing, laser beds, jam risk</span></a>
+    <a href="bom.html">Interactive bill of materials<span>Both machines, exact and order quantities, prices [E], packs and kits, ticks for what you have, CSV</span></a>
     <a href="bom.json">Bill of materials as JSON<span>The same rows and totals, for scripts</span></a>
   </div>
   <h2>Laser files</h2>
