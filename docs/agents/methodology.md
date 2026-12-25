@@ -267,6 +267,32 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Requesting shingle baffles, dropping acrylic, `6 mm` stands, drill template, swap sub-plate, washers & spare-pack order quantities | Workshop manufacturability & future-proofing review (`v0.11` mechanics + `v0.12` BOM washers and `Used` vs `Order` spares) |
 | Reporting mobile `Hide`/`Controls` runaway canvas bug & commissioning `Helical angle` slider + GitHub Pages link | Real phone testing caught a `dpr = 3` Flexbox/`ResizeObserver` loop invisible in `1280 px` desktop screenshots (`v0.12`) |
 
+### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
+
+After `v0.12` finished, the owner noticed the child thread took over an hour, triggered autocompact almost immediately, and still left mechanical flaws and missing washers visible in a 5-minute manual viewer check. Auditing all `283` thread activity items (`20:36:03–22:20:20 UTC`, **`104.3 min`** total: Run 1 = `81m 20s`, Runs 2–3 = `23m 0s`) and `py1.txt` revealed exact causes:
+
+| Bucket | Time | Share | What happened |
+|---|---:|---:|---|
+| Edits & helper scripts (`edit_and_scripts` + `other_cmd`) | `37.5 m` | `35.9%` | Writing patch scripts across `cad/` and `tests/`, plus `sed` / cleanup fixes |
+| `pytest` runs & polling waits | `24.9 m` | `23.9%` | One `11m 45s` full run (`py1`), waits, and a `6m` `bom or export` subset |
+| LLM thinking | `23.5 m` | `22.6%` | Including one `8m 55s` single thought before compaction #1 |
+| Compactions (`3×`) | `4.4 m` | `4.2%` | Pos `42` (`13m 53s` in), pos `110`, and pos `208` |
+| `render` + OOM retry | `4.2 m` | `4.0%` | Hit Windows commit limit at `max_workers=5`, lowered to `3` |
+| `report` (`2×`) & `build`/`bom` | `5.7 m` | `5.4%` | `report` (`3.4 m`) + `build`/`bom` (`2.3 m`) |
+| Codebase reads | `2.0 m` | `1.9%` | Mostly dumped upfront in the first `41 s` |
+| Edge checks, PNG reads & text | `2.1 m` | `2.0%` | `edge.mjs`, reading cropped PNG tiles, final message |
+
+- **Why compaction hit before a single edit:** in the first `41 s` (`pos 3–32`), `30` parallel `cat`/`sed` calls dumped all of `cad/`—including duplicates of `README.md`, `params.py`, `core.py` and `test_geometry.py`—blowing past the ~400k autocompact threshold before writing line one. Compaction #1 fired at `20:49:56`, forcing immediate re-reads (`pos 44–49`) and two more compactions (`pos 110`, `pos 208`).
+- **Why `pytest` takes ~11 minutes:** `test_bom_and_index_have_no_external_resources` alone took **`212.5 s`** because it rebuilds SVG thumbnails cold alongside `test_every_row_has_both_pictures` (`57.7 s` + `50.4 s` = **`5.3 min`** regenerating the same thumbnails 3×). `3+1` / alternate-config rebuilds add another **`~4.5 min`** (`77.0 s` + `44.2 s` + `32.2 s` + `28.5 s` + ...).
+- **Are the tests useful?** Mixed verdict. In `py1.txt`, tests caught **12 real geometric regressions** inside Opus's run (bolt/nut/washer thread engagement, motor slide belt clearance at `51.5 mm`, lift-off clash, plate screws hitting beams, baffle butt-joint gap, stave lock). Yet all `200` passing tests missed **4 real mechanical/DFM defects** caught in 5 minutes of human viewer review: (1) staves are unsupported radially inward beyond loose baffle contact after `1–2 mm` drop; (2) the rear `608` thrust roller at `r = 2–9 mm` scrubs at `4.5×` speed ratio; (3) the rear idler tire sits `0.48 mm` from `yoke_low`; (4) the `4 mm` cantilevered PETG `tensioner_slide` reaches **`16.6–41.8 MPa` nominal (`32–80 MPa` with `Kₜ = 2`)** and several M3/M8 nuts/heads still lack washers.
+
+**Four workflow rules adopted for future CAD iterations:**
+
+1. **Smaller, focused CAD briefs** (1–2 subsystems per delegate) so the agent stays well below the 400k compaction wall.
+2. **Never dump the whole repo upfront:** instruct delegates to read only target files before editing.
+3. **Split `pytest`** into a fast `< 90 s` core suite vs slow release checks, removing 3× cold SVG thumbnail regeneration.
+4. **Keep prose on Neon/Helium:** write `README.md` and devlogs on the orchestrator or a lighter model rather than Opus.
+
 ## Metrics per session
 
 | Metric | Session 1 | Session 2 | Session 3 |

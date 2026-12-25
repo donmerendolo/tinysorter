@@ -129,7 +129,7 @@ The first five questions are the remaining items that block final CAD (defaults 
 | 4 | Bulk loader: C1–C4 first, or helical tube / tilted cone? | **Resolved in CAD v0.12:** removable-cap **`stave_helical`** selected alongside **`c1_c4`** fallback; `short_stave_fixed` and `short_rolled_helical` retired | `1.16 m` (`c1_c4`) vs `0.76 m` seat (`stave_helical`) |
 | 5 | Loading height & placement: on the 2020 frame or desk beside drum? | **Resolved in CAD v0.1–v0.5:** mounted on the `658 mm` `feeder_plate` on the 2020 frame | Compact footprint (`686 × 668 mm`) |
 | 6 | Control board and firmware owner | Open — deferred until mechanical tests pass | Wiring harness and RP2040 vs alternative firmware |
-| 7 | License for `tinysorter`'s original content | Open — default CC BY-NC-SA 4.0 for hardware/docs + MIT for non-derived code | Whether third parties can reuse our original files |
+| 7 | License for `tinysorter`'s original content | **Resolved:** [`LICENSE`](../../LICENSE) — CC BY-NC-SA 4.0 for hardware/CAD/docs + MIT for original non-derived code | Clarifies reuse and keeps ShareAlike parity with Sorter V2 |
 | 8 | Printer bed size, board-cutting setup, laptop OS/network, max budget and safety supervision (carried over from [ADR 0001](0001-fll-scope-and-design-principles.md#open-questions)) | Open — default `220–235 mm` bed (only 3 V2 `240 mm` stators outsourced with laser stands), cut-to-size panels, Ubuntu-capable laptop, `396–399 EUR` EU pack target (`373–376 EUR` optional cuts; `463–466 EUR` exact / `490–498 EUR` with spares), adult-supervised ages 9–16 | Outsourcing 240 mm stators, final BOM |
 
 ## Consequences

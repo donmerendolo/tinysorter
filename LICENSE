@@ -1,0 +1,47 @@
+# Licenses
+
+`tinysorter` separates hardware/documentation from original software, staying compatible with [Sorter V2](https://github.com/basicallysource/sorter-v2) by **Basically Technologies LLC and its community contributors** (see [`ATTRIBUTION.md`](ATTRIBUTION.md)).
+
+> **Third-party & derived files.** Anything adapted from Sorter V2 (such as modified C-channel geometry) remains under Sorter V2's original terms: **CC BY-NC-SA 4.0** for hardware/docs and **MIT + Commons Clause** for software patches. Commercial use of V2-derived designs or software requires a commercial license from Basically Technologies LLC.
+
+---
+
+## 1. Hardware, CAD models, laser DXFs, images and documentation
+
+All original mechanical designs, parametric CAD outputs (`.step`, `.glb`, `.dxf`), renders, concept sketches and documentation (including `docs/`, `README.md` and `cad/README.md`) are licensed under:
+
+**Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0)**
+
+In short, you may share and adapt this material for **non-commercial** purposes (including personal builds, schools, clubs, FLL / LEGO League and WRO teams), provided you give credit, indicate changes and share adaptations under the same license.
+
+Full legal text: <https://creativecommons.org/licenses/by-nc-sa/4.0/legalcode>
+
+---
+
+## 2. Original non-derived software and scripts
+
+All original, non-derived source code and tests in `cad/src/` and `cad/tests/` are licensed under the **MIT License**:
+
+```text
+MIT License
+
+Copyright (c) 2026 tinysorter contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```

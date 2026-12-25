@@ -84,7 +84,7 @@ The part dimensions in document 04 were computed from the [LDraw.org](https://ww
 
 ## What we publish here, and what we don't
 
-- **We do not redistribute Basically's files**: no STL, STEP, DXF, code or images. The `reference/` and `step/` folders are listed in `.gitignore`. The [README](README.md#recreating-the-reference-material) explains how to get the material from its original sources.
+- **We do not redistribute Basically's files**: no STL, STEP, DXF, code or images. The `reference/` and `step/` folders are listed in `.gitignore`. See [`docs/reproducing-audit.md`](docs/reproducing-audit.md) for how to fetch the material from its original sources.
 - We do publish our own analysis: measurements, counts, calculations and short quotations with their source.
 - The public Onshape documents were downloaded by hand. The terms of the Onshape API forbid extracting data from public documents by automated means ([API limits](https://onshape-public.github.io/docs/auth/limits/)), so there are no tools for that here, and there won't be.
 - **Private team designs never leave the local `private/` folder.** Document 04 only publishes anonymized aggregates, under the rule it describes.
@@ -93,7 +93,7 @@ The part dimensions in document 04 were computed from the [LDraw.org](https://ww
 
 Any `tinysorter` part that reuses V2 geometry, such as a modified stator, inherits **CC BY-NC-SA 4.0**. It must credit Basically Technologies LLC, state the changes, stay non-commercial and be published under the same license. Patches to V2's software or firmware keep MIT + Commons Clause.
 
-`tinysorter` does not declare a license for its original content yet. That is one of the open decisions in [ADR 0002](docs/adr/0002-inverted-drum-architecture.md#open-questions).
+Original `tinysorter` content is dual-licensed in [`LICENSE`](LICENSE): **CC BY-NC-SA 4.0** for hardware designs, CAD outputs, images and documentation, and **MIT** for original non-derived software and scripts.
 
 ## Trademarks
 
