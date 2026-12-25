@@ -67,12 +67,13 @@ def top_collar(cfg: SorterConfig):
     return part(collar, "top_collar", "print")
 
 
-CAP_ROOF = 5.0  # over the end of the shaft, under the boss that holds the magnet
+CAP_BOSS = 11.2  # radius of the flat top of the magnet cap, from which it widens at 45 deg
 
 
 def _magnet_cap(cfg: SorterConfig) -> list:
     """Cup over the shaft end, whose square socket centres an 8 x 2.5 mm diametric magnet. It
-    seats on the end of the shaft, so the height of the magnet needs no measuring either. The nut of
+    seats on the end of the shaft, so the height of the magnet needs no measuring either. It is printed
+    upside down, standing on its top: outside and magnet seat are cones of 45 deg. The nut of
     its grub screw is dropped in from below, before the cap goes on: the shaft then keeps it in, and
     tightening the screw pulls it outwards against 5.5 mm of plastic. No wall under 4 mm: the cap
     stands above the bearing, so it may be wider than the bore."""
@@ -80,10 +81,12 @@ def _magnet_cap(cfg: SorterConfig) -> list:
     r = cfg.magnet_diameter / 2
     low, seat = zb + cfg.bearing_width + 0.5, 12.5
     zg = low + 5.65
-    cap = cyl(18, low, z1 + CAP_ROOF) + cyl(r + 4.3, z1 + CAP_ROOF, top)
-    cap = cap.fillet(2, _root(cap, r + 4.3, z1 + CAP_ROOF))
-    cap = ease(cap.solids()[0], bed(cap))
-    cap -= shaft_bore(20.2, low - 1, z1) + cyl(r + 0.05, top - cfg.magnet_height, top + 1)
+    flare, seat_z = 18 - CAP_BOSS, top - cfg.magnet_height
+    cap = cyl(18, low, top - flare) + Pos(0, 0, top - flare) * Cone(18, CAP_BOSS, flare, align=(Align.CENTER, Align.CENTER, Align.MIN))
+    cap = cap.solids()[0]
+    # the edge of the magnet rests on a cone, and a hole goes on to the shaft: nothing to bridge
+    cap -= shaft_bore(20.2, low - 1, z1) + cyl(r + 0.05, seat_z, top + 1) + cyl(r - 1, z1 - 1, top)
+    cap -= Pos(0, 0, seat_z - 1.05) * Cone(r - 1, r + 0.05, 1.05, align=(Align.CENTER, Align.CENTER, Align.MIN))
     cap -= Plane(origin=(0, 0, zg), z_dir=(1, 0, 0)) * cyl(1.6, 5, 20)
     # the nut stands on a corner side, with a flat under the roof of its slot that stops it turning
     cap -= box(9, seat, -3.3, 3.3, low - 1, zg + 2.8)
@@ -135,7 +138,7 @@ def _coupler(cfg: SorterConfig):
     body = body.fillet(3, _root(body, 22, zd + 5))
     body = ease(body.solids()[0], bed(body)) - shaft_bore(20.3, zd - 1, zd + 46)
     for way, hole in zip((1, -1), _clamp(zd + 30)[1]):
-        body -= hole + Plane(origin=(0, 0, zd + 30), z_dir=(way, 0, 0)) * cyl(5, CLAMP + 0.5, 25)
+        body -= hole + box(*sorted((way * (CLAMP + 0.5), way * 25)), -5, 5, zd + 25, zd + 46)  # open to the top
     for x, y in coupler_bolts(cfg):
         body -= cyl(2.7, zd - 1, zd + 6, x, y)
     return part(body, "shaft_coupler", "print")
@@ -275,11 +278,12 @@ COLLAR_BOLTS = [(0.0, 15.0), (0.0, -15.0)]  # square to the clamp screws
 
 def _collar(cfg: SorterConfig, top: float, ply: float, length: int) -> list:
     """Printed ring round the 2020 shaft under plywood `ply` mm thick, clamped by two T-slot screws.
-    Two M3 screws through the plywood end in nuts that are captured in pockets from below."""
+    Two M3 screws through the plywood end in nuts that are captured in pockets from below. Printed
+    upside down, with those pockets open to the top."""
     z0, r = top - cfg.collar_height, cfg.collar_radius
     zc = (z0 + top) / 2
     ring = cyl(r, z0, top)
-    ring = ease(ring, bed(ring)) - shaft_bore(20.3, z0 - 1, top + 1)
+    ring = ease(ring, bed(ring, Axis((0, 0, 0), (0, 0, -1)))) - shaft_bore(20.3, z0 - 1, top + 1)
     clamps, holes = _clamp(zc)
     for hole in holes:
         ring -= hole

@@ -272,6 +272,12 @@ def locknut(at, toward) -> Solid:
     return part(_toward(_hexagon(3, LOCKNUT_HEIGHT), at, toward), "m3_locknut", "steel", ("m3_locknut",))
 
 
+def screw_bore(at, toward, d: int = 5, deep: float = 40.0) -> Solid:
+    """Cutter for a countersunk screw that is sunk into a print: a round shaft down to its head at `at`
+    and a 45 deg seat below that. Unlike a flat counterbore it has no ceiling when it is printed head down."""
+    return _toward(cyl(d, -deep, 0.01) + _countersunk(deep, d, 0.1, 0.01) - cyl(d + 1, 0, 0.11) + cyl(d, 0, 0.11), at, toward)
+
+
 def nut_pocket(at, toward, depth: float, d: int = 3) -> Solid:
     """Cutter for a captured nut, turned like the nut that `nut` puts at the same place."""
     flats = {3: 5.6, 5: 8.3}[d]

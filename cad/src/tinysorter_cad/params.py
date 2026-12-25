@@ -11,8 +11,8 @@ SLOT_DEG = 15.0  # 24-slot modular grid
 GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face of the 2020 shaft
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
-FEEDERS = {"c1_c4": "V2 C1–C4", "step_feeder": "Steps", "paddle_wheel": "Paddle wheel",
-           "flatpack_helical": "Flat-pack helix", "cleated_belt": "Cleated belt"}
+FEEDERS = {"c1_c4": "V2 C1–C4", "short_stave_helical": "Short stave helix",
+           "short_rolled_helical": "Short rolled helix"}
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
 
 
@@ -139,23 +139,21 @@ class SorterConfig:
     channel_drop: float = 80.0
     c1_rim_above_plate: float = 505.0
 
-    # Channels of the four plywood feeders. Bearings, seen from above: chute to C4, C4 to C3, C3 to
-    # C2. Distances stay those of V2. Chosen by a search over the bearings for the smallest envelope
-    # that keeps V2's handedness, a free camera view and the longest travel round each channel.
-    chain_bearings: tuple[float, float, float] = (95.0, 159.0, 197.0)
+    # Channels of the two short helical feeders. Bearings, seen from above: chute to C4, C4 to C3, C3
+    # to C2. Distances stay those of V2. Chosen by a search over the bearings and the heading of the tube
+    # for the travel round each channel that comes closest to V2, with every part over the plate.
+    chain_bearings: tuple[float, float, float] = (86.0, 176.0, 246.0)
 
     # Mouth of the lift-off cartridge
-    tube_heading: float = 137.0  # plan direction in which the tube climbs towards C2
+    tube_heading: float = 153.0  # plan direction in which the tube climbs towards C2
     tube_tilt: float = 28.0
-    tube_exit_above_plate: float = 246.0
-    tube_exit_radius: float = 105.0  # lower lip of the mouth, from the C2 axis
+    tube_exit_above_plate: float = 251.0
+    tube_exit_radius: float = 90.0  # lower lip of the mouth, from the C2 axis: over C2, and 80 mm pass under its camera
 
     # Loads and drives of the feeders
     repose_moving_deg: float = 40.0  # LEGO in a turning drum rides up to here
-    rubber_mu: float = 0.7
-    ply_mu: float = 0.35  # LEGO on birch, birch on PTFE tape is far less
     nema17_holding_nm: float = 0.4
-    cartridge_litres: float = 3.2  # that still tumble freely; brim-full it holds more
+    cartridge_litres: float = 2.2  # that still tumble freely; brim-full it holds more
 
     def __post_init__(self):
         if self.feeder not in FEEDERS:

@@ -2,7 +2,7 @@
 
 The channels are space claims, not printable parts. Their positions were measured once from the
 public Sorter V2 assembly and are kept here as plain numbers, so the package never needs the
-original CAD files. The four plywood feeders keep V2's channels, drops and centre distances but
+original CAD files. The two short helical feeders keep V2's channels, drops and centre distances but
 swing the chain round the plate to make room for themselves. Local frame: origin on the chute
 centre line at the top of the feeder plate.
 """

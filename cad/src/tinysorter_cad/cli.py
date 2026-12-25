@@ -37,5 +37,5 @@ def main(argv: list[str] | None = None) -> None:
     else:
         from .analysis import report
         from .params import PRESETS
-        with ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool:
+        with ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn")) as pool:
             print(json.dumps(list(pool.map(report, PRESETS)), indent=2))

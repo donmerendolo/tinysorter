@@ -115,7 +115,7 @@ function attribute(data) {
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
 }
-function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all five machines at once
+function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all three machines at once
   if (g.mesh) return g;
   g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh); attribute(bytes(g.v));
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());

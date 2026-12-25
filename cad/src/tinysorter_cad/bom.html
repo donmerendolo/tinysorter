@@ -34,6 +34,8 @@
   .spec, .hint { display: block; font-size: 13px; color: #55636f; }
   tr.have .name { text-decoration: line-through; color: #55636f; }
   input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: #14606b; }
+  h3 { font-size: 15px; margin: 16px 0 6px; }
+  .packs th { font-size: 13px; color: #55636f; font-weight: 600; }
   .wide { overflow-x: auto; background: #fff; border: 1px solid #d5dbe1; }
   #matrix { border: 0; border-collapse: separate; border-spacing: 0; }
   #matrix td, #matrix thead th + th { text-align: right; font-variant-numeric: tabular-nums; }
@@ -53,7 +55,7 @@
     #parts tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
     #parts tr.group { grid-template-columns: 1fr auto; background: #f7f9fa; }
     #parts th, #parts td { border: 0; padding: 0 4px 0 0; }
-    .wide::before { content: "Swipe the table to see all five →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
+    .wide::before { content: "Swipe the table to see all three →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
     #matrix { font-size: 13px; } #matrix th, #matrix td { padding: 6px; } #matrix th:first-child { min-width: 92px; }
     .unit { display: none; }
     .qty { grid-column: 3; grid-row: 1; } .sum { grid-column: 3; grid-row: 2; }
@@ -63,10 +65,10 @@
 </head>
 <body>
 <main id="compare">
-  <div class="bar top"><h1>tinysorter: five feeders, one machine</h1>
+  <div class="bar top"><h1>tinysorter: three feeders, one machine</h1>
     <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a> · <a href="#list">Parts list</a></nav></div>
   <p class="note" id="compareNote"></p>
-  <div class="wide" tabindex="0" role="region" aria-label="Comparison of the five feeders"><table id="matrix"></table></div>
+  <div class="wide" tabindex="0" role="region" aria-label="Comparison of the three feeders"><table id="matrix"></table></div>
   <div class="cards" id="verdicts"></div>
   <p class="note" id="hopper"></p>
 </main>
@@ -91,6 +93,18 @@
     <tbody id="rows"></tbody>
   </table>
   <p id="none" hidden>No part matches. Clear the search or choose all categories.</p>
+  <h2 id="packs">Smart EU pack / kit buying [E]</h2>
+  <p class="note">The same machine, bought in packs where that is cheaper for one machine. The list above stays the exact count.</p>
+  <dl>
+    <div><dt>Piece by piece [E]</dt><dd id="packPieces"></dd></div>
+    <div><dt>Packs and kits [E]</dt><dd id="packTotal"></dd></div>
+    <div><dt>With every further cut [E]</dt><dd id="packFurther"></dd></div>
+  </dl>
+  <table class="packs"><thead><tr><th>Pack or kit</th><th class="num">Pieces</th><th class="num">Pack</th></tr></thead><tbody id="packRows"></tbody></table>
+  <p class="note">Struck through: dearer than the pieces for a single machine, so not counted.</p>
+  <h3>Optional further cuts</h3>
+  <table class="packs"><thead><tr><th>Cut</th><th class="num">Saves</th></tr></thead><tbody id="packCuts"></tbody></table>
+  <p class="note" id="packAdult"></p>
   <h2>Quantities</h2><ul id="quantities"></ul>
   <h2>With a third upper level (3+1)</h2><p class="note" id="deltaNote"></p><ul id="delta"></ul>
   <footer class="note" id="estimate"></footer>
@@ -161,6 +175,16 @@ function render() {
     ...Object.entries(l.other_beds).map(([k, n]) => `${k}: ${n} blanks of 400 × 300 mm. Never PVC: the laser turns it into chlorine gas`),
     `Printed parts at 60 % solid: ${t.printed_g.PLA} g PLA and ${t.printed_g.PETG} g PETG, ABS or ASA, V2 channels not included`,
     `Screws and nuts: ${t.fasteners}, none of them a heat-set insert`];
+  const k = v.packs, line = (parent, name, note, off, ...figures) => {
+    const tr = add(parent, "tr", off ? "have" : ""), td = add(tr, "td");
+    add(td, "span", "name", name); add(td, "span", "hint", note);
+    figures.forEach(f => add(tr, "td", "num", eur(f)));
+  };
+  $("packPieces").textContent = eur(k.per_piece_eur); $("packTotal").textContent = eur(k.pack_eur); $("packFurther").textContent = eur(k.further_eur);
+  $("packRows").replaceChildren(); $("packCuts").replaceChildren();
+  k.lines.forEach(x => line($("packRows"), x.name, x.note, !x.used, x.instead_of_eur, x.eur));
+  k.further.forEach(x => line($("packCuts"), (x.adult_only ? "Adult-only prototype: " : "") + x.name, x.note, false, x.saves_eur));
+  $("packAdult").textContent = `The adult-only bench-test cut (without guard and interlock) is not in the totals above; with it the total would be ${eur(k.adult_prototype_eur)}. Never cut costs on or substitute the certified external 24 V 120 W power supply, and never leave the guard out in a classroom.`;
   $("quantities").replaceChildren(); lines.forEach(x => add($("quantities"), "li", "", x));
   totals();
 }
@@ -179,6 +203,7 @@ const FIGURES = [
   ["Hopper, L", c => c.litres.toFixed(1), more],
   ["Feeder, EUR [E]", c => c.feeder_eur.toFixed(0), less],
   ["Whole machine, EUR [E]", c => c.total_eur.toFixed(0), less],
+  ["In packs and kits, EUR [E]", c => c.pack_eur.toFixed(0), less],
   ["New prints for the feeder, g", c => c.feeder_print_g, less, c => `${c.feeder_print_h} h [E]`],
   ["V2 prints, g [E]", c => c.v2_print_g, less, c => `${c.v2_print_h} h`],
   ["Parts over 235 mm", c => count(c.over_235mm), less, c => list(c.over_235mm)],
@@ -208,9 +233,9 @@ function compare() {
     }
   }
   $("compareNote").textContent = `v${BOM.version}. Counted on the 3D model, except prices and V2 masses, which are estimates [E]. `
-    + `Feeder price: what this machine costs above the parts that all five share. Print time: ${BOM.print_g_per_hour} g/h; `
+    + `Feeder price: what this machine costs above the parts that all three share. Print time: ${BOM.print_g_per_hour} g/h; `
     + `every machine also needs ${all[0].machine_print_g} g (${all[0].machine_print_h} h) of prints below the feeder. `
-    + "Beds are 400 × 300 mm. The cards are judgements: nothing has been built.";
+    + "Beds are 400 × 300 mm. Every new print is laid out to need no support. The cards are judgements: nothing has been built.";
   $("hopper").textContent = BOM.c1_plywood_hopper;
 }
 function fillCategories() {

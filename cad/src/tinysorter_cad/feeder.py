@@ -1,8 +1,8 @@
-"""Everything that stands on the feeder plate: one of five bulk feeders and the V2 channels.
+"""Everything that stands on the feeder plate: one of three bulk feeders and the V2 channels.
 
-`c1_c4` is V2 as published, all of it space claims. The other four are new, laser-cut feeders that
-drop into the same C2: see the module of each one. Local frame: origin on the chute centre line at
-the top of the feeder plate.
+`c1_c4` is V2 as published, all of it space claims. The other two are short, laser-cut helical feeders
+that drop into the same C2: see `short_helical.py`. Local frame: origin on the chute centre line at the
+top of the feeder plate.
 """
 
 from collections import defaultdict
@@ -12,23 +12,17 @@ from build123d import Compound, Cone, Face, Location, Plane, Pos, RigidJoint
 
 from .bins import grow
 from .channels import build_channel, channel_center, channel_names, laser_stands, stand
-from .cleated_belt import cleated_belt
 from .core import MID, MIN, group, part
-from .flatpack_helical import flatpack_helical, tube_frame
-from .paddle_wheel import paddle_wheel
 from .panels import Kit, pack
 from .params import SorterConfig
-from .step_feeder import step_feeder
-
-KITS = {"step_feeder": step_feeder, "paddle_wheel": paddle_wheel, "flatpack_helical": flatpack_helical,
-        "cleated_belt": cleated_belt}
+from .short_helical import short_helical, table_sieve, tube_frame
 
 
 def kits(cfg: SorterConfig) -> dict[str, Kit]:
     """The new feeder and the two stands, by the name of their node in the tree."""
     if not laser_stands(cfg):
         return {}
-    return {cfg.feeder: KITS[cfg.feeder](cfg), "c2_stand": stand(cfg, "C2"), "c3_stand": stand(cfg, "C3")}
+    return {cfg.feeder: short_helical(cfg), "c2_stand": stand(cfg, "C2"), "c3_stand": stand(cfg, "C3")}
 
 
 def plate_bolts(cfg: SorterConfig) -> list[tuple[float, float, float]]:
@@ -37,21 +31,20 @@ def plate_bolts(cfg: SorterConfig) -> list[tuple[float, float, float]]:
 
 
 def tilted_frame(cfg: SorterConfig) -> Plane:
-    """Along the tube of the cartridge, for measuring its parts; level for every other feeder."""
-    if cfg.feeder != "flatpack_helical":
+    """Along the tube of the cartridge, for measuring its parts; level for C1–C4."""
+    if not laser_stands(cfg):
         return Plane.XY
-    return Plane(flatpack_helical(cfg).place * tube_frame(cfg).location)
+    return Plane(short_helical(cfg).place * tube_frame(cfg).location)
 
 
 @lru_cache(maxsize=8)
 def feeder_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
     """Laser sheets of the feeder and its stands, nested, by file name. The name ends in the
-    thickness, after the material if that is not birch. The grate has a sheet of its own."""
+    thickness, after the material if that is not birch. The sieve is a tool with a sheet of its own."""
     beds: dict[tuple[str, str], list[Face]] = defaultdict(list)
     for name, kit in kits(cfg).items():
         for label, t, material, sketch in kit.sketches():
             file = "feeder_stands" if name.endswith("_stand") else cfg.feeder
-            file += "_grate" if label == "grate" else ""
             stock = f"{t:g}mm" if material == "ply" else f"{material}_{t:g}mm"
             face = grow(sketch, cfg.kerf / 2)
             face.label = label
@@ -61,6 +54,10 @@ def feeder_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         sheets = pack(faces)
         for i, sheet in enumerate(sheets, start=1):
             out[f"{file}_{i}_{stock}" if len(sheets) > 1 else f"{file}_{stock}"] = sheet
+    if laser_stands(cfg):
+        sieve = grow(table_sieve(), cfg.kerf / 2)
+        sieve.label = "table_sieve"
+        out["table_sieve_3mm"] = [sieve]
     return out
 
 

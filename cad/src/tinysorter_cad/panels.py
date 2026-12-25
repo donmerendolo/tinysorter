@@ -1,14 +1,14 @@
-"""Flat laser-cut boards that slot and bolt together: the toolkit of the plywood feeders.
+"""Flat laser-cut boards that slot and bolt together: the toolkit of the short feeders and the stands.
 
 A board is one 2D sketch. The solid and the DXF both come from it, so a slot cannot be in one and
 not in the other. Boards meet at right angles with tabs, and are pulled together by M3 screws whose
 nuts sit in T-shaped slots, so nothing is glued and every board can be cut again on its own.
 """
 
-from math import ceil, pi, sqrt
+from math import ceil, sqrt
 from random import Random
 
-from build123d import Axis, Circle, Edge, Face, Location, Plane, Pos, Solid, Vector, Wire, extrude, make_hull
+from build123d import Axis, Circle, Edge, Face, Location, Plane, Pos, Solid, Vector, Wire, extrude
 
 from .core import box, cap_screw, countersink, csk_screw, cyl, nut, part, polygon, tube
 from .params import SorterConfig
@@ -79,13 +79,6 @@ def upright(a: Vector, b: Vector, t: float) -> Plane:
     along = (b - a).normalized()
     normal = along.cross(Vector(0, 0, 1))
     return Plane(origin=a - normal * (t / 2), x_dir=along, z_dir=normal)
-
-
-def ramp(start, end, t: float) -> Plane:
-    """[x, distance along the slope], for a board whose upper face passes through two points (y, z)."""
-    along = Vector(0, end[0] - start[0], end[1] - start[1]).normalized()
-    up = Vector(1, 0, 0).cross(along)
-    return Plane(origin=Vector(0, *start) - up * t, x_dir=(1, 0, 0), z_dir=up)
 
 
 class Board:
@@ -292,24 +285,6 @@ class Kit:
             p = (self.place * Pos(x, y, 0)).position
             out.append((p.X, p.Y, r))
         return out
-
-
-BELT_CENTRES = 99.2  # of the closed belt 280-2GT-6 on 20 and 60 teeth
-
-
-def belt_drive(kit: Kit, at, toward) -> None:
-    """3:1 belt: 60 teeth on an 8 mm shaft at `at`, 20 on the shaft of a NEMA 17 that lies `toward`."""
-    big, small = 60 / pi, 20 / pi
-    axis = Plane(origin=at, x_dir=toward, z_dir=(1, 0, 0))
-    pulley = tube(big, 4, 0, 8) + tube(10, 4, 7, 15)
-    little = Pos(BELT_CENTRES, 0, 0) * (tube(small, 2.5, 0, 8) + tube(7, 2.5, 7, 14))
-
-    def loop(grow):
-        return make_hull([*Circle(big + grow).edges(), *(Pos(BELT_CENTRES, 0) * Circle(small + grow)).edges()])
-
-    band = Pos(0, 0, 1) * extrude(loop(1.4) - loop(0.05), amount=6)
-    kit.add(part(axis * pulley, "pulley_60t", "aluminium"), part(axis * little, "pulley_20t_5mm", "aluminium"),
-            part(axis * band, "belt_280_2gt", "belt"))
 
 
 # Sheets ---------------------------------------------------------------------------

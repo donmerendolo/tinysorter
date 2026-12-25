@@ -11,6 +11,8 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+.ruff_cache/
+.pytest_cache/
 
 # Node and build artifacts
 node_modules/

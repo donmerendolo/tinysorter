@@ -3,11 +3,11 @@
 from dataclasses import dataclass
 from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
 
-from build123d import Compound, Location, Plane, Pos, Shape, Solid, Vector, Vertex
+from build123d import Compound, GeomType, Location, Plane, Pos, Shape, Solid, Vector, Vertex
 from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt
 from nanocct.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
-from . import cleated_belt, flatpack_helical, paddle_wheel, step_feeder
+from . import short_helical as short
 from .assembly import build_sorter, sub
 from .bins import (
     BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, forward_payload,
@@ -18,7 +18,7 @@ from .chute import hood_throat, open_flap_face
 from .core import MATERIALS, box, leaves
 from .drum import deck_sides, hub, top_collar
 from .export import laser_sheets
-from .feeder import kits, plate_bolts
+from .feeder import kits, plate_bolts, tilted_frame
 from .frame import motor_axis
 from .params import PRESETS, SorterConfig
 
@@ -163,7 +163,43 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
                 on_face = face.is_inside(p)  # slower, so only asked about candidates
                 if on_face and min(w.distance_to(Vertex(*p)) for w in face.wires()) >= 0.3:
                     best, spot = rays.WParameter(1), tuple(round(v, 1) for v in p)
-    return best, spot
+    return round(best, 6), spot
+
+
+# Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed.
+# The two parts of the short cartridges are given in the frame of their kit: x is the heading of the tube.
+PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
+    "motor_bracket": (0, 0, -1), "tensioner_slide": (0, 0, -1), "bearing_housing": (0, 0, 1),
+    "as5600_holder": (0, 0, -1), "top_collar": (0, 0, 1), "magnet_cap": (0, 0, -1),
+    "drive_wheel_188t": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1),
+    "chute_flange_left": (1, 0, 0), "chute_flange_right": (1, 0, 0), "chute_bracket": (1, 0, 0),
+    "flap_panel": (0, 0, -1), "servo_standoff": (0, 1, 0),
+    "discharge_guide": short.GUIDE_UP, "drive_pinion": short.PINION_UP,
+}
+STEEPEST = -0.71  # 45 deg, with a little room for rounding; 1 deg more on the facets of curved faces
+BRIDGED_BORE = 4.0  # radius of a level hole that any printer closes without support
+
+
+def unsupported(solid: Shape, up, above: float = 0.8) -> list[tuple[str, float, tuple]]:
+    """Faces that would need support when `up` is up on the print bed: kind, mm2 and place of all that
+    face down by more than 45 deg, start more than `above` mm over the bed and measure over 10 mm2.
+    Curved faces are judged facet by facet, and level holes of up to 8 mm are let through."""
+    up = Vector(*up).normalized()
+    floor = min(v.dot(up) for v in solid.tessellate(0.1, 0.1)[0]) + above
+    found = []
+    for face in solid.faces():
+        points, facets = face.tessellate(0.02, 0.05)
+        if face.geom_type == GeomType.CYLINDER and face.radius <= BRIDGED_BORE:
+            continue
+        area, limit = 0.0, STEEPEST if face.geom_type == GeomType.PLANE else -0.72
+        for corners in facets:
+            p, q, r = (points[i] for i in corners)
+            normal = (q - p).cross(r - p)
+            if normal.length > 1e-9 and normal.dot(up) < limit * normal.length and (p + q + r).dot(up) / 3 > floor:
+                area += normal.length / 2
+        if area > 10:
+            found.append((face.geom_type.name.lower(), round(area, 1), tuple(round(v, 1) for v in face.center())))
+    return found
 
 
 def hook_ring_ligament(cfg: SorterConfig) -> float:
@@ -283,40 +319,28 @@ def ball_path_bottom(cfg: SorterConfig, diameter: float, step: float = 4.0) -> l
 
 
 def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 4.0) -> list[Vector]:
-    """Centre of a ball that leaves a plywood feeder, down to the rotor of C2: along the apron, the
-    chute or the crests of the helix, or round the upper roller of the belt. The last leg is an
-    assumed fall line. In the paddle wheel it starts at the clear pane."""
-    r, c2 = diameter / 2 + PLAY, channel_center(cfg, "C2")
-    ground = c2.Z + 18 + r
-    where = Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * Location((c2.X, c2.Y, 0))
+    """Centre of a ball that goes through a cartridge and falls into C2. The cartridge stands still, so the
+    ball runs along its helix, just ahead of a flight, until that has turned it to the mouth. It leaves near the
+    lowest line, tips over the lip and passes under the camera ring; the last leg is an assumed fall line."""
+    r, frame, low = diameter / 2 + PLAY, short.tube_frame(cfg), 185.0
+    start, z0, rise, free = short.helix(cfg)
+    lead = r / cos(atan2(rise, 2 * pi * (free - r))) + 6
 
-    def slide(x, start, lip):  # along a slope and round its edge
-        fall = atan2(start[1] - lip[1], lip[0] - start[0])
-        off = Vector(0, sin(fall), cos(fall)) * r
-        edge = Vector(x, *lip)
-        path = [Vector(x, *start) + off, edge + off]
-        path += [edge + Vector(0, sin(a), cos(a)) * r for a in (fall + (pi / 2 - fall) * k / 24 for k in range(1, 25))]
-        return [*path, Vector(x, min(-54, path[-1].Y + 4), ground)]
+    def inside(angle, z, radius):
+        return frame.from_local_coords(Vector(radius * cos(radians(angle)), radius * sin(radians(angle)), z))
 
-    if cfg.feeder == "step_feeder":
-        path = slide(0, step_feeder.APRON, step_feeder.LIP)
-    elif cfg.feeder == "paddle_wheel":
-        start = -140.0
-        path = slide(sum(paddle_wheel.CHUTE) / 2, (start, paddle_wheel.chute_floor(start)), paddle_wheel.LIP)
-    elif cfg.feeder == "cleated_belt":
-        off, (y, z) = cleated_belt.ROLLER + cleated_belt.BAND + r, cleated_belt.HEAD
-        climb = cleated_belt.CLIMB
-        lean = [-climb + (climb + radians(48)) * k / 12 for k in range(13)]
-        path = [Vector(0, y - 120 * cos(climb) + off * sin(lean[0]), z - 120 * sin(climb) + off * cos(climb))]
-        path += [Vector(0, y + off * sin(a), z + off * cos(a)) for a in lean]
-        path += [Vector(0, -73, 280), Vector(0, -56, 244), Vector(0, -55, ground)]
-    else:
-        where *= Location((0, 0, 0), (0, 0, cfg.tube_heading))
-        frame, a = flatpack_helical.tube_frame(cfg), radians(25)  # up the side that the tube lifts
-        off = flatpack_helical.FLIGHT_IN - r
-        path = [frame.from_local_coords(Vector(-off * cos(a), -off * sin(a), flatpack_helical.LENGTH + z))
-                for z in (-150, 26)]
-        path += [Vector(-72, 32, ground + 66), Vector(-54, 42, ground + 32), Vector(-46, 46, ground)]
+    turns = (short.LENGTH - 20 - lead - z0) // rise + (start - low) % 360 / 360
+    while z0 + rise * turns + lead > short.LENGTH - 5:
+        turns -= 1
+    n = ceil(turns * 72)
+    path = [inside(low + 360 * turns * (1 - k / n), z0 + rise * turns * k / n + lead, free - r) for k in range(n + 1)]
+    lip = inside(low, short.LENGTH, short.LIP if free == short.COMB_IN else free)
+    over = (inside(low, short.LENGTH, 0) - lip).normalized()
+    path += [lip + over * r - frame.z_dir * 6]
+    path += [lip + (over * cos(a) + Vector(1, 0, 0) * sin(a)).normalized() * (r + 1.5 * sin(a)**4) for a in (radians(5 * k) for k in range(19))]
+    ground = channel_center(cfg, "C2").Z + 18 + r
+    path += [Vector(path[-1].X, path[-1].Y, ground + 14), Vector(min(path[-1].X, -57), path[-1].Y, ground)]
+    where = Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * short.place(cfg)
     return [(where * Pos(*p)).position for p in _resample(path, step)]
 
 
@@ -440,37 +464,22 @@ def hook_load(cfg: SorterConfig, spec: BinSpec) -> float:
 # Bulk feeders: capacity and drives ---------------------------------------------
 
 def hopper_litres(cfg: SorterConfig) -> float:
-    """What the hopper holds, level with its rim. For the cartridge, what still tumbles freely."""
+    """What the hopper of C1 holds, level with its rim. For a cartridge, what still tumbles freely."""
     if cfg.feeder == "c1_c4":  # inside of the bulk cap
         height = cfg.c1_rim_above_plate - V2_CHANNELS["C1"][1] - cfg.channel_height
         return round(pi * height * (115**2 + 115 * 120 + 120**2) / 3 / 1e6, 1)
-    if cfg.feeder == "flatpack_helical":
-        return cfg.cartridge_litres
-    if cfg.feeder == "step_feeder":
-        f, (low, high) = step_feeder, step_feeder.BAFFLE
-        (y0, z0), (y1, z1) = f.FLOOR
-        width = 2 * f.HALF
+    return cfg.cartridge_litres
 
-        def depth(y):
-            floor = z0 + (y - y0) * (z1 - z0) / (y1 - y0)
-            if y < low[0]:
-                return f.RIM - floor
-            board = low[1] + (y - low[0]) * (high[1] - low[1]) / (high[0] - low[0])
-            return f.RIM - board + low[1] - (y - low[0]) * tan(radians(cfg.repose_deg)) - floor
-    elif cfg.feeder == "paddle_wheel":
-        f, width = paddle_wheel, 2 * paddle_wheel.HOPPER
-        y0, y1 = f.REAR + f.THIN, f.WALL - f.T
 
-        def depth(y):
-            return f.RIM - f.FLOOR_LOW - (y1 - y) * tan(radians(f.FLOOR_SLOPE))
-    else:
-        f, width = cleated_belt, 2 * (cleated_belt.HALF - cleated_belt.T)
-        y0, y1 = f.REAR, f.SEAM
-
-        def depth(y):
-            return f.RIM - (f.over_belt(y, f.ROLLER + f.BAND + f.CLEAT / 2) if y > f.TAIL[0] else f.TAIL[1])
-    n = 200
-    return round(sum(depth(y0 + (y1 - y0) * (i + 0.5) / n) for i in range(n)) * (y1 - y0) / n * width / 1e6, 1)
+def litres_to_the_lip(cfg: SorterConfig) -> float:
+    """What lies still in the cartridge on its cradle before the first piece slides out over the lip,
+    the volume of the helix not taken off."""
+    r, a, n, total = short.LIP, radians(cfg.tube_tilt), 400, 0.0
+    for i in range(n):
+        z = short.T + (short.LENGTH - short.T) * (i + 0.5) / n
+        half = acos(max(-1.0, min(1.0, 1 - (short.LENGTH - z) * tan(a) / r)))  # of the segment under the level
+        total += r * r * (half - sin(half) * cos(half)) * (short.LENGTH - short.T) / n
+    return round(total / 1e6, 1)
 
 
 def channel_travel(cfg: SorterConfig) -> dict[str, int]:
@@ -479,79 +488,53 @@ def channel_travel(cfg: SorterConfig) -> dict[str, int]:
     return {n: round(travel(cfg, n, (spot.X, spot.Y) if n == "C2" and spot else None)) for n in ("C2", "C3", "C4")}
 
 
-def _kilograms(solids) -> float:
-    return sum(solid_props(s, MATERIALS[s.mat].density).mass for s in solids)
+def gear_drive(cfg: SorterConfig) -> dict:
+    """Can the pinion turn the loaded cartridge, and does gravity keep the teeth together?
 
-
-def friction_drive(cfg: SorterConfig, mu: float | None = None) -> dict:
-    """Can one rubber roller of the four turn the loaded cartridge under gravity alone?
-
-    LEGO rides up the wall to its angle of repose in motion, so its weight acts off centre. The
-    driven roller must supply that moment plus rolling drag through friction, with only the share
-    of the weight that rests on its hoop. Both senses of rotation are solved, the worse reported."""
-    f, mu = flatpack_helical, cfg.rubber_mu if mu is None else mu
-    tilt, a, r = radians(cfg.tube_tilt), radians(f.CONTACT), f.HOOP / 1000
-    frame = f.place(cfg) * f.tube_frame(cfg).location
-    solids = [s for pair in [kits(cfg)[cfg.feeder].units()["helical_cartridge"]] for some in pair for s in some]
-    props = sum((solid_props(s.moved(frame.inverse()), MATERIALS[s.mat].density) for s in solids), MassProps())
+    LEGO rides up the wall to its angle of repose in motion, so its weight acts off centre. The pinion
+    supplies that moment plus rolling drag through its teeth, whatever dust lies on them. The teeth push
+    the hoop away with the tangent of their pressure angle; only the share of the weight that rests on
+    the pinion holds it down. Both senses of rotation are solved and the worse one is reported."""
+    tilt, a, r = radians(cfg.tube_tilt), radians(short.CONTACT), short.HOOP / 1000
+    frame = tilted_frame(cfg)
+    solids = [s for some in kits(cfg)[cfg.feeder].units()["helical_cartridge"] for s in some]
+    props = sum((solid_props(s.moved(frame.location.inverse()), MATERIALS[s.mat].density) for s in solids), MassProps())
     lego_kg = cfg.cartridge_litres * cfg.lego_density_kg_l
     # the load fills a segment of the bore; its level surface puts more of it at the low end
-    bore, length = f.BORE / 1000, f.LENGTH / 1000
+    bore, length = short.LIP / 1000, short.LENGTH / 1000
     area = cfg.cartridge_litres / 1000 / length
     lo, hi = 0.0, pi
     for _ in range(50):
         half = (lo + hi) / 2
         lo, hi = (half, hi) if bore**2 * (half - sin(half) * cos(half)) < area else (lo, half)
     centroid = 2 * bore * sin(half)**3 / (3 * (half - sin(half) * cos(half)))
-    lego_z = f.LENGTH * 0.38  # assumed centre of the load along the tube
+    lego_z = short.LENGTH * 0.38  # assumed centre of the load along the tube
     lego, own = lego_kg * G * cos(tilt), props.mass * G * cos(tilt)
-    share = (lego * lego_z + own * props.cog.Z) / (lego + own) / (f.HOOP_Z + 3)
     weight, axial = lego + own, (lego_kg + props.mass) * G * sin(tilt)
+
+    def share(load):  # of the weight on the geared hoop, over the rollers of the closed end
+        return (load * lego_z + own * props.cog.Z) / (load + own) / (short.HOOP_Z + 3)
+
     needed = (lego * centroid * sin(radians(cfg.repose_moving_deg)) + 0.02 * weight / cos(a) * r
-              + 0.05 * axial * f.FLANGE / 1000)
+              + 0.05 * axial * short.FLANGE / 1000)
     pull = needed / r
-    normal = min(((weight - s * pull * sin(a)) / cos(a) + s * pull * cos(a) / sin(a)) / 2
-                 for s in (1, -1)) * share
-    motor = pull * f.ROLLER / 1000
+    held = min(((weight - s * pull * sin(a)) / cos(a) + s * pull * cos(a) / sin(a)) / 2
+               for s in (1, -1)) * share(lego)
+    motor = pull * short.ROLLER / 1000 / 0.9  # efficiency of one open pair of printed on wooden teeth
     return {
-        "cartridge_kg": round(props.mass, 2), "lego_kg": round(lego_kg, 2), "mu": mu,
-        "weight_on_driven_hoop": round(share, 2),
+        "cartridge_kg": round(props.mass, 2), "lego_kg": round(lego_kg, 2),
+        "centre_of_gravity_along_tube_mm": round(props.cog.Z, 1),
+        "gear_ratio": short.TEETH / short.PINION, "gear_module_mm": short.MODULE,
+        "weight_on_geared_hoop": round(share(lego), 2),
         "torque_needed_nm": round(needed, 2),
-        "torque_before_slip_nm": round(mu * normal * r, 2),
-        "slip_margin": round(mu * normal / pull, 2),
+        "tooth_force_n": round(pull, 1),
+        "slip_margin": "no limit: toothed, dust has no effect",
+        "weight_on_pinion_n": round(held, 1),
+        "teeth_hold_down_margin": round(held / (pull * tan(short.PRESSURE)), 1),
         "thrust_n": round(axial, 1),
         "nema17_torque_needed_nm": round(motor, 3),
         "nema17_margin": round(cfg.nema17_holding_nm * cfg.dynamic_torque_fraction / motor, 2),
     }
-
-
-def feeder_drive(cfg: SorterConfig) -> dict:
-    """Torque asked of the motor of each plywood feeder against half its holding torque. The LEGO
-    loads are assumptions, said in the keys; the masses of the parts are measured."""
-    if cfg.feeder == "flatpack_helical":
-        return friction_drive(cfg)
-    kit, usable = kits(cfg)[cfg.feeder], cfg.nema17_holding_nm * cfg.dynamic_torque_fraction
-    if cfg.feeder == "step_feeder":
-        solids = [s for some in kit.units()["steps"] for s in some]
-        lone = _kilograms(s for s in solids if s.kind.startswith(("step_2", "yoke_2")))
-        pair = _kilograms(s for s in solids if s.kind.startswith(("step_1", "step_3", "yoke_1")))
-        load, drag = 0.15, 6.0  # kg of LEGO on two treads; N on tape, slots and against the heap
-        force = (pair + load - lone) * G + drag
-        torque, extra = force * step_feeder.STROKE / 2000 / 3 / 0.9, {
-            "moving_kg": [round(pair, 2), round(lone, 2)], "lego_on_treads_kg": load, "drag_n": drag}
-    elif cfg.feeder == "paddle_wheel":
-        load = 0.4  # kg of LEGO that rides up on one side, at 0.6 of the radius of the shell
-        rim = load * G * 0.6 * paddle_wheel.SHELL / paddle_wheel.RADIUS + 0.5
-        torque, extra = rim * paddle_wheel.TIRE / 1000, {
-            "lego_riding_kg": load, "rim_pull_n": round(rim, 1), "roller_preload_n": round(1.5 * rim / cfg.rubber_mu, 1)}
-    else:
-        heap = hopper_litres(cfg) * cfg.lego_density_kg_l
-        climb, load = cleated_belt.CLIMB, 0.25  # kg between the cleats
-        # carried load, heap sheared over the belt, and the belt on its bed and rollers
-        pull = load * G * (sin(climb) + cfg.ply_mu * cos(climb)) + 0.6 * heap * G * cos(climb) + 4
-        torque, extra = pull * (cleated_belt.ROLLER + cleated_belt.BAND) / 1000 / 3 / 0.9, {
-            "lego_on_cleats_kg": load, "belt_pull_n": round(pull, 1)}
-    return extra | {"nema17_torque_needed_nm": round(torque, 3), "nema17_margin": round(usable / torque, 2)}
 
 
 # Report ------------------------------------------------------------------
@@ -566,12 +549,12 @@ def tipping(cfg: SorterConfig, props: MassProps, push_height: float) -> dict:
 
 
 def loading_height(sorter: Compound) -> float:
-    """Where the LEGO goes in: the rim of the C1 cap or the pre-screen. For the cartridge, which is
+    """Where the LEGO goes in: the rim of the C1 cap. For a cartridge, which is
     filled on a table, the height its bottom has to be lifted to."""
     parts = [s for s in leaves(sub(sorter, "feeder"))]
     if any(s.kind == "cartridge_end" for s in parts):
         return min(s.bounding_box().min.Z for s in parts if s.kind.startswith("cartridge"))
-    return next(s for s in parts if s.kind in ("C1_bulk_cap", "grate")).bounding_box().max.Z
+    return next(s for s in parts if s.kind == "C1_bulk_cap").bounding_box().max.Z
 
 
 def bin_mouth(cfg: SorterConfig) -> dict:
@@ -680,8 +663,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
     out["hopper_litres"] = hopper_litres(cfg)
     out["channel_travel_deg"] = channel_travel(cfg)
     if laser_stands(cfg):
-        out["feeder_drive"] = feeder_drive(cfg)
+        out["feeder_drive"] = gear_drive(cfg)
+        out["litres_to_the_lip"] = litres_to_the_lip(cfg)
         out["feeder_plate_holes_x_y_d_mm"] = [[round(v, 1) for v in (x, y, 2 * r)] for x, y, r in plate_bolts(cfg)]
-    if cfg.feeder == "flatpack_helical":
-        out["friction_drive_dusty_rubber"] = friction_drive(cfg, mu=0.4)
     return out

@@ -2,7 +2,7 @@
 
 **A smaller, lower-cost LEGO sorting machine for educational robotics, school clubs and hobbyists.**
 
-> **Status: parametric CAD v0.8 (pre-prototype)** (December 2026). No machine has been built or physically tested yet. This repository holds the engineering analysis, real-data part study, cost breakdown, and a parametric `build123d` model (`2+1` baseline, **5 bulk-feeder presets**: `c1_c4`, `step_feeder`, `paddle_wheel`, `flatpack_helical`, `cleated_belt`) with laser-cut C2/C3 stands, complete fasteners (**zero heat-set inserts**), laser/FDM fillets, **42 laser DXFs** (`41/42` fit `400 × 300 mm`), STEP AP242, a CAD-derived interactive BOM with 5-feeder comparison (`475–490 € [E]`), an offline WebGL 2 viewer, and **220 automated checks (0 warnings)**. Browse online via [GitHub Pages](https://donmerendolo.github.io/tinysorter/) (3D viewer, BOM & DXFs).
+> **Status: parametric CAD v0.9 (pre-prototype)** (December 2026). No machine has been built or physically tested yet. This repository holds the engineering analysis, real-data part study, cost breakdown, and a parametric `build123d` model (`2+1` baseline, **3 bulk-feeder presets**: `c1_c4`, `short_stave_helical`, `short_rolled_helical`) with laser-cut C2/C3 stands, geared `84T/20T` birch hoop + PETG pinion drive, **100% support-free FDM prints (`0 mm²` overhang)**, complete fasteners (**zero heat-set inserts**), laser/FDM fillets, **25 laser DXFs** (`24/25` fit `400 × 300 mm`), STEP AP242, a CAD-derived interactive BOM with 3-feeder comparison and EU pack/kit totals (`474–475 €` single-item / `415–417 €` packs / `~380 €` optional cuts `[E]`), an offline WebGL 2 viewer, and **198 automated checks (0 warnings)**. Browse online via [GitHub Pages](https://donmerendolo.github.io/tinysorter/) (3D viewer, BOM & DXFs).
 
 ## What it is
 
@@ -50,7 +50,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | What rotates | Active chute with servo, PCB and ribbon per layer | Passive bin drum on a rotating 2020 shaft (nothing electrical) |
 | Rotation | 350° max, hard stop | Continuous 360°, shortest path |
 | Levels & bins | 12 or 18 per layer, up to 10 layers | **2+1 levels**, **28** modular bins (`2 × 8×45° + 12×30°` at `Ø600`; `3+1` tested) |
-| Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.16 m** with C1 (**0.67 m** seat with lift-off helical cartridge) |
+| Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.16 m** with C1 (**0.76 m** seat with short lift-off helical cartridge) |
 | Computer | Dedicated Orange Pi 5 | Existing laptop |
 
 ## The seven design principles
@@ -73,7 +73,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | Drum `4+1`, Economy (catalog) | 30 | 647 USD · 705 EUR | 21.6 USD · 23.5 EUR | 437 USD · 468 EUR (reuse) |
 | Drum `4+1`, Ergonomic (catalog) | 40 | 876 USD · 999 EUR | 21.9 USD · 25.0 EUR | 629 USD · 697 EUR (reuse) |
 | **`3+1` NEMA 23, smart EU/global sourcing** `[E]` | **32 or 40** | **~310–350 EUR** *(all new, VAT incl.)* | **~8–11 EUR** | *~240–280 EUR (optimistic stretch: reuse + group buy)* |
-| **CAD `v0.8` `2+1` BOM** (`c1_c4` / `flatpack_helical`, [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html)) `[E]` | **28** | **475–490 EUR** *(single-item retail, incl. guard)* | **~17 EUR** | **~383–433 EUR** *(verified EU packs/kits: 5-pack NEMA 17, board+drivers, 3-pack OV9732, full 3 mm poplar sheet)* |
+| **CAD `v0.9` `2+1` BOM** (`c1_c4` / `short_stave_helical` / `short_rolled_helical`, [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html)) `[E]` | **28** | **474–475 EUR** *(single-item retail, incl. guard & certified PSU)* | **~17 EUR** | **415–417 EUR** *(EU packs/kits; **~380 EUR** with optional cuts; certified PSU non-negotiable)* |
 
 - The **whole-pack catalog benchmark** reproduces V2's buying assumptions (often Amazon-heavy whole packs) for apples-to-apples comparison. USD excludes tax; EUR includes 21% VAT. Estimates carry ±20% error and exclude printer, tools and shipping.
 - The **smart EU/global sourcing** estimate replaces Amazon links with StepperOnline, Motedis, TME/Reichelt (certified Mean Well 24 V 120 W PSU), official AliExpress/LCSC modules, local cut sheet goods and bulk ~11 EUR/kg PLA. The ~240–280 EUR stretch scenario requires existing offcuts/filament and group buying across 2–3 teams and is **not** a baseline promise.
@@ -90,7 +90,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | Check real LEGO part sizes, colors and bin sizing | [04 · Real part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
 | Understand Sorter V2 under the hood | [01 · Technical and cost audit of Sorter V2](docs/research/01-sorter-v2-audit.md) |
 | Read the earlier 1-layer proposal | [ADR 0001](docs/adr/0001-fll-scope-and-design-principles.md) and [02 · Design principles and cost impact](docs/research/02-design-principles-and-cost-impact.md) |
-| Follow session-by-session progress | [Devlog 001](docs/devlog/001-kickoff-and-research.md), [002](docs/devlog/002-inverted-drum-concept-and-redesign.md), [003](docs/devlog/003-parametric-cad-v01-to-v03.md), [004](docs/devlog/004-cad-v04-manufacturable-detail.md), [005](docs/devlog/005-cad-v05-two-plus-one-and-split-chute.md), [006](docs/devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md), [007](docs/devlog/007-cad-v07-fasteners-fillets-and-bom.md) and [008 · CAD v0.8](docs/devlog/008-cad-v08-five-feeder-comparison.md) |
+| Follow session-by-session progress | [Devlog 001](docs/devlog/001-kickoff-and-research.md), [002](docs/devlog/002-inverted-drum-concept-and-redesign.md), [003](docs/devlog/003-parametric-cad-v01-to-v03.md), [004](docs/devlog/004-cad-v04-manufacturable-detail.md), [005](docs/devlog/005-cad-v05-two-plus-one-and-split-chute.md), [006](docs/devlog/006-cad-v06-hub-dxf-and-belt-tensioner.md), [007](docs/devlog/007-cad-v07-fasteners-fillets-and-bom.md), [008](docs/devlog/008-cad-v08-five-feeder-comparison.md) and [009 · CAD v0.9](docs/devlog/009-cad-v09-short-helicals-support-free-and-packs.md) |
 | Track the multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Check licenses, credits and commercial limits | [ATTRIBUTION.md](ATTRIBUTION.md) |
 

@@ -22,6 +22,7 @@ from .drum import (
     assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
 )
 from .feeder import feeder_sheets
+from .frame import motor_shim_sketch
 from .params import FEEDERS, PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
@@ -79,7 +80,7 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         "bottom_deck_6mm": panels(("bottom_deck", deck), width=610),
         "deck_ribs_6mm": panels(*ribs, width=398),
         "hub_rings_3mm": hub_rings,
-        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), width=298),
+        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch(cfg)), width=298),
         **feeder_sheets(cfg),
     }
 
