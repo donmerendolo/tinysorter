@@ -14,10 +14,34 @@ from .params import SorterConfig
 SUBASSEMBLIES = ("frame", "shaft_and_drive", "drum", "chute", "feeder")
 
 
-@lru_cache(maxsize=6)
+@lru_cache(maxsize=None)
+def _frame(cfg: SorterConfig) -> Compound:
+    return build_frame(cfg)
+
+
+@lru_cache(maxsize=None)
+def _drive(cfg: SorterConfig) -> Compound:
+    return build_drive(cfg)
+
+
+@lru_cache(maxsize=None)
+def _drum(cfg: SorterConfig) -> Compound:
+    return build_drum(cfg)
+
+
+@lru_cache(maxsize=None)
+def _chute(cfg: SorterConfig) -> Compound:
+    return build_chute(cfg)
+
+
+@lru_cache(maxsize=None)
+def _feeder(cfg: SorterConfig) -> Compound:
+    return build_feeder(cfg)
+
+
 def _parts(cfg: SorterConfig) -> tuple[Compound, ...]:
-    return (build_frame(cfg), build_drive(cfg), build_drum(cfg), build_chute(cfg),
-            build_feeder(cfg))
+    shared = cfg.with_(feeder="c1_c4")
+    return (_frame(cfg), _drive(shared), _drum(shared), _chute(shared), _feeder(cfg))
 
 
 def build_sorter(cfg: SorterConfig, drum_angle: float | None = None,

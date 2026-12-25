@@ -56,6 +56,20 @@ def by_label(node, label):
     return next(s for s in leaves(node) if s.label == label)
 
 
+def _close(a, b, limit: float) -> bool:
+    ba, bb = a.bounding_box(optimal=False), b.bounding_box(optimal=False)
+    if (ba.min.X > bb.max.X + limit or bb.min.X > ba.max.X + limit
+            or ba.min.Y > bb.max.Y + limit or bb.min.Y > ba.max.Y + limit
+            or ba.min.Z > bb.max.Z + limit or bb.min.Z > ba.max.Z + limit):
+        return False
+    return a.distance_to(b) < limit
+
+
+@lru_cache(maxsize=None)
+def _drive_at(shift: float = 0.0) -> Compound:
+    return build_drive(CFG.with_(motor_shift=shift))
+
+
 @lru_cache(maxsize=1)
 def _own_chute():
     return build_chute(CFG)
@@ -733,7 +747,7 @@ def test_printed_walls_are_thick_enough():
 def test_motor_slides_along_the_belt(shift):
     """The whole stroke of the slots, 9 mm each way, at both ends and in the middle."""
     assert 8 <= CFG.belt_slot_travel <= 10
-    unit = build_drive(CFG.with_(motor_shift=shift))
+    unit = _drive_at(shift)
     drive = list(leaves(unit))
     moving = ("nema23", "motor_bolts", "pulley_20t", "belt_tensioner")
     motor = [s for n in moving for s in leaves(child(unit, n)) if s.label != "m5_cap_40"]
@@ -765,7 +779,7 @@ def test_motor_slots_end_where_they_should():
     """Positive control: 2 mm past the stroke the bolts and the pilot run into the bracket."""
     bracket = by_label(build_sorter(CFG), "motor_bracket")
     for way in (-1, 1):
-        drive = build_drive(CFG.with_(motor_shift=11 * way))
+        drive = _drive_at(11 * way)
         motor = [s for n in ("nema23", "motor_bolts") for s in leaves(child(drive, n))
                  if s.label.startswith(("motor_body", "m5_cap"))]
         hits = {a for a, _, _ in analysis.interferences(motor, [bracket])}
@@ -773,7 +787,7 @@ def test_motor_slots_end_where_they_should():
 
 
 def test_motor_bracket_is_reinforced():
-    drive = build_drive(CFG)
+    drive = _drive_at(0.0)
     bracket = by_label(drive, "motor_bracket")
     low, top = bracket_z(CFG)
     assert top - low == 9
@@ -805,7 +819,7 @@ def test_drive_corner_clears_the_drum_at_every_angle(shift):
     assert max(hypot(v.X, v.Y) for s in wide for v in s.vertices()) <= r + 1e-6
     swept = cyl(r, min(b.min.Z for b in boxes), max(b.max.Z for b in boxes))
     names = ("motor", "m5", "tensioner", "t_slot", "pulley")
-    corner = [s for c in build_drive(CFG.with_(motor_shift=shift)).children if c.label != "base_bolts"
+    corner = [s for c in _drive_at(shift).children if c.label != "base_bolts"
               for s in leaves(c) if s.label.startswith(names) and s.center().Z < 200]
     assert {"motor_body", "motor_bracket", "tensioner_slide", "m5_cap_40"} <= {s.label for s in corner}
     gaps = {s.label: s.distance_to(swept) for s in corner}
@@ -814,7 +828,7 @@ def test_drive_corner_clears_the_drum_at_every_angle(shift):
 
 @pytest.mark.parametrize("shift", [-9, 0, 9])
 def test_tensioner_pulls_along_the_belt_with_free_access(shift):
-    drive = build_drive(CFG.with_(motor_shift=shift))
+    drive = _drive_at(shift)
     parts = list(leaves(drive))
     unit = child(drive, "belt_tensioner")
     screw, nut_, slide = (by_label(unit, n) for n in ("m5_cap_40", "m5_nut", "tensioner_slide"))
@@ -846,7 +860,7 @@ def test_tensioner_pulls_along_the_belt_with_free_access(shift):
 @pytest.mark.parametrize("shift", [-9, 0, 9])
 def test_bracket_screws_and_free_nuts_can_be_reached(shift):
     """Keys on the four base screws from above, and a 14 mm socket on both open nuts from below."""
-    drive = build_drive(CFG.with_(motor_shift=shift))
+    drive = _drive_at(shift)
     parts = list(leaves(drive))
     around = parts + solids(build_sorter(CFG), "frame")
     tools = [cyl(2, s.bounding_box().max.Z + 0.01, 180, s.center().X, s.center().Y)
@@ -962,14 +976,14 @@ def test_corner_brackets_and_boards_are_screwed_to_the_profiles():
     profiles = [s for s in leaves(frame) if any(c.startswith("2020_") for c in s.stock)]
     assert (len(brackets), len(screws), len(profiles)) == (24, 48, 16)
     for b in brackets:
-        assert sum(p.distance_to(b) < 1e-6 for p in profiles) == 2  # flat on both legs
-        assert sum(s.distance_to(b) < 0.3 for s in screws) == 2
+        assert sum(_close(p, b, 1e-6) for p in profiles) == 2  # flat on both legs
+        assert sum(_close(s, b, 0.3) for s in screws) == 2
     # each profile of the frame is held by brackets at both ends; the corner posts by four
-    held = Counter(p.label for p in profiles for b in brackets if p.distance_to(b) < 1e-6)
+    held = Counter(p.label for p in profiles for b in brackets if _close(p, b, 1e-6))
     assert len(held) == 16 and min(held.values()) >= 2
     boards = {n: by_label(frame, n) for n in ("base_board", "feeder_plate")}
     panel = list(leaves(child(frame, "plywood_panels", "panel_screws")))
-    assert [sum(s.distance_to(b) < 0.3 for s in panel) for b in boards.values()] == [4, 8]
+    assert [sum(_close(s, b, 0.3) for s in panel) for b in boards.values()] == [4, 8]
     assert max(s.bounding_box().max.Z for s in panel) <= CFG.feeder_plate_top + 1e-6  # flush
 
 
@@ -1013,7 +1027,7 @@ def test_no_heat_set_inserts(variant):
 
 # Bill of materials -------------------------------------------------------
 
-@lru_cache(maxsize=3)
+@lru_cache(maxsize=None)
 def _bom(name):
     return bom.variant_bom(bom.CONFIGS[name])
 
@@ -1419,8 +1433,8 @@ def test_grate_lifts_off_without_tools(name):
     assert grate.volume == pytest.approx(face.area * CFG.ply, rel=1e-6)
     holes = sorted((tuple(w.bounding_box().size)[:2] for w in face.inner_wires()), key=lambda s: s[0] * s[1])
     assert max(max(h) for h in holes) <= 85 and sum(min(h) > 70 for h in holes) >= 2
-    assert not [s for s in rest if STOCK_CODE.fullmatch(s.kind) and s.distance_to(grate) < 0.3]
-    assert min(s.distance_to(grate) for s in rest if s.mat == "ply") < 1e-3  # lies on the boards
+    assert not [s for s in rest if STOCK_CODE.fullmatch(s.kind) and _close(s, grate, 0.3)]
+    assert any(_close(s, grate, 1e-3) for s in rest if s.mat == "ply")  # lies on the boards
     for up in (2, 5, 20, 80):
         assert analysis.interferences([grate.moved(Location((0, 0, up)))], rest) == [], up
     for push in ((2, 0, 0), (-2, 0, 0), (0, 2, 0), (0, -2, 0)):
@@ -1484,8 +1498,16 @@ def _tube_at(*point):
 def test_cartridge_rests_on_four_rollers_only():
     tube, others = _cartridge()
     tube = [s for s in tube if s.kind != "flight"]  # inside the sheet, and slow to measure
+    tube_boxes = [t.bounding_box(optimal=False) for t in tube]
     near = [s for s in others if s.center().Z > FLAT.feeder_plate_top and s.kind != "discharge_guide"]
-    touching = [s.kind for s in near if analysis.clearance(tube, [s], 1) < 0.05]
+    near_close = []
+    for s in near:
+        sb = s.bounding_box(optimal=False)
+        if any(not (sb.min.X > tb.max.X + 1.05 or tb.min.X > sb.max.X + 1.05
+                    or sb.min.Y > tb.max.Y + 1.05 or tb.min.Y > sb.max.Y + 1.05
+                    or sb.min.Z > tb.max.Z + 1.05 or tb.min.Z > sb.max.Z + 1.05) for tb in tube_boxes):
+            near_close.append(s)
+    touching = [s.kind for s in near_close if analysis.clearance(tube, [s], 1) < 0.05]
     assert sorted(touching) == ["drive_tire", "friction_tire", "friction_tire", "friction_tire"]
     # the flange leans on the upper pair: 1 mm further down the slope it would run into them
     flange = [s for s in tube if s.kind == "cartridge_flange"]
