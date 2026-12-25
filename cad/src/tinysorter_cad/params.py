@@ -11,12 +11,14 @@ SLOT_DEG = 15.0  # 24-slot modular grid
 GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face of the 2020 shaft
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
+FEEDERS = {"c1_c4": "V2 C1–C4", "step_feeder": "Steps", "paddle_wheel": "Paddle wheel",
+           "flatpack_helical": "Flat-pack helix", "cleated_belt": "Cleated belt"}
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
 
 
 @dataclass(frozen=True)
 class SorterConfig:
-    feeder: str = "c1_c4"  # "c1_c4" or "helical"
+    feeder: str = "c1_c4"  # one of FEEDERS
 
     # Sheet and fits
     ply: float = 3.0
@@ -137,41 +139,26 @@ class SorterConfig:
     channel_drop: float = 80.0
     c1_rim_above_plate: float = 505.0
 
-    # Helical layout. Bearings, seen from above: chute to C4, C4 to C3, C3 to C2. Distances
-    # stay those of V2. Chosen by a search over the bearings for the smallest envelope that
-    # keeps V2's handedness, a free camera view and the longest travel round each channel.
-    helical_bearings: tuple[float, float, float] = (95.0, 159.0, 197.0)
-    tube_heading: float = 137.0  # plan direction in which the tube climbs towards C2
+    # Channels of the four plywood feeders. Bearings, seen from above: chute to C4, C4 to C3, C3 to
+    # C2. Distances stay those of V2. Chosen by a search over the bearings for the smallest envelope
+    # that keeps V2's handedness, a free camera view and the longest travel round each channel.
+    chain_bearings: tuple[float, float, float] = (95.0, 159.0, 197.0)
 
-    # Lift-off cartridge: tube, internal helix and closed bottom cap
-    tube_od: float = 200.0
-    tube_length: float = 500.0
-    tube_wall: float = 4.0
+    # Mouth of the lift-off cartridge
+    tube_heading: float = 137.0  # plan direction in which the tube climbs towards C2
     tube_tilt: float = 28.0
     tube_exit_above_plate: float = 246.0
     tube_exit_radius: float = 105.0  # lower lip of the mouth, from the C2 axis
-    cap_thickness: float = 5.0
-    helix_pitch: float = 55.0
-    helix_height: float = 9.0
-    # Left-handed: the tube then turns so that the load rides up the side away from C2's exit
-    helix_lefthand: bool = True
 
-    # Fixed discharge guide between the mouth of the tube and the rim of C2
-    guide_gap: float = 3.2  # to the rotating tube
-    guide_wall: float = 2.4
-    guide_arc: float = 62.0  # it wraps the tube this far each side of its lowest line
-
-    # Friction-drive cradle
-    roller_radius: float = 25.0  # leaves a NEMA 17 on the roller axis clear of the tube
-    roller_contact_deg: float = 40.0  # from the lowest line of the tube
-    roller_span: tuple[float, float] = (62.0, 360.0)
-    thrust_roller_offset: float = 70.0  # from the tube axis
-    cartridge_load_kg: float = 1.5
+    # Loads and drives of the feeders
+    repose_moving_deg: float = 40.0  # LEGO in a turning drum rides up to here
     rubber_mu: float = 0.7
+    ply_mu: float = 0.35  # LEGO on birch, birch on PTFE tape is far less
     nema17_holding_nm: float = 0.4
+    cartridge_litres: float = 3.2  # that still tumble freely; brim-full it holds more
 
     def __post_init__(self):
-        if self.feeder not in ("c1_c4", "helical"):
+        if self.feeder not in FEEDERS:
             raise ValueError(f"unknown feeder {self.feeder!r}")
         for angle in self.upper_bin_angles:
             if angle not in UPPER_BIN_ANGLES:
@@ -309,7 +296,7 @@ class SorterConfig:
         return replace(self, **changes)
 
 
-PRESETS = {"c1_c4": SorterConfig(), "helical": SorterConfig(feeder="helical")}
+PRESETS = {name: SorterConfig(feeder=name) for name in FEEDERS}
 
 
 def polar(radius: float, angle_deg: float) -> tuple[float, float]:

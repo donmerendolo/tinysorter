@@ -14,7 +14,7 @@ from .params import SorterConfig
 SUBASSEMBLIES = ("frame", "shaft_and_drive", "drum", "chute", "feeder")
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=6)
 def _parts(cfg: SorterConfig) -> tuple[Compound, ...]:
     return (build_frame(cfg), build_drive(cfg), build_drum(cfg), build_chute(cfg),
             build_feeder(cfg))

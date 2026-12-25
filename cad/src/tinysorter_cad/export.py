@@ -21,7 +21,8 @@ from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
 from .drum import (
     assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
 )
-from .params import PRESETS, SorterConfig
+from .feeder import feeder_sheets
+from .params import FEEDERS, PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
 FIGURE_SPOT = Location((-150, 760, 0))
@@ -79,6 +80,7 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         "deck_ribs_6mm": panels(*ribs, width=398),
         "hub_rings_3mm": hub_rings,
         "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), width=298),
+        **feeder_sheets(cfg),
     }
 
 
@@ -121,12 +123,15 @@ def _pack(solids) -> dict:
                 lines += [(a.X, a.Y, a.Z), (b.X, b.Y, b.Z)]
         ranges.append([start, len(triangles) - start, [round(c, 3) for c in MATERIALS[material].rgb]])
 
+    if len(vertices) > 65535:
+        raise ValueError(f"{solids[0].label}: too many vertices for 16-bit indices")
+
     def ints(points):
         flat = [round(v * STEP_PER_MM) for p in points for v in p]
         return base64.b64encode(struct.pack(f"<{len(flat)}h", *flat)).decode()
 
     return {"v": ints(vertices), "l": ints(lines), "ranges": ranges,
-            "i": base64.b64encode(struct.pack(f"<{len(triangles)}I", *triangles)).decode()}
+            "i": base64.b64encode(struct.pack(f"<{len(triangles)}H", *triangles)).decode()}
 
 
 def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
@@ -170,13 +175,17 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     figure = human()
     figure.location = FIGURE_SPOT
     tree.append(walk(figure, Location()))
-    return {"tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
+    return {"name": FEEDERS[cfg.feeder], "tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
             "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg}
 
 
 def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> None:
+    """The page with its data. Sub-assemblies that several machines share are written once."""
     page = files("tinysorter_cad").joinpath("viewer.html").read_text(encoding="utf-8")
-    for name, value in (("SCENES", scenes), ("MESHES", meshes)):
+    trees: dict[str, int] = {}
+    scenes = {name: scene | {"tree": [trees.setdefault(json.dumps(n, separators=(",", ":")), len(trees))
+                                      for n in scene["tree"]]} for name, scene in scenes.items()}
+    for name, value in (("SCENES", scenes), ("TREES", [json.loads(t) for t in trees]), ("MESHES", meshes)):
         page = page.replace(f"/*{name}*/null", json.dumps(value, separators=(",", ":")))
     path.write_text(page, encoding="utf-8")
 
@@ -218,11 +227,11 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
     from .bom import CONFIGS, variant_bom, write_bom  # here, because it needs `laser_sheets`
     out.mkdir(parents=True, exist_ok=True)
     written, scenes, meshes = [], {}, []
-    with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
+    with ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
         counts = {name: pool.submit(variant_bom, cfg) for name, cfg in CONFIGS.items()}
-        sheets = {out / f"{name}.dxf": faces
-                  for name, faces in laser_sheets(PRESETS["c1_c4"]).items()}
+        sheets = {out / f"{name}.dxf": faces for cfg in PRESETS.values()
+                  for name, faces in (feeder_sheets(cfg) or laser_sheets(cfg)).items()}
         for path, faces in sheets.items():
             write_dxf(faces, path)
         for name, job in jobs.items():

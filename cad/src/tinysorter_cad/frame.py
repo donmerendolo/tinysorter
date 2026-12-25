@@ -108,8 +108,8 @@ def build_frame(cfg: SorterConfig) -> Compound:
     plate -= box(cfg.chute_x - hole, cfg.chute_x + hole, -hole, hole, under_plate - 1, top_z + 1)
     for x, y in plate_holes(cfg):  # screws of the two chute flanges, heads flush
         plate -= countersink((x, y, top_z), (0, 0, -1), depth=10)
-    for x, y in plate_bolts(cfg):  # what stands on the plate in the helical variant
-        plate -= cyl(2.7, under_plate - 1, top_z + 1, x, y)
+    for x, y, r in plate_bolts(cfg):  # the plywood feeders are screwed on from below
+        plate -= cyl(r, under_plate - 1, top_z + 1, x, y)
     for x, y in _susan_bolts():
         board -= cyl(2.7, cfg.base_top - 1, cfg.turntable_z + 1, x, y)
     for x, y in SENSOR_BOLTS:

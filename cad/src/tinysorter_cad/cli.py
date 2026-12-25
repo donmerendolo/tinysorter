@@ -2,6 +2,8 @@
 
 import argparse
 import json
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 
@@ -35,4 +37,5 @@ def main(argv: list[str] | None = None) -> None:
     else:
         from .analysis import report
         from .params import PRESETS
-        print(json.dumps([report(name) for name in PRESETS], indent=2))
+        with ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool:
+            print(json.dumps(list(pool.map(report, PRESETS)), indent=2))

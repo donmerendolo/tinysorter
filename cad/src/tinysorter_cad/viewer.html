@@ -70,6 +70,7 @@
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
 const SCENES = /*SCENES*/null;
+const TREES = /*TREES*/null;  // sub-assemblies, shared by the machines that have them
 const MESHES = /*MESHES*/null;
 const $ = id => document.getElementById(id);
 const canvas = $("c"), gl = canvas.getContext("webgl2", {alpha: false, antialias: true, preserveDrawingBuffer: true});
@@ -114,17 +115,19 @@ function attribute(data) {
   gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
   gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.SHORT, false, 0, 0);
 }
-for (const g of MESHES) {
+function ready(g) {  // to the graphics card when it is first drawn: nobody looks at all five machines at once
+  if (g.mesh) return g;
   g.mesh = gl.createVertexArray(); gl.bindVertexArray(g.mesh); attribute(bytes(g.v));
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, bytes(g.i), gl.STATIC_DRAW);
   g.wire = gl.createVertexArray(); gl.bindVertexArray(g.wire);
   const l = bytes(g.l); attribute(l); g.lineCount = l.length / 6;
   delete g.v; delete g.i; delete g.l;
+  return g;
 }
 // Leaves of the tree carry a mesh; path, spin and flap come down from their parents
 for (const scene of Object.values(SCENES)) {
-  scene.leaves = [];
+  scene.leaves = []; scene.tree = scene.tree.map(i => TREES[i]);
   const walk = (node, parent) => {
     node.path = parent ? parent.path + "/" + node.n : node.n;
     node.spin = node.spin || (parent && parent.spin);
@@ -266,11 +269,11 @@ function paint() {
   for (const [node, k] of [[picked, 0.55], [hover, 0.4]]) if (node) for (const g of node.leaves) glow.set(g, k);
   for (const g of SCENES[variant].leaves) {
     if (hidden.has(g.path)) continue;
-    const mesh = MESHES[g.m];
+    const mesh = ready(MESHES[g.m]);
     gl.uniformMatrix4fv(U.m, false, model(g)); gl.uniform1f(U.glow, glow.get(g) || 0);
     gl.uniform1f(U.lit, 1); gl.uniform1f(U.nudge, 0); gl.bindVertexArray(mesh.mesh);
     for (const [start, count, color] of mesh.ranges) {
-      gl.uniform3fv(U.color, color); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, start * 4);
+      gl.uniform3fv(U.color, color); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, start * 2);
     }
     if (edges && g.path !== HUMAN) {
       gl.uniform1f(U.lit, 0); gl.uniform1f(U.nudge, cam.dist * 0.0005); gl.uniform3f(U.color, 0.12, 0.15, 0.19);
@@ -298,9 +301,9 @@ function pick(clientX, clientY, radius) {
   gl.useProgram(U.program); gl.uniformMatrix4fv(U.vp, false, camera(W, H).vp);
   leaves.forEach((g, i) => {
     if (hidden.has(g.path)) return;
-    const mesh = MESHES[g.m], last = mesh.ranges[mesh.ranges.length - 1];
+    const mesh = ready(MESHES[g.m]), last = mesh.ranges[mesh.ranges.length - 1];
     gl.uniformMatrix4fv(U.m, false, model(g)); gl.uniform1ui(U.id, i + 1);
-    gl.bindVertexArray(mesh.mesh); gl.drawElements(gl.TRIANGLES, last[0] + last[1], gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(mesh.mesh); gl.drawElements(gl.TRIANGLES, last[0] + last[1], gl.UNSIGNED_SHORT, 0);
   });
   const box = canvas.getBoundingClientRect(), k = W / box.width, n = Math.ceil(radius * k), side = 2 * n + 1;
   const cx = Math.floor((clientX - box.left) * k), cy = H - 1 - Math.floor((clientY - box.top) * k);
@@ -384,7 +387,7 @@ const sync = () => {
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
 choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
-choices($("variants"), [["c1_c4", "C1–C4"], ["helical", "Helical"]], k => k === variant, k => { variant = k; buildTree(); });
+choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; buildTree(); });
 choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
 choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
 const degrees = v => `${v}°`.replace("-", "−");

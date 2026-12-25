@@ -1,5 +1,6 @@
 """PNG review sheets, rendered off-screen with VTK and annotated in true millimetres."""
 
+import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from math import cos, radians, sin
@@ -11,19 +12,20 @@ import pyvista as pv
 from build123d import Axis, Location, Plane, Pos, Solid, Vector, extrude
 from PIL import Image, ImageDraw, ImageFont
 
+from . import flatpack_helical as flat
 from .analysis import (
     ball_path_bottom, ball_path_discharge, ball_path_upper, bin_load, bin_on_a_table, collar_min_wall,
-    hook_ring_ligament, hub_print_mass, loading_height, stream_to_divider,
+    hook_ring_ligament, hopper_litres, hub_print_mass, loading_height, stream_to_divider,
 )
 from .assembly import build_sorter, sub
 from .bins import bin_solids, payload, upper_spec
+from .channels import channel_center
 from .chute import hinge, hood_roof, hood_throat, joint_z
 from .core import MATERIALS, box, child, cyl, leaves, part
 from .drum import assembly_gauges, bearing_z, deck_sides, hub, magnet_top
 from .export import edge_segments, laser_sheets
-from .feeder import c2_frame, channel_center, tube_frame
 from .frame import SCREW_SIDE, beside, bracket_z, tensioner_axis
-from .params import GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
+from .params import FEEDERS, GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
 
 INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
 
@@ -159,7 +161,7 @@ def balls(path, diameter, count):
 
 def overview(name: str, path: Path) -> Path:
     cfg = PRESETS[name]
-    helical = name == "helical"
+    helical = name == "flatpack_helical"
     level = cfg.upper_levels
     sorter = build_sorter(cfg, open_flap=level)
     solids = list(leaves(sorter))
@@ -187,90 +189,154 @@ def overview(name: str, path: Path) -> Path:
     dimension(top, v, (left, bb.min.Y, 0), (bb.max.X, bb.min.Y, 0), f"{bb.size.X:.0f}", (0, 50))
     dimension(top, v, (bb.max.X, bb.min.Y, 0), (bb.max.X, bb.max.Y, 0), f"{bb.size.Y:.0f}",
               (60, 0))
-    titles = {"c1_c4": "V2 C1\u2013C4 feeder", "helical": "lift-off helical cartridge replacing C1"}
     tiles = [(f"Isometric, flap {level} open", iso),
              ("Front (from \u2212Y): drum left, chute right", front),
              ("Side (from +X): chute side", side), ("Top", top)]
     if helical:
         tiles += _cartridge_tiles(cfg, sorter)
-    return sheet(f"tinysorter {level}+1, {cfg.bin_count} bins, {titles[name]}  (mm)", tiles, path)
+    return sheet(f"tinysorter {level}+1, {cfg.bin_count} bins, {FEEDERS[name]} feeder  (mm)", tiles, path)
+
+
+def _kit_place(cfg: SorterConfig) -> Location:
+    """Frame of the feeder in the machine: the axis of C2 at plate height, turned with the cartridge."""
+    c2 = channel_center(cfg, "C2")
+    turn = cfg.tube_heading if cfg.feeder == "flatpack_helical" else 0
+    return Location((cfg.chute_x + c2.X, c2.Y, cfg.feeder_plate_top), (0, 0, turn))
 
 
 def _cartridge_tiles(cfg: SorterConfig, sorter):
+    """The cartridge on its rollers, taken off, over C2 and as the flat sheets that it is made of."""
     feeder = sub(sorter, "feeder")
-    where = feeder.location
-    tube_parts = list(leaves(child(feeder, "helical_cartridge"), where))
-    cradle = list(leaves(child(feeder, "roller_cradle"), where))
+    unit = child(feeder, "flatpack_helical")
+    here = feeder.location * unit.location
+    tube_parts, cradle, guide = (list(leaves(child(unit, n), here))
+                                 for n in ("helical_cartridge", "roller_cradle", "discharge_guide"))
     plate = [s for s in leaves(sub(sorter, "frame")) if s.label == "feeder_plate"]
-    f = tube_frame(cfg)
+    where, f = _kit_place(cfg), flat.tube_frame(cfg)
 
     def at(x, y, z):
         """Machine position of a point given in tube coordinates."""
-        p = f.from_local_coords(Vector(x, y, z))
-        return p.X + cfg.chute_x, p.Y, p.Z + cfg.feeder_plate_top
+        return tuple((where * f.location * Pos(x, y, z)).position)
 
-    # Cut square to the axis at mid roller, seen along the tube from its mouth
-    zc, r, rr = 200, cfg.tube_od / 2, cfg.roller_radius
-    slab = box(-400, 400, -400, 400, -100, zc)
-    slab = slab.moved(Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * f.location)
-    cut = [part(s.intersect(slab)[0], s.label, s.mat) for s in tube_parts + cradle
-           if s.label != "helix" and s.intersect(slab)]
-    v = View(at(-22, 0, zc), cfg.tube_heading, cfg.tube_tilt, 285)
-    end = shoot(cut, [v])[0]
-    a = radians(cfg.roller_contact_deg)
-    for s, text, pos in ((1, "driven rubber roller", (190, 620)), (-1, "idler roller", (1040, 620))):
-        callout(end, v, at(-(r + rr) * cos(a), s * (r + rr) * sin(a), zc), text, pos)
-    callout(end, v, at(-r * cos(a), r * sin(a), zc),
-            f"line contact, \u00b1{cfg.roller_contact_deg:.0f}\u00b0", (170, 480))
-    callout(end, v, at(-cfg.thrust_roller_offset, 0, -5), "flat closed cap", (600, 380))
-    lift = [s.moved(Location((0, 0, 170))) for s in tube_parts]
-    v = View((cfg.chute_x - 150, -110, cfg.feeder_plate_top + 280), cfg.tube_heading + 90, 12, 780)
-    off = shoot(lift + cradle + plate, [v])[0]
-    callout(off, v, at(-(r + rr) * cos(a), 0, 210), "roller cradle", (230, 700))
-    callout(off, v, at(-cfg.thrust_roller_offset, 0, -14), "end-stop roller", (1040, 700))
-    p = at(-r + 4, 0, cfg.tube_length)
-    callout(off, v, (p[0], p[1], p[2] + 170), "open mouth: fill and exit end", (240, 420))
-    p = at(0, 0, -5)
-    callout(off, v, (p[0], p[1], p[2] + 170), "flat cap: stands on a table", (980, 250))
-    return [("Section square to the tube: gravity on two rollers", end),
-            ("Cartridge lifted straight off, no fastener or belt", off),
-            *_guide_tiles(cfg, sorter)]
+    def beside(x, y, z):  # the same in the frame of C2
+        return tuple((where * Pos(x, y, z)).position)
 
+    # Cut square to the axis through the upper hoop, seen along the tube from its mouth
+    zc, a, away = flat.HOOP_Z + 3.5, radians(flat.CONTACT), flat.HOOP + flat.ROLLER
+    slab = where * f.location * box(-400, 400, -400, 400, -100, zc)
+    v = View(at(-30, 0, zc), cfg.tube_heading, cfg.tube_tilt, 330)
+    end = shoot(_cut(tube_parts + cradle, slab), [v])[0]
+    for s, text, pos in ((-1, "rubber wheel on the NEMA 17", (960, 900)), (1, "birch core, rubber ring, 608", (250, 900))):
+        callout(end, v, at(-away * cos(a), s * away * sin(a), zc), text, pos)
+    callout(end, v, at(-flat.HOOP * cos(a), flat.HOOP * sin(a), zc), f"line contact, \u00b1{flat.CONTACT:.0f}\u00b0", (170, 420))
+    callout(end, v, at(*polar(flat.BORE - 6, flat.COMBS[0]), zc), "comb: 3 mm birch", (230, 250))
+    callout(end, v, at(flat.BORE + 0.5, 0, zc), "1 mm clear sheet", (600, 90))
+    callout(end, v, at(*polar(flat.FLIGHT_IN + 14, -60), zc), "1 mm PP flight", (1000, 250))
 
-def _guide_tiles(cfg: SorterConfig, sorter):
-    """The discharge guide as the owner sketched it, and from above with the test ball."""
-    feeder = sub(sorter, "feeder")
-    where = feeder.location
-    names = ("helical_cartridge", "roller_cradle", "discharge_guide", "c2", "c3")
-    near = [s for n in names for s in leaves(child(feeder, n), where)]
-    near += [s for s in leaves(sub(sorter, "frame")) if s.label == "feeder_plate"]
-    frame = where * c2_frame(cfg)
-
-    def at(x, y, z):
-        return tuple((frame * Pos(x, y, z)).position)
+    up = Location((0, 0, 170))
+    v = View(at(-60, 0, 190)[:2] + (cfg.feeder_plate_top + 270,), cfg.tube_heading + 90, 14, 760)
+    off = shoot([s.moved(up) for s in tube_parts] + cradle + guide + plate, [v])[0]
+    lifted = [Vector(*at(*p)) + Vector(0, 0, 170) for p in ((-flat.BORE, 0, flat.LENGTH), (0, 0, 0), (flat.FLANGE, 0, flat.HOOP_Z + 8))]
+    callout(off, v, tuple(lifted[0]), "mouth: fill and exit end", (240, 420))
+    callout(off, v, tuple(lifted[1]), "closed end: stands on a table", (960, 420))
+    callout(off, v, tuple(lifted[2]), "flange: leans on two rollers", (760, 60))
+    callout(off, v, at(-150, 45, flat.HIGH_YOKE[0]), "two yokes, two stringers", (900, 930))
 
     # from the loading side, camera ring of C2 hidden
-    v = View(at(-70, 0, 245), cfg.tube_heading + 62, 30, 330)
-    hidden = ("C2_camera_ring", "C2_camera_mast")
-    a = shoot([s for s in near if s.label not in hidden], [v])[0]
-    callout(a, v, at(-50, -59, 275), "exit-side flank curves\nacross the mouth", (230, 150))
-    callout(a, v, at(-88, 72, 245), "flank down to the rim of C2", (300, 900))
-    callout(a, v, at(-122, 40, 262), f"{cfg.guide_gap:.1f} mm gap to the tube", (980, 900))
+    names = ("c2", "c3", "c2_stand", "c3_stand")
+    near = tube_parts + cradle + guide + plate + [s for n in names for s in leaves(child(feeder, n), feeder.location)]
+    v1 = View(beside(-70, 0, 245), cfg.tube_heading + 62, 30, 330)
+    g = shoot([s for s in near if s.label not in ("C2_camera_ring", "C2_camera_mast")], [v1])[0]
+    callout(g, v1, beside(-50, -59, 275), "exit-side flank curves\nacross the mouth", (230, 150))
+    callout(g, v1, beside(-88, 72, 245), "flank down to the rim of C2", (300, 930))
+    callout(g, v1, beside(-122, 40, 262), f"{flat.GUIDE_GAP:.1f} mm gap to the tube", (980, 900))
 
-    v = View(at(-45, 0, 200), cfg.tube_heading - 90, 90, 330)
-    path = ball_path_discharge(cfg, 80)
     # looking down with the tube cut open along its axis
-    slab = frame * box(-600, 300, -400, 400, 0, 318)
-    low = [part(s.intersect(slab)[0], s.label, s.mat) for s in near
-           if s.label != "helix" and "camera" not in s.label and s.intersect(slab)]
-    b = shoot([*low, *balls(path[25:], 80, 4)], [v])[0]
-    end = path[-1]
-    callout(b, v, (end.X, end.Y, end.Z), "\u00d880 ball lands on the loading side", (330, 90))
+    v2, path = View(beside(-45, 0, 200), cfg.tube_heading - 90, 90, 330), ball_path_discharge(cfg, 80)
+    low = _cut([s for s in near if "camera" not in s.label and s.kind != "flight"], where * box(-600, 300, -400, 400, 0, 318))
+    b = shoot([*low, *balls(path[25:], 80, 4)], [v2])[0]
+    callout(b, v2, tuple(path[-1]), "\u00d880 ball lands on the loading side", (330, 90))
     out = channel_center(cfg, "C3") - channel_center(cfg, "C2")
-    p = (where * Pos(*(channel_center(cfg, "C2") + out.normalized() * 118))).position
-    callout(b, v, p, "exit to C3", (960, 930))
-    return [("Discharge guide, camera of C2 hidden", a),
-            ("From above, cut open: tube turns pieces to the loading side", b)]
+    p = feeder.location * Pos(*(channel_center(cfg, "C2") + out.normalized() * 118))
+    callout(b, v2, tuple(p.position), "exit to C3", (960, 930))
+
+    stands = [s for n in ("c2_stand", "c3_stand") for s in leaves(child(feeder, n), feeder.location)]
+    clips = [s for s in near if s.kind.endswith("_adapter")]
+    middle = where * Pos(40, -110, 85)
+    v3 = View(tuple(middle.position), 60, 28, 400)
+    s = shoot(stands + clips + plate, [v3])[0]
+    c2 = feeder.location * Pos(*channel_center(cfg, "C2"))
+    callout(s, v3, tuple((c2 * Pos(0, 0, -60)).position), "C2: 160 mm seat", (250, 120))
+    c3 = feeder.location * Pos(*channel_center(cfg, "C3"))
+    callout(s, v3, tuple((c3 * Pos(0, 0, -30)).position), "C3: 80 mm seat", (950, 800))
+    return [("Section through the upper hoop: gravity on four short rollers", end),
+            ("Cartridge lifted straight off, no fastener or belt", off),
+            ("Discharge guide, camera of C2 hidden", g),
+            ("From above, cut open: tube turns pieces to the loading side", b),
+            ("Birch stands of C2 and C3 with the six V2 adapters", s),
+            _sheet_tile(cfg, "feeder_stands_3mm", "DXF, both stands", (400, 300)),
+            _sheet_tile(cfg, "flatpack_helical_1_pp_1mm", "DXF, two of four flights, 1 mm PP", (400, 300)),
+            _sheet_tile(cfg, "flatpack_helical_1_3mm", "DXF, the three combs", (400, 300))]
+
+
+# How each feeder is best seen: azimuth and elevation of the whole, and what is left out of it
+CLOSE_UPS = {"step_feeder": (-52, 24), "paddle_wheel": (48, 22), "flatpack_helical": (48, 24), "cleated_belt": (-52, 24)}
+
+
+def _compare_tiles(name: str) -> list[Image.Image]:
+    """One machine from the front, and for a plywood feeder also a close-up and a lengthwise section."""
+    cfg = PRESETS[name]
+    sorter = build_sorter(cfg)
+    bb, mouth = sorter.bounding_box(), loading_height(sorter)
+    v = View((0, 0, 560), -90, 0, 1340, (640, 1000))
+    front = shoot(list(leaves(sorter)), [v])[0]
+    dimension(front, v, (-343, 0, 0), (-343, 0, mouth), f"{mouth:.0f}", (-22, 0))
+    dimension(front, v, (343, 0, 0), (343, 0, cfg.feeder_plate_top), f"{cfg.feeder_plate_top:.0f}", (22, 0))
+    dimension(front, v, (bb.min.X, 0, 0), (bb.max.X, 0, 0), f"{bb.size.X:.0f}", (0, 45))
+    if name == "c1_c4":
+        return [front]
+
+    feeder, where = sub(sorter, "feeder"), _kit_place(cfg)
+    own = list(leaves(child(feeder, name), feeder.location))
+    c2 = [s for n in ("c2", "c2_stand") for s in leaves(child(feeder, n), feeder.location)]
+    plate = [s for s in leaves(sub(sorter, "frame")) if s.label == "feeder_plate"]
+    small, long = (800, 740), name == "flatpack_helical"
+    middle = tuple((where * Pos(*((-215, 0, 215) if long else (0, -240, 165)))).position)
+    v = View(middle, *CLOSE_UPS[name], 660 if long else 560, small)
+    whole = shoot(own + [s for s in c2 if "camera" not in s.label], [v])[0]
+
+    # Cut lengthwise through the middle, with a ball of 80 mm on its way into C2
+    keep = where * (box(-600, 200, 0, 300, -20, 420) if long else box(-300, 0, -600, 200, -20, 420))
+    path = ball_path_discharge(cfg, 80)
+    v = View(tuple((where * Pos(*((-190, 0, 190) if long else (0, -207, 165)))).position),
+             cfg.tube_heading - 90 if long else 0, 0, 470, small)
+    cut = [s for s in own if s.kind not in ("flight",)] + c2 + plate
+    section = shoot([*_cut(cut, keep), *(s for s in own if s.kind == "flight"), *balls(path, 80, 4)], [v])[0]
+    return [front, whole, section]
+
+
+def compare_sheet(tiles: dict[str, list[Image.Image]], path: Path) -> Path:
+    """Five machines at one scale above, the insides of the four plywood feeders below."""
+    (w, h), (cw, ch), gap = tiles["c1_c4"][0].size, tiles["step_feeder"][1].size, 20
+    width = len(tiles) * (w + gap) + gap
+    page = Image.new("RGB", (width, 150 + h + 2 * (ch + 60)), PAPER)
+    draw = ImageDraw.Draw(page)
+    draw.text((30, 22), "Five bulk feeders on the same 2+1 machine: loading height at the left, feeder plate at the right  (mm)",
+              font=font(38), fill=INK)
+
+    def put(image, x, y, caption):
+        draw.text((x + 8, y), caption, font=font(27), fill=INK)
+        page.paste(image, (x, y + 40))
+        draw.rectangle([x, y + 40, x + image.width, y + 40 + image.height], outline=(205, 212, 219), width=2)
+
+    for i, (name, images) in enumerate(tiles.items()):
+        put(images[0], gap + i * (w + gap), 90, f"{FEEDERS[name]}: {hopper_litres(PRESETS[name]):.1f} L")
+    step = (width - gap) // (len(tiles) - 1)
+    for i, name in enumerate(n for n in tiles if n != "c1_c4"):
+        put(tiles[name][1], gap + i * step, 145 + h, f"{FEEDERS[name]}, C2 without its camera")
+        put(tiles[name][2], gap + i * step, 145 + h + ch + 55, "Cut lengthwise, \u00d880 ball on its way into C2")
+    page.save(path)
+    return path
 
 
 def _cut(solids, keep):
@@ -707,8 +773,10 @@ def polar3(radius, angle, z):
 def render_all(out: Path) -> list[Path]:
     """One process per sheet: they share nothing, and VTK keeps to its own process."""
     out.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(max_workers=4) as pool:
-        jobs = [pool.submit(overview, name, out / f"overview_{name}.png") for name in PRESETS]
+    with ProcessPoolExecutor(max_workers=5, mp_context=multiprocessing.get_context("spawn")) as pool:
+        machines = {name: pool.submit(_compare_tiles, name) for name in PRESETS}
+        jobs = [pool.submit(overview, name, out / f"overview_{name}.png") for name in ("c1_c4", "flatpack_helical")]
         jobs += [pool.submit(detail_bin, out / "detail_bin_and_hub.png"),
                  pool.submit(detail_chute, out / "detail_chute_and_bottom.png")]
-        return [job.result() for job in jobs]
+        compared = compare_sheet({name: job.result() for name, job in machines.items()}, out / "compare_feeders.png")
+        return [compared, *(job.result() for job in jobs)]

@@ -2,7 +2,7 @@
 
 Parametric 3D model of the inverted-drum sorter, written in Python with
 build123d. It is a concept model for review: nothing has been
-built, and the feeder above the plate is an envelope, not a set of printable parts.
+built. The V2 channels above the plate are envelopes, not printable parts; the four plywood feeders are real parts.
 
 ## Quick start
 
@@ -10,9 +10,9 @@ Requires `uv`. It installs Python 3.12 and the exact locked packages.
 
 ```bash
 cd cad
-uv run tinysorter-cad build          # GLB, eleven laser DXFs, viewer.html, the BOM and index.html
+uv run tinysorter-cad build          # five GLBs, all laser DXFs, viewer.html, the BOM and index.html
 uv run tinysorter-cad build --step   # the same plus STEP AP242, for SolidWorks and others
-uv run tinysorter-cad render         # four PNG review sheets
+uv run tinysorter-cad render         # five PNG review sheets
 uv run tinysorter-cad report         # masses, inertia, motor and tipping margins (JSON)
 uv run tinysorter-cad bom            # only bom.json, bom.html and index.html, and the totals
 uv run pytest                        # geometry and physics checks, four processes
@@ -58,34 +58,61 @@ highlights the part; clicking a part in the view finds it in the tree.
 The page opens with an upper bin square to the chute, at a drum angle of −22.5°. `Bottom bins −15°` turns the
 drum to the position where a bottom bin is square under the chute, and `Upper bins −22.5°` turns it back. For
 scripted screenshots the page accepts
-`?variant=helical&proj=persp&nav=standard&view=Front&angle=-15&flap=2&human=1`.
+`?variant=paddle_wheel&proj=persp&nav=standard&view=Front&angle=-15&flap=2&human=1`.
 
 The `.glb` files keep part names, hierarchy and colours and open in Blender, Windows 3D Viewer or
 any glTF viewer.
 
-## Two variants
+## Five feeders
 
-| | `c1_c4` | `helical` |
-|---|---|---|
-| Feeder | Sorter V2 channels C1–C4 | Lift-off helical cartridge in place of C1, then C2–C4 |
-| Overall plan | 686 × 668 mm | 693 × 692 mm (v0.1: 988 × 668) |
-| Loading | Pour in at 1.16 m | Fill the cartridge on a table, then set it down at 0.67 m |
+The machine below the 658 mm plate is the same in all five presets. Each feeder drops into C2 of Sorter V2, and C2 → C3 → C4
+keep V2's 80 mm drops and centre distances. `bom.html` opens with this comparison, and `compare_feeders.png` shows all five
+at one scale with sections of the new ones.
 
-Frame, drum, chute and bins are the same in both. The helical variant swings C2, C3 and C4 along the
-back edge of the plate. Their 80 mm drops and centre distances are those of V2, but the angles between
-them are not, so pieces travel less far round C3 and C4 (see the limits below).
+| | `c1_c4` | `step_feeder` | `paddle_wheel` | `flatpack_helical` | `cleated_belt` |
+|---|---|---|---|---|---|
+| Loading height | 1163 mm | 954 mm | 951 mm | 710 mm | 954 mm |
+| Hopper | 8.5 L | 3.6 L | 3.2 L | 3.2 L | 2.9 L |
+| Feeder / whole machine [E] | 36 / 475 € | 51 / 490 € | 36 / 475 € | 37 / 476 € | 50 / 489 € |
+| New prints for the feeder | 0 g, 0 h | 0 g, 0 h | 0 g, 0 h | 42 g, 3 h | 91 g, 6.5 h |
+| V2 prints [E] | 3.30 kg, 236 h | 1.55 kg, 111 h | 1.55 kg, 111 h | 1.55 kg, 111 h | 1.55 kg, 111 h |
+| Parts over 235 mm | 8 | 3 | 3 | 3 | 3 |
+| Extra laser beds | 0 | 5× 6 mm, 5× 3 mm | 2× 6 mm, 7× 3 mm, 1× 3 mm acrylic | 3× 6 mm, 3× 3 mm, 2× 1 mm PP | 4× 6 mm, 3× 3 mm |
+| Travel round C2 / C3 / C4 | 255° / 255° / 279° | 253° / 218° / 244° | 256° / 218° / 244° | 255° / 218° / 244° | 253° / 218° / 244° |
+| Jam risk | Low to medium | Medium | Low to medium | Low | Medium |
 
-The cartridge is a Ø200 × 500 mm tube with an internal helix and a flat closed cap. It lies on two rubber
-rollers, one turned by a NEMA 17, and leans on an end-stop roller under the cap. Only gravity holds it:
-lift it off, stand it on its cap, fill it through the mouth and put it back. A full one weighs about 3.6 kg.
+[E] are estimates. The price of a feeder is what its machine costs above the rows that all five share. Print time is at 14 g/h,
+preparation and slow walls included. Every machine also needs 724 g (52 h) of prints below the plate. Beds are 400 × 300 mm.
 
-A fixed guide bridges the mouth and C2, 3.2 mm clear of the tube. It hangs from the cradle, not from the
-cartridge, so the tube still lifts straight off. Its curved flank closes the side of C2's exit, and the
-left-handed helix carries the load to the other side, so pieces land where they still have to go round C2.
+- **`c1_c4`** is V2 as published, with its bulk cap on C1. Space claims only. Its printed bulk cap could be an eight-sided birch
+  hopper instead: about 0.87 kg, 62 h and 4 € less [E], for four more laser beds. That is not modelled.
+- **`step_feeder`**: three birch steps, 80 mm of stroke, the first and third against the second. Treads fall 15° forward, and
+  each step arrives 1 mm above the next one. One NEMA 17 turns the crank shaft through a 3:1 belt. Line the sliding faces
+  with 0.2 mm PTFE tape; the 0.5 mm side gaps are the calibration.
+- **`paddle_wheel`**: a Ø268 mm birch drum with six tilted scoops turns on one M8 bolt and two 608 bearings. A fixed chute catches the pieces
+  inside it and leaves through the clear 3 mm pane. The rubber drive wheel on its rim slips when something jams. The motor slides in slots to set its pressure.
+- **`flatpack_helical`**: a lift-off cartridge. Two birch hoops with a flange, three combs, four flat split rings of 1 mm PP
+  and a rolled 1 mm clear sheet; no part of it is printed. It lies on four rollers and only gravity holds it. Fill it on a table
+  and set it down. To change a flight, undo four sheet screws and the three of an end: 2 to 3 minutes, not seconds. Emptying it is
+  only tipping it.
+- **`cleated_belt`**: the bottom of a narrow hopper is a belt at 40° with a cleat every 66 mm. Skirts lap its edges.
+
+**NEVER laser-cut PVC.** It gives off chlorine gas, which harms people and the machine. The flights are PP, the window is
+acrylic, and the rolled sheet is PETG or polycarbonate cut with a knife.
+
+**Pre-screen.** The three open hoppers carry a lift-off birch grate with holes of 80 mm, which keeps out beams of 1×11 and longer
+unless somebody pushes them through on end. An 88 mm beam can still pass a square hole diagonally.
+
+**Stands of C2 and C3.** On the four new presets one sheet, `feeder_stands_3mm.dxf`, replaces V2's layout guides and printed legs.
+Two panels meet in a T, screwed to the plate from below, and three loose keys cross them. Panel and key end in a tongue that fills the
+20 mm socket of a V2 `support-dovetail-adapter`, and the adapter locks the key. C4 lies flat on the plate.
+
+**Assembly.** Boards slot together with tabs and M3 screws whose nuts sit in T-shaped slots. No glue, no inserts: any board can be cut again alone.
+`report` lists the holes for the feeder plate, in machine coordinates.
 
 ## Levels: 2+1, and 3+1
 
-Both presets have two upper levels of 8 × 45° bins and a bottom ring of 12 × 30° bins: 28 bins. A third upper
+All presets have two upper levels of 8 × 45° bins and a bottom ring of 12 × 30° bins: 28 bins. A third upper
 level is one more entry in the configuration:
 
 ```python
@@ -93,33 +120,22 @@ cfg = PRESETS["c1_c4"].with_(upper_bin_angles=(45, 45, 45))   # 36 bins
 ```
 
 It adds one `level_pitch` of 194 mm to every height above the lowest level (plate at 852 mm, loading at 1.36 m)
-and changes nothing below it. The tests build it for both feeders and check interference, the Ø48 mm ball at every
+and changes nothing below it. The tests build it for all five feeders and check interference, the Ø48 mm ball at every
 mouth and the engineering report. The long upper walls of the chute then grow to 590 mm and no longer fit a 400 mm bed.
 
-## What changed in v0.7
+## What changed in v0.8
 
-| | v0.6 | v0.7 |
-|---|---|---|
-| 2020 corner brackets | 16, without screws | 24, each with two M5 × 8 screws and T-nuts |
-| Boards and feet | Laid on the frame | Base board 4, feeder plate 8 and feet 4 M5 screws |
-| Heat-set inserts | 4 in the bearing housing | None: four captured M3 nuts, slid in from the side |
-| Turntable, index sensor | Not fastened | 4 × M5 and 2 × M3 through the base board |
-| Hub rings | Laid on their collars | Two M3 screws and captured nuts in each collar; holes in `hub_rings_3mm.dxf` |
-| Drive wheel, coupler, journal | Loose on the shaft | Two T-slot screws each; wheel to turntable and coupler to deck with 4 × M5 each |
-| Index flag | A part of its own | Printed with the drive wheel |
-| Flap on its rod | Two spring pins in drilled holes | Two slit jaws on two hand-filed flats, nothing cross-drilled |
-| Levers and rod collar | No lock on the pins or the rod | M3 locknuts on both pins, M3 grub screws on the rod |
-| Helical cradle and guide | No fasteners; the low yoke floated 6 mm above the plate | Printed cleats, M5 and M3 bolts; both yokes stand on the plate |
-| Plywood corners | Sharp | Rounded to 2–3 mm in the drawing, so solids and DXF agree; hook roots 0.8 mm |
-| Printed parts | Sharp | Fillets of 2–3 mm at corners and roots, 0.6 mm chamfer at 45° on the bed face |
-| Shopping | A list by hand | A bill of materials counted on the model, as a page, CSV and JSON |
+- Five feeders instead of two. The tube of 500 mm with a printed helix, its 2020 cradle and its long shafts are gone; `flatpack_helical` takes their place.
+- C2 and C3 stand on laser-cut birch on every new preset. Only V2's stators are then larger than a 235 mm bed.
+- New modules: `panels.py` turns one sketch per board into the solid and the DXF, with tabs, nut slots and nesting; `channels.py` holds the V2 envelopes and the stands.
+- The BOM compares the feeders, and counts acrylic, PP and PETG sheets apart from birch.
+- The viewer stores shared sub-assemblies once and loads a machine to the graphics card when it is first shown.
 
-Bin count, heights, drum angles, belt and mouths are those of v0.6. The linkages sit 6 mm further out from the chute, to
-make room for the locknuts, so the servo screws are now M3 × 35.
+Frame, drum, chute, bins, belt, heights and drum angles are those of v0.7.
 
 ## Bill of materials
 
-`bom.html` works offline on a phone: pick the feeder, search, filter by category, tick what you have, and export
+`bom.html` works offline on a phone. It starts with the comparison of the feeders. Below it, pick a feeder, search, filter by category, tick what you have, and export
 a CSV. The ticks stay in the browser. `bom.json` has the same rows, and `index.html` links to everything.
 
 `bom.py` walks the assembly and puts every solid in exactly one row; a part that it does not know stops the build. So
@@ -127,15 +143,16 @@ the counts of screws, profiles, boards, sheets and prints cannot drift from the 
 prices, which are **estimates [E]**, and what the CAD does not contain: electronics, tape, glue and the inside of the V2 channels.
 Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `layout-guide` (249 × 233 mm; 240 mm at 45°), and the `bulk-cap` (247 × 247 × 244 mm). They need a 256 mm bed, a FabLab or a print service. The `c1_c4` BOM also lists C1's three 228 mm 2020 extrusion support legs (`ext-2020-c1`, 0.68 m total) inside the V2 feeder section.
 
-| 2+1 machine | `c1_c4` | `helical` |
-|---|---|---|
-| 2020 extrusion | 10.53 m | 11.14 m |
-| 3 mm birch, parts / 400 × 300 mm blanks | 1.95 / 4.44 m² | 1.95 / 4.44 m² |
-| 6 mm birch, parts / blanks | 0.31 / 0.48 m² | 0.31 / 0.48 m² |
-| Sawn boards | 0.51 m² | 0.57 m² |
-| Printed, PLA / PETG, ABS or ASA | 129 / 595 g | 1171 / 595 g |
-| Screws, nuts and T-nuts | 332 | 364 |
-| Parts, all sections [E] | about 475 € | about 490 € |
+| 2+1 machine | `c1_c4` | `step_feeder` | `paddle_wheel` | `flatpack_helical` | `cleated_belt` |
+|---|---|---|---|---|---|
+| 2020 extrusion | 10.53 m | 10.53 m | 10.53 m | 10.53 m | 10.53 m |
+| 3 mm birch, parts / blanks | 1.95 / 4.44 m² | 2.24 / 5.04 m² | 2.49 / 5.28 m² | 2.06 / 4.80 m² | 2.09 / 4.80 m² |
+| 6 mm birch, parts / blanks | 0.31 / 0.48 m² | 0.70 / 1.08 m² | 0.43 / 0.72 m² | 0.45 / 0.84 m² | 0.62 / 0.96 m² |
+| Other sheets | - | - | 1× 3 mm clear acrylic | 2× 1 mm polypropylene | - |
+| Sawn boards | 0.51 m² | 0.51 m² | 0.51 m² | 0.51 m² | 0.51 m² |
+| Printed, PLA / PETG, ABS or ASA | 129 / 595 g | 129 / 595 g | 129 / 595 g | 170 / 595 g | 219 / 595 g |
+| Screws, nuts and T-nuts | 332 | 492 | 464 | 406 | 408 |
+| Parts, all sections [E] | about 475 € | about 490 € | about 475 € | about 476 € | about 489 € |
 
 A T-slot screw counts as two, the screw and its T-nut. Masses are at 60 % solid and leave out the V2 channels.
 
@@ -146,7 +163,7 @@ and nuts are named after it; a `t_slot_screw` carries the codes of its button-he
 A test checks that a fastener touches every part that is not glued, pressed in or meant to lift off.
 
 - **Boards.** The feeder plate and the base board have countersunk M5 screws, flush with the top.
-- **Feet.** An M5 × 20 screw in the core hole of each post. Tap those four holes M5, and both ends of the two cradle rails.
+- **Feet.** An M5 × 20 screw in the core hole of each post. Tap those four holes M5.
 - **Drive wheel.** Its four M5 screws are countersunk because the belt runs 1 mm above them. Clamp the wheel on the shaft
   before the deck goes on: the deck covers its two T-slot screws.
 - **Turntable.** Drill four Ø5.5 holes in each ring. The outer edge of the turning ring has to overhang the fixed one, so
@@ -156,15 +173,18 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 
 | File in `src/tinysorter_cad/` | Contents |
 |---|---|
-| `params.py` | `SorterConfig`: every dimension, plus the two presets and the drum angles that serve a bin |
+| `params.py` | `SorterConfig`: every dimension, plus the five presets and the drum angles that serve a bin |
 | `core.py` | Materials, 2020 profile, nominal fasteners with their codes, fillets and small solid helpers |
 | `bins.py` | Laser-cut bins: one flat sketch per panel feeds both the solid and the DXF |
 | `drum.py` | Shaft with magnet cap, drive wheel, ribbed deck with locating rings, plywood hubs, bins, assembly gauge |
 | `frame.py` | 2020 frame, bearing housing, sensor holder, NEMA 23 on its slotted bracket, belt and its tensioner, index sensor |
 | `chute.py` | Laser-cut 90 × 90 mm chute in two parts, mouths, flaps, pivots and servo linkages |
-| `feeder.py` | Envelopes of the V2 channels, helical cartridge, roller cradle and discharge guide |
+| `panels.py` | Boards that slot and bolt together: joints, motors, axles, belt drive and nesting |
+| `channels.py` | Envelopes of the V2 channels, and the birch stands of C2 and C3 |
+| `step_feeder.py`, `paddle_wheel.py`, `flatpack_helical.py`, `cleated_belt.py` | The four new feeders |
+| `feeder.py` | Picks the feeder of a preset, its sheets and its holes in the plate |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
-| `analysis.py` | Interference, clearance, mass, inertia, motor, belt, friction drive, tipping and ball paths |
+| `analysis.py` | Interference, clearance, mass, inertia, motor, belt, feeder drives, tipping and ball paths |
 | `export.py`, `viewer.html` | GLB, STEP, DXF and HTML viewer |
 | `bom.py`, `bom.html`, `index.html` | Bill of materials and landing page |
 | `render.py` | Annotated PNG sheets |
@@ -201,6 +221,8 @@ that design would need a ramp.
 | `bottom_deck_6mm.dxf` | Deck with its key slots | 580 × 580 mm | once |
 | `hub_rings_3mm.dxf` | Ledge Ø200, step Ø143.4 and hook ring Ø143 of one upper level | 349 × 292 mm | twice (three times for 3+1) |
 | `hub_assembly_gauge_3mm.dxf` | Two assembly tools | 106 × 227 mm | once |
+| `feeder_stands_3mm.dxf` | Stands of C2 and C3, for the four plywood feeders | 398 × 297 mm | once |
+| `<feeder>_…mm.dxf` | The boards of one feeder, nested; the end of the name says material and thickness | up to 399 × 299 mm | once each |
 
 All are in millimetres, on the layer `CUT`, and the outlines already include half the kerf. Before
 cutting a full set, measure your sheet and your laser's kerf, set `ply`, `kerf` and `joint_fit` in
@@ -208,10 +230,10 @@ cutting a full set, measure your sheet and your laser's kerf, set `ply`, `kerf` 
 checks it. Outer corners are rounded in the files, and the hook roots have a radius of 0.8 mm against cracks. The outer wall of the upper chute shares a sheet with the cuff because three walls of 96 × 396 mm do not
 fit one bed. The holes for M3 screws are cut as Ø3.2; countersink those that face the inside of the chute.
 
-The laser cut pack is complete: 11 files, and every plywood part of drum, hubs, bins, deck, chute and
-mouths in the 3D model has a matching DXF, drawn from the same sketch as the solid. A test compares them. Three kinds of
-board are not laser-cut and have no file, because they are sawn from thicker or larger stock: the 240 × 240 × 6 mm base
-board, the 9 mm feeder plate with its chute opening, and the yokes of the helical cradle.
+The laser cut pack is complete: 11 files for the machine and those of the chosen feeder. Every flat part in the 3D model has a
+matching DXF, drawn from the same sketch as the solid, and a test compares them. Two
+boards are sawn from thicker or larger stock and have no file: the 240 × 240 × 6 mm base
+board and the 9 mm feeder plate with its chute opening. The rolled clear sheet of the cartridge, 585 × 391 mm, is cut by hand.
 
 To remove an upper bin, lift it 11 mm and pull; one hand is enough. Its bottom corner rests on the hub
 ledge and two hooks drop 10 mm into the ring above. A bottom bin lifts straight off.
@@ -336,21 +358,21 @@ part that moves. The screw runs 20 mm beside the belt axis: on the axis itself t
 
 **Never model a helical thread on a screw or a nut.** Use smooth cylinders of nominal
 diameter, cones for countersunk heads and hexagonal prisms. Threads make every file heavier and every check
-slower, and they tell the maker nothing that "M3" does not. A test enforces it. The helix inside the
-feeding tube is a working surface, not a thread.
+slower, and they tell the maker nothing that "M3" does not. A test enforces it. The flights of the
+cartridge are a working surface, not a thread.
 
 ## The four-layer feedback loop
 
 Each layer catches what the previous one cannot. Run all four after any change.
 
 1. **Exact geometry** (`uv run pytest`): solid-to-solid interference over several drum angles and
-   flap positions, the whole stroke of the linkage, of the motor slots and of the belt tensioner, clearances, wall thickness, bin
+   flap positions, the four feeders in several poses, the whole stroke of the linkage, of the motor slots and of the belt tensioner, clearances, wall thickness, bin
    retention, export round trips. Balls of Ø48 mm (upper bins) and
-   Ø80 mm (bottom ring, cartridge to C2) are moved along the piece's path and must touch nothing.
+   Ø80 mm (bottom ring, every new feeder to C2) are moved along the piece's path and must touch nothing.
    Positive controls prove that the interference and ball checks can fail.
 2. **Physics** (`uv run tinysorter-cad report`): mass, inertia, motor, belt and tipping margins measured
    on the solids.
-3. **Rendered sheets** (`uv run tinysorter-cad render`): open all four PNGs and look for floating,
+3. **Rendered sheets** (`uv run tinysorter-cad render`): open all five PNGs and look for floating,
    inverted or misplaced parts, which numbers do not show.
 4. **Human review** (`viewer.html`, or STEP in a CAD program): proportions, ergonomics and assembly.
 
@@ -363,8 +385,9 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
 - Worst case for a bin on a table: the same LEGO packed against the front wall, with the free surface starting at
   the front rim and falling inward as steeply as it takes (53° at a quarter load). Loose LEGO would slide back.
 - The NEMA 23 delivers half of a 1.2 N·m holding torque while moving; friction is 0.2 N·m at the drum.
-- The tumbling load is taken to lean 40° in the cartridge, with 1.5 kg of LEGO and rubber at μ = 0.7. The
-  NEMA 17 delivers half of its 0.4 N·m holding torque while turning.
+- The tumbling load is taken to lean 40° in the cartridge, with 0.83 kg of LEGO and rubber at μ = 0.7. Half of the
+  0.4 N·m holding torque of a NEMA 17 leaves margins of 1.5 (steps), 3.0 (wheel), 2.4 (cartridge) and 3.2 (belt).
+  The loads on treads, scoops and cleats are assumptions, named in `report`.
 - GT2 belt is rated at 111 N per 25.4 mm of width, so 44 N at 10 mm. This is scaled from a general figure, not
   taken from a 10 mm data sheet.
 - Screws and nuts are smooth nominal shapes. Those inside the V2 channels, wiring,
@@ -393,10 +416,15 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
   after some thousands of strokes, and the 0.5 mm side gap after a humid week: plywood moves.
 - **The turntable is an assumption.** The rings of a real 200 mm Lazy Susan differ; see the note under Fasteners.
 - **The deck is one Ø600 piece of 6 mm plywood**, too large for most hobby lasers. Order it, or rout it.
-- **The guide to C2 is an estimate.** The ball path uses an assumed fall line, and the guide hides part of C2 from
-  its camera. Try it with real pieces first.
-- **Shorter travel in the helical layout.** Pieces go round about 218° of C3 and 244° of C4, against 255°
-  and 279° in V2, which leaves less distance to separate them. Test this before building.
+- **All ways into C2 are estimates.** The ball follows an assumed fall line. Try each discharge with real pieces first.
+- **Shorter travel in the new layout.** The chain swings round the plate to make room, so pieces go round about 253° to 256° of C2, 218° of C3 and
+  244° of C4, against 255°, 255° and 279° in V2. That leaves less distance to separate them. Test this before building.
+- **Small hoppers.** The new feeders hold 2.9 to 3.6 L against 8.5 L on C1: they need filling more often.
+- **Steps.** The hand-over between steps is not simulated. Plywood that swells closes the side gaps. The cranks and the belt need a guard.
+- **Paddle wheel.** Pieces over about 50 to 70 mm may not fit between two scoops. The spokes pass the feed window: a place to pinch fingers
+  or beams. It hangs on one side on one bolt; the play of the two bearings shows at the rim.
+- **Cartridge.** With dusty rubber (μ = 0.4) the grip is only 1.2 times what is needed: wipe the rollers. The last pieces stay in a pocket of 16 mm behind the first flight.
+- **Cleated belt.** Small pieces can stick to the belt and ride back under the lip. The cleats and the seam of the belt depend on what you can buy.
 
 The V2 channel positions come from Sorter V2 by Basically Technologies LLC and its contributors. See
 [ATTRIBUTION.md](../ATTRIBUTION.md) for credits and licence terms.

@@ -43,8 +43,9 @@ MATERIALS = {
     "rubber": Material((0.13, 0.13, 0.14), 1100),
     "feeder": Material((0.66, 0.68, 0.66), 750),
     "feeder_rotor": Material((0.42, 0.45, 0.47), 750),
-    "pvc": Material((0.80, 0.82, 0.86), 1400),
-    "helix": Material((0.90, 0.58, 0.16), 750),
+    "acrylic": Material((0.70, 0.86, 0.92), 1190),
+    "petg": Material((0.80, 0.88, 0.92), 1270),  # clear sheet
+    "pp": Material((0.93, 0.62, 0.20), 910),
     "ball": Material((0.55, 0.20, 0.62), 1000),  # test balls, drawn on review sheets only
 }
 
@@ -67,7 +68,7 @@ def part(shape: Shape, label: str, material: str, stock: tuple[str, ...] = ()) -
 
 # <size>_<kind>[_<length in mm>], as in m3_csk_12, m5_tnut or 2020_620. A fastener is also labelled
 # with its code, so that the viewer and the STEP file say which one goes where.
-STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[235])_(csk|cap|button|grub|nut|locknut|tnut)(?:_(\d+))?")
+STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[2358])_(csk|cap|button|grub|nut|locknut|tnut)(?:_(\d+))?")
 
 
 def child(node: Compound, *path: str) -> Compound:
@@ -196,8 +197,8 @@ def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
 # heat-set inserts: every screw ends in a nut, a T-nut or tapped metal.
 # Each size is built once, along +Z from the origin, and only placed after that.
 
-LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40)}
-NUT_HEIGHT = {3: 2.4, 5: 4.0}
+LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 8: (20, 25, 30, 35, 40, 50), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40)}
+NUT_HEIGHT = {3: 2.4, 5: 4.0, 8: 6.5}
 LOCKNUT_HEIGHT = 4.0  # M3, with its nylon ring
 
 
@@ -223,7 +224,7 @@ def _socket_head(length: float, d: int) -> Solid:
 
 @lru_cache(maxsize=None)
 def _hexagon(d: int, height: float) -> Solid:
-    face = RegularPolygon({3: 5.5, 5: 8.0}[d] / 2, 6, major_radius=False) - Circle(d / 2)
+    face = RegularPolygon({3: 5.5, 5: 8.0, 8: 13.0}[d] / 2, 6, major_radius=False) - Circle(d / 2)
     return extrude(face, amount=height).solids()[0]
 
 
@@ -260,10 +261,10 @@ def grub_screw(at, toward, length: int, d: int = 3) -> Solid:
     return part(_toward(cyl(d / 2, 0, length), at, toward), code, "steel", (code,))
 
 
-def nut(at, toward, d: int = 3) -> Solid:
-    """Hexagon nut seated on the surface at `at`."""
-    code = f"m{d}_nut"
-    return part(_toward(_hexagon(d, NUT_HEIGHT[d]), at, toward), code, "steel", (code,))
+def nut(at, toward, d: int = 3, corner=None) -> Solid:
+    """Hexagon nut seated on the surface at `at`, with one of its corners towards `corner`."""
+    code, plane = f"m{d}_nut", Plane(origin=at, x_dir=corner, z_dir=toward)
+    return part(plane * _hexagon(d, NUT_HEIGHT[d]), code, "steel", (code,))
 
 
 def locknut(at, toward) -> Solid:

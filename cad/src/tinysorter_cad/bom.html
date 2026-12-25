@@ -10,6 +10,7 @@
   main, header > div { max-width: 1080px; margin: 0 auto; padding: 0 16px; }
   header { background: #fff; border-bottom: 1px solid #d5dbe1; position: sticky; top: 0; z-index: 1; padding: 10px 0; }
   h1 { font-size: 19px; margin: 0; }
+  header h2 { margin: 0; } #compare { padding-top: 14px; }
   h2 { font-size: 16px; margin: 24px 0 6px; }
   a { color: #14606b; }
   nav { font-size: 14px; }
@@ -27,20 +28,33 @@
   .note { color: #55636f; font-size: 13px; margin: 4px 0; }
   table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid #d5dbe1; }
   th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid #e3e8ec; vertical-align: top; }
-  thead th { font-size: 13px; color: #55636f; font-weight: 600; }
+  #parts thead th { font-size: 13px; color: #55636f; font-weight: 600; }
   .group th { background: #f7f9fa; }
   .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .spec, .hint { display: block; font-size: 13px; color: #55636f; }
   tr.have .name { text-decoration: line-through; color: #55636f; }
   input[type=checkbox] { width: 20px; height: 20px; margin: 0; accent-color: #14606b; }
+  .wide { overflow-x: auto; background: #fff; border: 1px solid #d5dbe1; }
+  #matrix { border: 0; border-collapse: separate; border-spacing: 0; }
+  #matrix td, #matrix thead th + th { text-align: right; font-variant-numeric: tabular-nums; }
+  #matrix th:first-child { position: sticky; left: 0; background: #f7f9fa; font-weight: 400; color: #55636f; min-width: 150px; }
+  #matrix tr:last-child > * { border-bottom: 0; }
+  #matrix button { min-height: 0; padding: 2px 6px; font-weight: 600; }
+  #matrix .best { font-weight: 700; color: #14606b; }
+  #matrix .hint { white-space: pre; font-weight: 400; color: #55636f; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; margin: 12px 0; }
+  .cards section { background: #fff; border: 1px solid #d5dbe1; border-radius: 8px; padding: 10px 12px; }
+  .cards h3 { font-size: 15px; margin: 0 0 4px; } .cards p { margin: 4px 0; font-size: 14px; } .cards b { font-weight: 600; }
   footer { padding: 8px 0 32px; }
   @media (max-width: 640px) {
     header { position: static; }
-    thead { display: none; }
-    table, tbody { display: block; }
-    tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
-    tr.group { grid-template-columns: 1fr auto; background: #f7f9fa; }
-    th, td { border: 0; padding: 0 4px 0 0; }
+    #parts thead { display: none; }
+    #parts, #parts tbody { display: block; }
+    #parts tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
+    #parts tr.group { grid-template-columns: 1fr auto; background: #f7f9fa; }
+    #parts th, #parts td { border: 0; padding: 0 4px 0 0; }
+    .wide::before { content: "Swipe the table to see all five →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
+    #matrix { font-size: 13px; } #matrix th, #matrix td { padding: 6px; } #matrix th:first-child { min-width: 92px; }
     .unit { display: none; }
     .qty { grid-column: 3; grid-row: 1; } .sum { grid-column: 3; grid-row: 2; }
     .item { grid-row: 1 / 3; grid-column: 2; }
@@ -48,9 +62,16 @@
 </style>
 </head>
 <body>
-<header><div>
-  <div class="bar top"><h1>tinysorter bill of materials</h1>
-    <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a></nav></div>
+<main id="compare">
+  <div class="bar top"><h1>tinysorter: five feeders, one machine</h1>
+    <nav><a href="index.html">Home</a> · <a href="viewer.html">3D viewer</a> · <a href="#list">Parts list</a></nav></div>
+  <p class="note" id="compareNote"></p>
+  <div class="wide" tabindex="0" role="region" aria-label="Comparison of the five feeders"><table id="matrix"></table></div>
+  <div class="cards" id="verdicts"></div>
+  <p class="note" id="hopper"></p>
+</main>
+<header id="list"><div>
+  <div class="bar top"><h2>Bill of materials</h2></div>
   <div class="bar">
     <span class="bar" id="variants" role="group" aria-label="Machine variant"></span>
     <select id="category" aria-label="Category"></select>
@@ -65,7 +86,7 @@
     <div><dt>Rows shown [E]</dt><dd id="shown"></dd></div>
   </dl>
   <p class="note" id="about"></p>
-  <table>
+  <table id="parts">
     <thead><tr><th>Have</th><th>Item</th><th class="num">Quantity</th><th class="num">Unit EUR [E]</th><th class="num">EUR [E]</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
@@ -77,11 +98,10 @@
 <script>
 const BOM = /*BOM*/null;
 const $ = id => document.getElementById(id), KEY = "tinysorter-bom-have";
-const NAMES = {c1_c4: "C1–C4", helical: "Helical"};
 const eur = v => v.toFixed(2) + " €";
 let variant = new URLSearchParams(location.search).get("variant");
 if (!BOM.variants[variant]) variant = "c1_c4";
-// Ticks belong to the part, so both variants share them. A blocked store only loses them on reload.
+// Ticks belong to the part, so all variants share them. A blocked store only loses them on reload.
 let have = new Set();
 try { have = new Set(JSON.parse(localStorage.getItem(KEY)) || []); } catch (e) { /* start empty */ }
 function keep() { try { localStorage.setItem(KEY, JSON.stringify([...have])); } catch (e) { /* not stored */ } }
@@ -138,14 +158,60 @@ function render() {
     `3 mm birch plywood: ${l.net_m2["3"].toFixed(2)} m² of parts, ${l.gross_m2["3"].toFixed(2)} m² of 400 × 300 mm blanks; about ${l.sheets_600x400["3"]} sheets of 600 × 400 mm, or ${l.sheets_1220x2440["3"]} of 1220 × 2440 mm`,
     `6 mm birch plywood: ${l.net_m2["6"].toFixed(2)} m² of parts, ${l.gross_m2["6"].toFixed(2)} m² of blanks; ${l.sheets_600x400["6"]} sheet of 600 × 400 mm and ${l.deck_blanks_600x600} of 600 × 600 mm for the deck, or ${l.sheets_1220x2440["6"]} of 1220 × 2440 mm`,
     `Sawn boards: ${t.sawn_m2.toFixed(2)} m²`,
+    ...Object.entries(l.other_beds).map(([k, n]) => `${k}: ${n} blanks of 400 × 300 mm. Never PVC: the laser turns it into chlorine gas`),
     `Printed parts at 60 % solid: ${t.printed_g.PLA} g PLA and ${t.printed_g.PETG} g PETG, ABS or ASA, V2 channels not included`,
     `Screws and nuts: ${t.fasteners}, none of them a heat-set insert`];
   $("quantities").replaceChildren(); lines.forEach(x => add($("quantities"), "li", "", x));
   totals();
 }
 for (const name of Object.keys(BOM.variants)) {
-  const b = add($("variants"), "button", "", NAMES[name] || name);
-  b.type = "button"; b.value = name; b.onclick = () => { variant = name; fillCategories(); render(); };
+  const b = add($("variants"), "button", "", BOM.variants[name].short);
+  b.type = "button"; b.value = name; b.onclick = () => choose(name);
+}
+function choose(name) { variant = name; fillCategories(); render(); }
+
+// Comparison: one column per feeder, the best figure of a row in bold
+const list = o => Object.entries(o).map(([k, n]) => `${n}× ${k}`).join("\n");
+const count = o => Object.values(o).reduce((a, b) => a + b, 0);
+const less = v => Math.min(...v), more = v => Math.max(...v);
+const FIGURES = [
+  ["Loading height, mm", c => c.loading_mm, less],
+  ["Hopper, L", c => c.litres.toFixed(1), more],
+  ["Feeder, EUR [E]", c => c.feeder_eur.toFixed(0), less],
+  ["Whole machine, EUR [E]", c => c.total_eur.toFixed(0), less],
+  ["New prints for the feeder, g", c => c.feeder_print_g, less, c => `${c.feeder_print_h} h [E]`],
+  ["V2 prints, g [E]", c => c.v2_print_g, less, c => `${c.v2_print_h} h`],
+  ["Parts over 235 mm", c => count(c.over_235mm), less, c => list(c.over_235mm)],
+  ["Laser beds for the feeder", c => count(c.feeder_beds), less, c => list(c.feeder_beds)],
+  ["Travel round C2 / C3 / C4, °", c => Object.values(c.travel_deg).join("\u00a0/\u00a0")],
+];
+function compare() {
+  const table = $("matrix"), all = BOM.comparison, head = add(add(table, "thead"), "tr"), body = add(table, "tbody");
+  add(head, "th", "", "Feeder").scope = "col";
+  for (const c of all) {
+    const th = add(head, "th"), b = add(th, "button", "", c.name); th.scope = "col";
+    b.type = "button"; b.title = "Show its parts list"; b.onclick = () => { choose(c.id); $("list").scrollIntoView(); };
+  }
+  for (const [name, value, rank, hint] of FIGURES) {
+    const tr = add(body, "tr"), best = rank && rank(all.map(c => +value(c)));
+    add(tr, "th", "", name).scope = "row";
+    for (const c of all) {
+      const td = add(tr, "td", rank && +value(c) === best ? "best" : "", String(value(c)));
+      if (hint && hint(c)) add(td, "span", "hint", hint(c));
+    }
+  }
+  for (const c of all) {
+    const card = add($("verdicts"), "section"), title = add(card, "h3", "", c.name + " "), link = add(title, "a", "", "in 3D");
+    link.href = "viewer.html?variant=" + c.id;
+    for (const [label, key] of [["For", "pros"], ["Against", "cons"], ["Jam risk", "jam_risk"], ["Changing it", "iteration"]]) {
+      const p = add(card, "p"); add(p, "b", "", label + ": "); p.append(c[key]);
+    }
+  }
+  $("compareNote").textContent = `v${BOM.version}. Counted on the 3D model, except prices and V2 masses, which are estimates [E]. `
+    + `Feeder price: what this machine costs above the parts that all five share. Print time: ${BOM.print_g_per_hour} g/h; `
+    + `every machine also needs ${all[0].machine_print_g} g (${all[0].machine_print_h} h) of prints below the feeder. `
+    + "Beds are 400 × 300 mm. The cards are judgements: nothing has been built.";
+  $("hopper").textContent = BOM.c1_plywood_hopper;
 }
 function fillCategories() {
   const select = $("category"), old = select.value;
@@ -167,7 +233,7 @@ const d = BOM.delta_3plus1;
 $("deltaNote").textContent = `${d.note} ${d.bins} bins, ${d.eur > 0 ? "+" : ""}${d.eur.toFixed(0)} € [E].`;
 for (const r of d.rows) add($("delta"), "li", "", `${r.qty > 0 ? "+" : "−"}${Math.abs(r.qty)}  ${r.name}`);
 $("estimate").textContent = BOM.estimate;
-fillCategories(); render();
+compare(); fillCategories(); render();
 </script>
 </body>
 </html>

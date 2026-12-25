@@ -404,7 +404,8 @@ def bin_centers(angle: int) -> list[float]:
     return [(GRID_ORIGIN_DEG + angle * (i + 0.5)) % 360 for i in range(360 // angle)]
 
 
-def _grow(face: Face, amount: float) -> Face:
+def grow(face: Face, amount: float) -> Face:
+    """Outline moved outwards, and holes inwards, by half a kerf."""
     try:
         return offset(face, amount=amount, kind=Kind.INTERSECTION).face()
     except RuntimeError:  # the kernel rejects some near-flat corners; arcs always work
@@ -426,7 +427,7 @@ def nest(cfg: SorterConfig, sketches, width: float, kerf: float | None = None,
     kerf = cfg.kerf if kerf is None else kerf
     upright = []
     for name, sketch in sketches:
-        face = _grow(sketch, kerf / 2) if kerf else sketch
+        face = grow(sketch, kerf / 2) if kerf else sketch
         size = face.bounding_box().size
         if (size.Y >= size.X) == (max(size) > 298):
             face = face.rotate(Axis.Z, 90)
