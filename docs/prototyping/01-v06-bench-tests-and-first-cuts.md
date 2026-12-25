@@ -1,7 +1,9 @@
 # Prototyping 01 · CAD `v0.6` bench tests, first cuts and cut list
 
-Date: 2026-12-24. Baseline: **CAD `v0.6` (`28ad7bd`) — `2+1` (`28` bins), 11-file laser pack**.
+Date: 2026-12-24 *(updated 2026-12-25 for CAD `v0.7–v0.8` hardware)*. Baseline: **`2+1` (`28` bins)** — current interactive BOM and DXF pack live in [GitHub Pages](../../cad/README.md).
 Status: **Ready to execute** (`G7` physical validation pending).
+
+> **Hardware sync note (`v0.7–v0.8`).** Filename kept for stable links. Hardware instructions below have been updated to match `v0.7–v0.8`: **zero heat-set inserts** (captured M3 nuts in `bearing_housing`), **zero cross-drilled spring pins** (PETG slit-jaw flap clamp on hand-filed `0.5 mm` flats, `M3 × 35` servo screws), and the laser-cut plywood helical cradle (no extra 2020 cradle rails). See `cad/out/bom.html` for the exact live DXF pack and fastener counts (`42` DXFs in `v0.8`).
 
 This guide supersedes the older pre-CAD bench notes (`64 mm` windows, `30°` upper bins, `4+1`, `6806`, MDF, and `~560 mm` belt). **Do not order the full BOM until Stage 0 and Stage 1 pass.**
 
@@ -48,7 +50,7 @@ Requires only cardboard, tape, a kitchen scale, a measuring jug, mixed LEGO piec
 
 Spend money on **one sheet of `3 mm` birch plywood**, one small spool of **PETG (or ABS/ASA)**, and a handful of bearings/fasteners before committing to the full machine.
 
-### L1 · Single-bin kerf & tipping calibration (`bin_45deg_3mm.dxf`, `262 × 270 mm`)
+### L1 · Single-bin kerf & tipping calibration (`bin_45deg_3mm.dxf`, `269 × 261 mm`)
 
 1. Measure your real `3 mm` **birch plywood** (never MDF) thickness with calipers (often `2.8–3.2 mm`) and run a quick kerf test cut.
 2. Update `ply`, `kerf`, and `joint_fit` in `cad/src/tinysorter_cad/params.py` and re-run `uv run tinysorter-cad build`.
@@ -64,15 +66,15 @@ Spend money on **one sheet of `3 mm` birch plywood**, one small spool of **PETG 
 
 - Cut one modular mouth (`hood_3mm.dxf`) plus a short test section of the `90 × 90 mm` chute sides.
 - Assemble with:
-  - **`Ø3 mm` steel pivot rod**
+  - **`Ø3 mm` steel pivot rod** (two hand-filed `0.5 mm` flats, 15 mm long — **no cross-drilled holes**)
   - two **`3 × 7 mm` flanged bushings** (or `683ZZ` `3 × 7 × 3 mm` miniature bearings — same `Ø7 mm` seat)
-  - printed `flap`, `crank`, and `servo_posts`
+  - printed PETG **`flap_panel`** (two slit jaws clamped with `2× M3 × 5` countersunk screws + captured M3 nuts), `crank_arm`, `rod_collar`, and `servo_standoff`s (`M3 × 35` servo screws)
   - `16 mm` external RC pushrod + **`MG995` servo**
   - **`0.13–0.25 mm` PTFE or UHMW-PE low-friction slide tape** on the inside cheek surfaces next to the flap (adjusting for tape thickness against the `0.5 mm` gap — **never use rubber**)
 - **Checks:**
   - Smooth downward shingle step (`3 mm` flap overlap over `40°` lip).
   - Verify `0.5 mm` flap side gap immediately and **again after 48 h in ambient humidity** (birch plywood moves).
-  - Cycle **500–1,000 strokes**: check spring pins + glue on the `Ø3 mm` rod for slip or play.
+  - Cycle **500–1,000 strokes**: check the two PETG slit-jaw clamps on the `Ø3 mm` rod for slip or play.
 
 ### P1 · Small FDM fit prints (PETG, ABS or ASA — never PLA on motor/head parts)
 
@@ -80,7 +82,7 @@ Print at `>= 5` walls and `40%` infill before printing the full `198 g` `motor_b
 
 1. **`shaft_collar`** — check 2020 slip fit and M5 T-nut screw clamp.
 2. **`top_collar` + `magnet_cap`** — check `6807` (`35 × 47 × 7 mm`) fit, 2020 end seat, and `Ø8 × 2.5 mm` diametric magnet press fit.
-3. **`bearing_housing` + `as5600_holder`** — check `2 mm` round register self-centering, `1.5 mm` fixed magnet gap (`0.5–3.0 mm` AS5600 datasheet window), and M3 heat-set insert/screw fit.
+3. **`bearing_housing` + `as5600_holder`** — check `2 mm` round register self-centering, `1.5 mm` fixed magnet gap (`0.5–3.0 mm` AS5600 datasheet window), and **4 side-loaded captured M3 nuts (zero heat-set inserts)**.
 4. **`tensioner_slide`** — test-drop all **3× M5 hex nuts** and thread an **M5 × 40** cap screw before committing to the full `motor_bracket`.
 
 ---
@@ -98,19 +100,18 @@ Use this **only after Stage 0 and Stage 1 pass**.
 | 1 | `553 mm` | Central rotating shaft |
 | 11 | `620 mm` | `4×` base beams, `2×` base cross beams, `4×` top beams, `1×` gantry beam |
 
-*(For the `helical` variant, add two short `2020` cradle rails from the exported model.)*
+*(The `v0.8` laser-cut plywood helical cradle uses zero extra 2020 cradle rails — all presets share the exact `10.53 m` frame cut list above. `c1_c4` adds `3 × 228 mm` = `0.68 m` of 2020 inside V2's C1 stand.)*
 
 ### Sawn boards (no DXF — straight cuts)
 
-- `feeder_plate`: **`682 × 660 × 9 mm`** plywood (`97 × 97 mm` chute cutout + `4` countersunk M3 holes)
+- `feeder_plate`: **`682 × 660 × 9 mm`** plywood (`97 × 97 mm` chute cutout + countersunk M5 mounting holes)
 - `base_board`: **`240 × 240 × 6 mm`** plywood
-- `helical` variant only: `yoke_low` and `yoke_high` cradle supports
 
-### Complete laser-cut pack (`11` DXFs in `cad/out/`, `2+1` quantities)
+### Complete laser-cut pack (`11` core DXFs + feeder DXFs in `cad/out/`, `2+1` quantities)
 
 | File | Sheet size (mm) | Qty (`2+1`) | Fits `400 × 300`? |
 |---|---|---:|---|
-| `bin_45deg_3mm.dxf` | `262 × 270` | `16` | Yes |
+| `bin_45deg_3mm.dxf` | `269 × 261` | `16` | Yes |
 | `bin_30deg_bottom_3mm.dxf` | `355 × 273` | `12` | Yes |
 | `hub_rings_3mm.dxf` | `349 × 292` | `2` (`3` for `3+1`) | Yes |
 | `bottom_deck_locators_3mm.dxf` | `289 × 291` | `2` | Yes |
@@ -137,7 +138,7 @@ Use this **only after Stage 0 and Stage 1 pass**.
 
 ## Measured results log (`[M]`)
 
-Copy completed rows into `Devlog 007` when tests run.
+Copy completed rows into a new physical-test devlog when tests run.
 
 | Test | Date | Setup / notes | Measured `[M]` | Pass? | CAD / param update |
 |---|---|---|---|---|---|

@@ -202,6 +202,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **No-threads CAD convention.** Owner established the explicit rule to never model helical threads on screws, nuts, or heat-set inserts—use nominal smooth cylinders and hex prisms only.
 
 - **No-threads & single-material leaf enforcement.** In `v0.4` ([Devlog 004](../devlog/004-cad-v04-manufacturable-detail.md)), owner conventions became automated `pytest` guards: `test_fasteners_have_no_helical_threads` (smooth nominal cylinders/cones/hex prisms across `>100` fasteners) and `test_no_mixed_material_leaf_nodes` (single-material leaves across CAD, GLB, STEP AP242, and `viewer.html`).
+- **Per-subassembly caching & AABB pre-filtering (`2e2d731`).** Separating `_drive`, `_drum`, and `_chute` caches from `cfg.feeder` and adding AABB pre-checks dropped `pytest` from `650.44 s` (`703 s` prior) to `556.57 s` across 5 presets while eliminating the two former `>100 s` fastener/grate hotspots.
 
 ### Executor catches (caught pre-commit)
 
@@ -243,6 +244,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | GitHub Pages CI hung >20 min in `tinysorter-cad build` (`v0.7`) | Cancelled run `51677376737` log inspection (`fork` + OpenCASCADE deadlock) | Switched `export.py` & `bom.py` pools to `mp_context="spawn"`, added `timeout-minutes: 10` & `--frozen --no-dev` |
 | `_v2_rows()` used flat `8 €` per channel & omitted C1 `2020` legs and oversized STLs (`v0.7`) | Cross-check against V2 `arranging-c-channels.md` and STL bounding boxes | Split `C1–C4` specs/costs, added `3 × 228 mm` C1 `2020` legs (`462 → 475 €`), listed `layout-guide` & `bulk-cap` |
 | `render.py` `ProcessPoolExecutor` still lacked `mp_context="spawn"` (`v0.8`) | G6 `spawn` audit across `cad/src/tinysorter_cad/*.py` | Added `mp_context=multiprocessing.get_context("spawn")` for Linux CI parity |
+| Living `.md` docs drifted (`3+1`, `6806`, `heat-set inserts`, `spring pins`, `v0.6` helical rails) | Full `.md` cross-document audit (`README.md`, `ADR 0002`, `Prototyping 01`) | Synced all living docs to `2+1`, zero-shear helical direction, `v0.7–v0.8` hardware, and CAD-derived EU pack pricing |
 
 ### Limits: what required a human
 
@@ -252,6 +254,8 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Spotting assembly/DFM flaws past green tests (CoG heap bias, lip friction, 24 loose cleats, fragile magnet spigot, mixed-material tree nodes) | Shop-floor fabrication judgment |
 | Choosing birch plywood over MDF, bushings + RC pushrod, and zero modeled threads | Material & manufacturing trade-offs |
 | Setting the standing auto-commit rule | Repository governance |
+| Diagnosing the zero-shear-boundary principle (`v0.8 → v0.9`) | Rejected reciprocating/paddle/belt feeders where moving walls shear past fixed walls on mixed LEGO, keeping only the rigid rotating helical drum |
+| Stacked-slice → polygonal flat stave-barrel insight & EU pack skepticism | Questioning single-item `476 €` retail pricing led to verified EU pack/kit bundles (`StepperOnline` 5-pack, 3-pack OV9732, full poplar sheets) and flat-stave barrel geometry |
 
 ## Metrics per session
 
@@ -259,9 +263,9 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
 | Executor errors caught pre-commit | 7 | 7 | 27 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 4 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 5 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 9 |
+| Human-only interventions | 2 | 5 | 11 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

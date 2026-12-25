@@ -10,11 +10,11 @@
 
 We propose inverting Sorter V2's kinematics: **the passive bin drum rotates while the vertical drop chute, diverter flaps, servos, feeder, cameras and all wiring stay fixed**.
 
-This yields multiple levels, continuous 360° rotation with no hard stop, and **zero moving parts mounted on moving parts**. With realistic non-Amazon EU/global sourcing, a **3+1-level** all-new build is estimated at roughly **310–350 EUR** `[E]`; on the whole-pack catalog benchmark used to compare apples-to-apples with V2, it runs about **640–650 USD**.
+This yields multiple levels, continuous 360° rotation with no hard stop, and **zero moving parts mounted on moving parts**. Session 2 estimated a **3+1-level** all-new build at roughly **310–350 EUR** `[E]` (whole-pack catalog benchmark ≈ **640–650 USD**); the exact **CAD-derived `2+1` single-item BOM (`v0.8`)** totals **475–490 EUR `[E]`** including guard, cables, and birch blanks (reducible to **~383–433 EUR `[E]`** using verified EU packs/kits such as a 5-pack NEMA 17, board+drivers bundle, 3-pack OV9732, and full 3 mm poplar sheet).
 
 The baseline architecture adopts the owner's confirmed choices: **2 upper small-part levels + 1 rotating multi-sector bottom level (`2+1`, 28 bins; `3+1` remains parametrically verified)**, a **rotating 2020 aluminum central shaft aligned squarely (`0°/90°`) with the 4 shared divider/rib planes**, a **NEMA 23 base motor** for scaling headroom, a **24-slot (15°) combinable modular bin grid**, a **wide base** covering at least the drum diameter, and **V2's 80 mm C-channels untouched**. In `2+1`, the 6–8 spare large `1.27 L` bottom bins take bulky small parts (such as 3×5 L-beams, perpendicular connectors, and 2L pins) directly without opening any flap, keeping ~22–24 categories cleanly inside 28 bins.
 
-Nothing has been built yet. Cardboard bench tests D1 to D3 can validate—or break—the core chute and bounce assumptions before CAD begins.
+Nothing has been built yet. Cardboard bench tests D1 to D3 can validate—or break—the core chute and bounce assumptions before committing to full manufacturing.
 
 ## Context
 
@@ -56,11 +56,11 @@ Five checkable design rules:
 | # | Principle | ADR 0001 | Now |
 |---:|---|---|---|
 | 1 | Separate function from structure | Flat boards | Same, with a 2020 extrusion frame. The drop chute carries no structural load |
-| 2 | Reduce what moves | 1 layer and 0 servos | **3 fixed servos** for 3 upper levels + 1 rotating bottom level |
+| 2 | Reduce what moves | 1 layer and 0 servos | **2 fixed servos** for `2+1` (`3` for `3+1`) + 1 rotating bottom level |
 | 3 | Nothing moving on something moving | One exception in tier C | **No exceptions** |
-| 4 | Keep the C-channels | C2, C3 and C4 | **C1–C4 untouched** (80 mm limit validated by document 04) |
-| 5 | Load from below | "Trommel" | Internal-helix rotary tube **and** tilted open spiral cone co-candidates to replace C1 |
-| 6 | Make it smaller | 560 × 560 mm tabletop base | Floor-standing with wide base covering the drum; **3+1** keeps mouth at 1.17 m with C1 (~0.74 m with cone/tube). The 240 mm stator still exceeds 220 mm beds |
+| 4 | Keep the C-channels | C2, C3 and C4 | **C2–C4 untouched** (80 mm limit validated by document 04; laser-cut C2/C3 birch stands keep V2's 80 mm drops & adapters) |
+| 5 | Load from below | "Trommel" | **Short zero-shear rotating helical drum** (flat-pack rolled or polygonal stave barrel) replacing C1 |
+| 6 | Make it smaller | 560 × 560 mm tabletop base | Floor-standing with wide base covering the drum; **`2+1`** keeps mouth at `1.16 m` with C1 (`~0.71 m` seat with helical drum). With laser-cut C2/C3 stands, only V2's three `240 mm` stators exceed `235 × 235 mm` beds |
 | 7 | Simple, cheap parts | M3 and M5 only; SKR Pico | M3 and M5 only; **control board open**; smart non-Amazon sourcing |
 
 ### Manufacturing processes
@@ -71,7 +71,8 @@ Same as V2 and nothing harder: 90° cut 2020 extrusion, FDM printing for functio
 
 ### Electronics and software
 
-- **Control board remains open.** Reserve a 200 × 120 mm bay with pluggable harnesses. Requirements: 5 stepper axes (4 if a bulk loader uses a DC motor), **3 fixed servos** (4 if scaled to 4+1), 3 × 24 V LED rings (~27 W total), and 1–2 inputs. Nine options are [compared neutrally](../research/03-inverted-drum-architecture-and-cost.md#11-electronics-an-open-decision).
+- **Control board remains open.** Reserve a 200 × 120 mm bay with pluggable harnesses. Requirements: 5 stepper axes (4 if a bulk loader uses a DC motor), **2 fixed servos** (`3` if scaled to `3+1`), 3 × 24 V LED rings (~27 W total), and 1–2 inputs. Nine options are [compared neutrally](../research/03-inverted-drum-architecture-and-cost.md#11-electronics-an-open-decision).
+- **Certified external PSU is non-negotiable.** Always use a certified external 24 V 120 W power supply (e.g. Mean Well): never cut costs on or substitute the PSU.
 - **Software is deferred.** Based on `sorter-v2` and kept out of early mechanical decisions. Pending items are [parked here](../research/03-inverted-drum-architecture-and-cost.md#14-parked-for-the-software-phase).
 
 ### Audience and licensing stance
@@ -99,7 +100,7 @@ Material estimates carry a ±20% margin and exclude printer, tools and shipping:
 
 ¹ Existing laptop, offcuts, bulk generic filament and group purchasing across 2–3 teams. Treat the ~240–280 EUR smart EU figure strictly as an optimistic stretch target, not a baseline promise.
 
-**Recommendation:** build the **`3+1` rotating-shaft drum** with **NEMA 23**, cardboard bins first, and **C1–C4 untouched**, while testing `D1–D3` in cardboard, `P5` with ≥50% black/light-gray pieces, and optionally prototyping the tilted open spiral cone or helical tube in parallel.
+**Recommendation:** build the **`2+1` rotating-shaft drum** (`28` bins) with **NEMA 23** (or a 5th NEMA 17 from a 5-pack to trim `~22 EUR` on `2+1`), testing the **zero-shear short helical drum** candidate alongside `c1_c4` as the proven fallback. Current CAD-derived `2+1` BOM (`v0.8`): **`475–476 EUR [E]`** single-item retail, **`~383–433 EUR [E]`** with verified EU packs/kits. Run `D1–D3` in cardboard and `P5` with ≥50% black/light-gray pieces before ordering the full kit.
 
 ## Accepted risks
 
@@ -107,9 +108,10 @@ Material estimates carry a ±20% margin and exclude printer, tools and shipping:
 |---|---|---|
 | Pieces bounce out of bins | V2 saw 20/20 hits after adding taller walls and a soft flap | D1 or D2 fails: add more EVA lining, taller lip or softer ramp |
 | Pieces slip through the chute–drum gap | Overlapping lip hides the gap (plates are 3.2 mm thick) | D3 fails: flexible skirt or funnel-lipped bin |
-| Off-center loading wobbles the shaft | Upper 6806 bearing limits bending to 0.13 mm (6 N load) | Over 2 mm wobble in D5: upgrade to 300 mm Lazy Susan or stiffer bearing collar |
+| Off-center loading wobbles the shaft | Upper `6807` bearing limits bending to `0.13 mm` (6 N load) | Over 2 mm wobble in D5: upgrade to 300 mm Lazy Susan or stiffer bearing collar |
 | Shear point between chute and rotating dividers | Low speed, yet students are nearby | Transparent safety guard + interlock switch before any student test |
-| `30°` bins narrower than 90 mm window (93 vs 96 mm) | Easy to solve with a 64 mm upper window for ≤48 mm parts | Cardboard drop test fails: fall back to `8 × 45°` (32 total bins on 3+1) |
+| `30°` bins narrower than 90 mm window (93 vs 96 mm) | **Resolved:** dropped on upper levels (`8 × 45°` upper, `12 × 30°` at `Ø600` bottom) | Straight `90 × 90 mm` chute, `20.0 mm` mouth margin |
+| Moving-vs-fixed shear gaps inside bulk feeders | Eliminated in `v0.8`: `step_feeder`, `paddle_wheel`, and `cleated_belt` expose moving edges beside fixed walls to mixed LEGO | Owner selected the **rigid zero-shear rotating helical drum** (pieces either climb or fall back) |
 | Light Bluish Gray blends with V2 ash gray (ΔE 2.4) | Neural detectors use shape and edges too, not only color | P5 misses gray pieces: print C4 rotor/stator in Nardo gray (`#757575`) |
 | Helical tube passes long beams; vertical cone won't lift | Physics already flags both | Add flexible wiper or 80 mm gauge; tilt cone 30–40°; revert to C1 if metering fails |
 | Unverified prices / non-Amazon sourcing | Several prices are search snippets or EU spot quotes | Re-quote before purchasing |
@@ -122,22 +124,22 @@ The first five questions are the remaining items that block final CAD (defaults 
 | # | Question | Status / default | What it changes |
 |---:|---|---|---|
 | 1 | Upper bin mouth clearance: narrow upper chute windows to 64 mm, enlarge drum to Ø450, or use `8 × 45°`? | **Resolved in CAD v0.2–v0.3:** `8 × 45°` upper levels (`30°` dropped on `Ø360`) with a straight `90 × 90 mm` chute and `50.4 mm` closed-mouth throats | Straight chute, zero extra complexity, `Ø48 mm` sphere passes |
-| 2 | Bottom ring diameter: `Ø600` or `Ø360`? | **Resolved in CAD v0.2–v0.3:** `Ø600` with `12 × 30°` bins (**36 total bins** on `3+1`) | Direct vertical drop (`Ø80 mm` sphere), no foot ramp, space for hand-placed `> 80 mm` parts |
-| 3 | Bin construction: cardboard, hybrid, or fully printed? | **Resolved in CAD v0.1–v0.3:** laser-cut **3 mm birch plywood** (no MDF), tab-and-slot, hole-free bottom floors | Shared sketch drives both solid CAD and laser DXFs |
-| 4 | Bulk loader: C1–C4 first, or helical tube / tilted cone? | **Resolved in CAD v0.2–v0.3:** both `c1_c4` and diagonal lift-off `helical` cartridge modeled on the same frame | `1.29 m` (`c1_c4`) vs `0.79 m` seat (`helical`); tilted cone remains a parallel bench idea |
-| 5 | Loading height & placement: on the 2020 frame or desk beside drum? | **Resolved in CAD v0.1–v0.3:** mounted on the `783 mm` `feeder_plate` on the 2020 frame | Compact footprint (`686 × 668 mm` / `693 × 692 mm`) |
+| 2 | Bottom ring diameter: `Ø600` or `Ø360`? | **Resolved in CAD v0.2–v0.5:** `Ø600` with `12 × 30°` bins (**28 total bins** on `2+1`, `36` on `3+1`) | Direct vertical drop (`Ø80 mm` sphere), no foot ramp, space for hand-placed `> 80 mm` parts |
+| 3 | Bin construction: cardboard, hybrid, or fully printed? | **Resolved in CAD v0.1–v0.3:** laser-cut **3 mm birch plywood** (no MDF; poplar/cardboard optional cost-saver), tab-and-slot, hole-free bottom floors | Shared sketch drives both solid CAD and laser DXFs |
+| 4 | Bulk loader: C1–C4 first, or helical tube / tilted cone? | **Resolved in CAD v0.8:** 5 presets compared; owner picked **rigid zero-shear rotating helical** (short rolled & stave barrels queued next) over shear-gap feeders | `1.16 m` (`c1_c4`) vs `0.71 m` seat (`flatpack_helical`); `c1_c4` stays as fallback |
+| 5 | Loading height & placement: on the 2020 frame or desk beside drum? | **Resolved in CAD v0.1–v0.5:** mounted on the `658 mm` `feeder_plate` on the 2020 frame | Compact footprint (`686 × 668 mm`) |
 | 6 | Control board and firmware owner | Open — deferred until mechanical tests pass | Wiring harness and RP2040 vs alternative firmware |
 | 7 | License for `tinysorter`'s original content | Open — default CC BY-NC-SA 4.0 for hardware/docs + MIT for non-derived code | Whether third parties can reuse our original files |
-| 8 | Printer bed size, board-cutting setup, laptop OS/network, max budget and safety supervision (carried over from [ADR 0001](0001-fll-scope-and-design-principles.md#open-questions)) | Open — default 220 mm bed (stator outsourced), cut-to-size panels, Ubuntu-capable laptop, ~350 EUR smart EU budget, adult-supervised ages 9–16 | Outsourcing 240 mm stators, final BOM |
+| 8 | Printer bed size, board-cutting setup, laptop OS/network, max budget and safety supervision (carried over from [ADR 0001](0001-fll-scope-and-design-principles.md#open-questions)) | Open — default `220–235 mm` bed (only 3 V2 `240 mm` stators outsourced with laser stands), cut-to-size panels, Ubuntu-capable laptop, `~380–430 EUR` EU pack target (`~475 EUR` single-item), adult-supervised ages 9–16 | Outsourcing 240 mm stators, final BOM |
 
 ## Consequences
 
 If accepted:
 
-- CAD begins with the drop chute, one bottom-hinged flap, one bin column, the rotating 2020 shaft bearing/pulley stack and wide base.
+- Parametric CAD (`v0.8`, moving to `v0.9`) already implements the drop chute, bottom-hinged flaps, modular bin columns, rotating 2020 shaft bearing/pulley stack, wide base, laser-cut C2/C3 stands, and CAD-derived BOM.
 - V2's rotating chute, layer modules and tower are not used. Neither is ADR 0001's doorless chute.
-- All four V2 C-channels stay unchanged, keeping their 80 mm limit and CC BY-NC-SA 4.0 non-commercial terms.
-- Moving up from `3+1` to `4+1` or `5+1` later requires only +140 mm extrusion/shaft, one floor disc, one flap + fixed servo, and new bins—no motor or frame redesign.
+- V2's C2–C4 channels stay unchanged (C1 remains an optional fallback), keeping their 80 mm limit and CC BY-NC-SA 4.0 non-commercial terms.
+- Moving up from **`2+1` to `3+1`** later requires **`+194 mm`** extrusion/shaft, one floor disc, one flap + fixed servo, and 8 new bins (**`+32 EUR [E]`**)—no motor or frame redesign.
 
 If rejected, ADR 0001 tier A remains viable as a single-layer tabletop fallback.
 

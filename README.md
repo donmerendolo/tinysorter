@@ -28,7 +28,7 @@ In Sorter V2, an active chute spins inside a static tower carrying servos, PCBs 
 3. One fixed-servo flap opens for that level and guides the piece into its bin.
 4. If no flap opens, the piece drops into the rotating multi-sector bottom level for larger `49–80 mm` parts (and fallback discards).
 
-The current baseline is **2 upper small-part levels + 1 rotating bottom level (`2+1`)** with a **24-slot (15°) combinable bin grid**, modeled in CAD `v0.5` as **`2 × (8 × 45°)` upper levels + `1 × (12 × 30°)` `Ø600` bottom ring = 28 laser-cut 3 mm birch plywood bins** (with `3+1` = 36 bins still parametrically supported and tested). See the [one-page sketch PDF](docs/concepts/idea-tinysorter.pdf), the [CAD README](cad/README.md), the [physics and cost analysis](docs/research/03-inverted-drum-architecture-and-cost.md) and [ADR 0002](docs/adr/0002-inverted-drum-architecture.md).
+The current baseline is **2 upper small-part levels + 1 rotating bottom level (`2+1`)** with a **24-slot (15°) combinable bin grid**, modeled in CAD as **`2 × (8 × 45°)` upper levels + `1 × (12 × 30°)` `Ø600` bottom ring = 28 laser-cut 3 mm birch plywood bins** (with `3+1` = 36 bins still parametrically supported and tested). See the [one-page sketch PDF](docs/concepts/idea-tinysorter.pdf), the [CAD README](cad/README.md), the [physics and cost analysis](docs/research/03-inverted-drum-architecture-and-cost.md) and [ADR 0002](docs/adr/0002-inverted-drum-architecture.md).
 
 ## Real-data validation
 
@@ -44,7 +44,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 - **Personal and hobby builders.**
 - **Out of scope:** commercial BrickLink shops and paid sorting services built on V2-derived designs or software, unless licensed by Basically Technologies LLC. See [ATTRIBUTION.md](ATTRIBUTION.md).
 
-| | Sorter V2 | `tinysorter` (`3+1` baseline) |
+| | Sorter V2 | `tinysorter` (`2+1` baseline) |
 |---|---|---|
 | Target use | High-volume sorting | Team sets, attachments and hobby collections |
 | What rotates | Active chute with servo, PCB and ribbon per layer | Passive bin drum on a rotating 2020 shaft (nothing electrical) |
@@ -59,8 +59,8 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 2. **Reduce what moves.** One base stepper (NEMA 23 for multi-level margin) and one fixed servo per upper level.
 3. **Nothing moving on something moving.** Zero wires, sensors or actuators rotate.
 4. **Keep the proven singulation core.** V2's 80 mm C-channels stay untouched (93.3% pass rate on real designs).
-5. **Load from below (prototype candidates).** Test an internal-helix rotary tube (inverse Archimedes screw) and a tilted open spiral cone (~30–40°) to replace C1—neither substitutes for an 80 mm pre-sort gauge.
-6. **Make it compact.** `3+1` levels, wide base covering the drum, and new parts sized for 220 × 220 mm beds (V2's 240 mm stator remains the exception).
+5. **Load from below without shear gaps.** Test a rigid rotating short helical drum (flat-pack rolled or polygonal stave barrel) to replace C1—pieces either climb or fall back with zero moving-vs-fixed shear gap on unsorted LEGO. Neither substitutes for an 80 mm pre-sort gauge.
+6. **Make it compact.** `2+1` levels, wide base covering the drum, and new parts sized for `235 × 235 mm` hobby beds. With laser-cut C2/C3 stands, only V2's three `240 mm` stators exceed `235 × 235 mm` (down from 8 parts in stock C1–C4).
 7. **Simple parts, cheap processes.** Straight cuts, two screw sizes (M3 and M5), no heat-set inserts in new parts, cardboard or hybrid bins, and direct non-Amazon suppliers.
 
 ## Estimated cost
@@ -73,6 +73,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 | Drum `4+1`, Economy (catalog) | 30 | 647 USD · 705 EUR | 21.6 USD · 23.5 EUR | 437 USD · 468 EUR (reuse) |
 | Drum `4+1`, Ergonomic (catalog) | 40 | 876 USD · 999 EUR | 21.9 USD · 25.0 EUR | 629 USD · 697 EUR (reuse) |
 | **`3+1` NEMA 23, smart EU/global sourcing** `[E]` | **32 or 40** | **~310–350 EUR** *(all new, VAT incl.)* | **~8–11 EUR** | *~240–280 EUR (optimistic stretch: reuse + group buy)* |
+| **CAD `v0.8` `2+1` BOM** (`c1_c4` / `flatpack_helical`, [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html)) `[E]` | **28** | **475–490 EUR** *(single-item retail, incl. guard)* | **~17 EUR** | **~383–433 EUR** *(verified EU packs/kits: 5-pack NEMA 17, board+drivers, 3-pack OV9732, full 3 mm poplar sheet)* |
 
 - The **whole-pack catalog benchmark** reproduces V2's buying assumptions (often Amazon-heavy whole packs) for apples-to-apples comparison. USD excludes tax; EUR includes 21% VAT. Estimates carry ±20% error and exclude printer, tools and shipping.
 - The **smart EU/global sourcing** estimate replaces Amazon links with StepperOnline, Motedis, TME/Reichelt (certified Mean Well 24 V 120 W PSU), official AliExpress/LCSC modules, local cut sheet goods and bulk ~11 EUR/kg PLA. The ~240–280 EUR stretch scenario requires existing offcuts/filament and group buying across 2–3 teams and is **not** a baseline promise.
@@ -82,7 +83,7 @@ We analyzed **7,200 real pieces** from 13 anonymized competitive LEGO robotics a
 
 | If you want to… | Read |
 |---|---|
-| Run the `v0.6` bench tests, kerf calibration and `2+1` cut list | [Prototyping 01 · Bench tests & first cuts](docs/prototyping/01-v06-bench-tests-and-first-cuts.md) |
+| Run the bench tests, kerf calibration and `2+1` cut list | [Prototyping 01 · Bench tests & first cuts](docs/prototyping/01-v06-bench-tests-and-first-cuts.md) |
 | Explore the parametric CAD, DXFs and offline viewer | [`cad/README.md`](cad/README.md) |
 | See the proposed architecture and remaining open items | [ADR 0002 · Inverted drum architecture](docs/adr/0002-inverted-drum-architecture.md) |
 | Understand the physics, bulk loaders, electronics and real BOM | [03 · Inverted drum: architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
