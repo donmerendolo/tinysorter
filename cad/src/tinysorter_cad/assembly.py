@@ -41,7 +41,7 @@ def _feeder(cfg: SorterConfig) -> Compound:
 
 def _parts(cfg: SorterConfig) -> tuple[Compound, ...]:
     shared = cfg.with_(feeder="c1_c4")
-    return (_frame(cfg), _drive(shared), _drum(shared), _chute(shared), _feeder(cfg))
+    return (_frame(shared), _drive(shared), _drum(shared), _chute(shared), _feeder(cfg))
 
 
 def build_sorter(cfg: SorterConfig, drum_angle: float | None = None,

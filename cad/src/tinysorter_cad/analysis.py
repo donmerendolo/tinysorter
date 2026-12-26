@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
 
 from build123d import Compound, GeomType, Location, Plane, Pos, Shape, Solid, Vector, Vertex
+from nanocct.Bnd import Bnd_OBB
+from nanocct.BRepBndLib import BRepBndLib
 from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt
 from nanocct.IntCurvesFace import IntCurvesFace_ShapeIntersector
 
@@ -19,7 +21,7 @@ from .core import MATERIALS, box, cyl, leaves, tube
 from .drum import build_drum, deck_sides, hub, top_collar
 from .export import laser_sheets
 from .feeder import kits, plate_bolts, tilted_frame
-from .frame import motor_axis
+from .frame import CASTER_AT, CASTER_TRAIL, motor_axis
 from .params import PRESETS, SorterConfig, polar
 
 G = 9.81
@@ -39,17 +41,58 @@ def _apart(a, b, margin=0.0):
     return any(a[i] > b[i + 3] + margin or b[i] > a[i + 3] + margin for i in range(3))
 
 
+class _Meet:
+    """Whether two solids can have any volume in common: exact, and far cheaper than the Boolean that measures it.
+    Without two faces that may touch, one of them would have to lie inside the other as a whole."""
+
+    def __init__(self):
+        self._known = {}
+
+    def _of(self, solid):
+        if id(solid) not in self._known:  # the solid is kept as well, so that its id stays its own
+            self._known[id(solid)] = [solid, _tight(solid, -1e-6), None]
+        return self._known[id(solid)]
+
+    def _faces(self, solid, other_box):
+        entry = self._of(solid)
+        if entry[2] is None:
+            entry[2] = [(box, _tight(f, 1e-4)) for f, box in _boxes(solid.faces())]
+        return [f for f in entry[2] if not _apart(f[0], other_box)]
+
+    def __call__(self, a, box_a, b, box_b) -> bool:
+        if _apart(box_a, box_b, -1e-6) or self._of(a)[1].IsOut(self._of(b)[1]):
+            return False
+        others = self._faces(b, box_a)
+        if any(not _apart(p, q) and not tight.IsOut(other) for p, tight in self._faces(a, box_b) for q, other in others):
+            return True
+        return _holds_a_corner(a, box_a, b) or _holds_a_corner(b, box_b, a)
+
+
+def _tight(shape, more: float):
+    """A box that is turned with the shape, `more` mm larger on each side. A board that leans has a very large upright
+    one. A nanometre less, and two boards that lie flat on each other are apart."""
+    b = Bnd_OBB()
+    BRepBndLib.AddOBB_s(shape.wrapped, b, False, False, False)
+    return Bnd_OBB(gp_Pnt(b.Center()), gp_Dir(b.XDirection()), gp_Dir(b.YDirection()), gp_Dir(b.ZDirection()),
+                   *(max(half + more, 0) for half in (b.XHSize(), b.YHSize(), b.ZHSize())))
+
+
+def _holds_a_corner(outer, box, inner) -> bool:
+    corners = [Vector(s.vertices()[0]) for s in inner.solids()]
+    return any(not _apart((*c, *c), box) and any(s.is_inside(c) for s in outer.solids()) for c in corners)
+
+
 def common_volume(a: Shape, b: Shape) -> float:
     return sum(s.volume for s in a.intersect(b))
 
 
 def interferences(first, second, tolerance: float = 1e-3) -> list[tuple[str, str, float]]:
     """Exact overlaps in mm3 between two sets of solids, filtered by bounding box."""
-    second = _boxes(second)
+    second, meet = _boxes(second), _Meet()
     found = []
     for a, box_a in _boxes(first):
         for b, box_b in second:
-            if not _apart(box_a, box_b):
+            if meet(a, box_a, b, box_b):
                 volume = common_volume(a, b)
                 if volume > tolerance:
                     found.append((a.label, b.label, volume))
@@ -58,10 +101,10 @@ def interferences(first, second, tolerance: float = 1e-3) -> list[tuple[str, str
 
 def self_interferences(parts, tolerance: float = 1e-3) -> list[tuple[str, str, float]]:
     """Overlaps among the solids of one set."""
-    boxed = _boxes(parts)
+    boxed, meet = _boxes(parts), _Meet()
     return [(a.label, b.label, volume) for i, (a, box_a) in enumerate(boxed)
             for b, box_b in boxed[i + 1:]
-            if not _apart(box_a, box_b) and (volume := common_volume(a, b)) > tolerance]
+            if meet(a, box_a, b, box_b) and (volume := common_volume(a, b)) > tolerance]
 
 
 def clearance(first, second, search: float = 40.0) -> float:
@@ -174,9 +217,10 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
 # Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed.
 # The pinion is given in the frame of its kit: x is the heading of the tube.
 PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
+    "belt_guard": (0, 0, -1), "cable_clip_2020": (1, 0, 0),
     "motor_bracket": (0, 0, -1), "tensioner_slide": (0, 0, -1), "bearing_housing": (0, 0, 1),
     "as5600_holder": (0, 0, -1), "top_collar": (0, 0, 1), "magnet_cap": (0, 0, -1),
-    "drive_wheel_188t": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1),
+    "drive_wheel_188t": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1), "hub_spacer": (0, 0, 1),
     "chute_flange_left": (1, 0, 0), "chute_flange_right": (1, 0, 0), "chute_bracket": (1, 0, 0),
     "flap_panel": (0, 0, -1), "servo_standoff": (0, 1, 0),
     "drive_pinion": short.PINION_UP,
@@ -335,7 +379,7 @@ def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 4.0) -
         return frame.from_local_coords(Vector(radius * cos(radians(angle)), radius * sin(radians(angle)), z))
 
     turns = (short.LENGTH - 20 - lead - z0) // rise + (start - low) % 360 / 360
-    while z0 + rise * turns + lead > short.LENGTH - 5:
+    while z0 + rise * turns + lead > short.LENGTH - 2:
         turns -= 1
     n = ceil(turns * 72)
     path = [inside(low + 360 * turns * (1 - k / n), z0 + rise * turns * k / n + lead, free - r) for k in range(n + 1)]
@@ -550,10 +594,13 @@ def gear_drive(cfg: SorterConfig) -> dict:
     weight, axial = lego + own, (lego_kg + props.mass) * G * sin(tilt)
 
     def share(load):  # of the weight on the rolling track, over the rollers of the closed end
-        return (load * lego_z + own * props.cog.Z) / (load + own) / (short.HOOP_Z + 1.5 * short.T)
+        span = short.HOOP_Z + 2 * short.T
+        # the thrust rollers push below the axis, so they take a little weight off the track
+        lift = (load + own) * tan(tilt) * short.THRUST_R * cos(radians(short.THRUST))
+        return (load * lego_z + own * props.cog.Z - lift) / (load + own) / span
 
     needed = (lego * centroid * sin(radians(cfg.repose_moving_deg)) + 0.02 * weight / cos(a) * r
-              + 0.3 * axial * 0.002)  # the rim of the thrust roller rolls, but slews over its 7 mm on the cap
+              + 0.02 * axial * short.THRUST_R / 1000)  # the thrust rollers roll as well
     pull = needed / r
     held = min(((weight - s * pull * sin(a)) / cos(a) + s * pull * cos(a) / sin(a)) / 2
                for s in (1, -1)) * share(lego)
@@ -579,9 +626,9 @@ def gear_drive(cfg: SorterConfig) -> dict:
 # Report ------------------------------------------------------------------
 
 def tipping(cfg: SorterConfig, props: MassProps, push_height: float) -> dict:
-    """Distance from the centre of gravity to the nearest edge of the foot rectangle, and
-    the horizontal push at that height that would start to tip the machine."""
-    c, half = props.cog, cfg.frame_half
+    """Distance from the centre of gravity to the nearest edge of the square between the casters, all swivelled
+    inwards, and the horizontal push at that height that would start to tip the machine."""
+    c, half = props.cog, cfg.frame_half + cfg.ext / 2 - CASTER_AT - CASTER_TRAIL
     margin = half - max(abs(c.X), abs(c.Y))
     return {"cog_mm": [round(v, 1) for v in c], "edge_margin_mm": round(margin, 1),
             "tipping_push_at_feeder_top_n": round(props.mass * G * margin / push_height, 1)}
@@ -618,7 +665,7 @@ def bin_mouth(cfg: SorterConfig) -> dict:
 def fdm_parts(sorter: Compound) -> dict[str, tuple[float, float, float]]:
     """Envelope of every new printed part (the V2 channels are not ours to print)."""
     return {s.label: tuple(round(v, 1) for v in s.bounding_box().size)
-            for name in ("shaft_and_drive", "drum", "chute", "feeder")
+            for name in ("frame", "shaft_and_drive", "drum", "chute", "feeder")
             for s in leaves(sub(sorter, name)) if s.mat.startswith("print")}
 
 

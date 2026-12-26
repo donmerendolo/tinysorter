@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-25, CAD v0.12 (Session 3 complete).
+Living document. Last updated: 2026-12-26, CAD v0.13 (Session 3 complete).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -207,6 +207,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Pure-Python BOM thumbnails & 3D viewer `?focus=` links (`v0.10`).** Added `thumbs.py` (zero new runtime dependencies; runs in `--no-dev` CI) producing shaded isolated part / 2D DXF layout SVGs and shared ghosted-machine locator overlays for every row of `bom.html` (`1.25 MB` raw / `263 KB` gzipped), plus a zoom modal deep-linking into `viewer.html?variant=...&focus=...` to highlight all matching instances simultaneously (`207 passed, 0 warnings`).
 - **All-birch shingle staves (A vs B), `6 mm` stands, swap sub-plate & drill template (`v0.11`).** Replaced acrylic staves and `8× stave_lug`s with all-birch `3 mm` staves, downward-shingled `25°` baffles + `12` `baffle_riser`s, and a `22.5°` twist-lock bayonet `cartridge_flange` across Option A (`short_stave_fixed`) and Option B (`short_stave_removable`, dual octagonal rings + removable back cap). Upgraded C2/C3 stands to `6 mm` birch (`feeder_stands_6mm.dxf`), added a removable `6 mm` `feeder_subplate_6mm.dxf` (verified clear for V2 C1), and added a 2-half, 3-key `3 mm` `drill_template_3mm.dxf` (`248 passed, 0 warnings`).
 - **Consolidation, NEMA 17 drum, `20°` gear, washers/spares & mobile DPR fix (`v0.12`, [Devlog 012](../devlog/012-cad-v012-nema17-drum-involute-gear-washers-and-mobile-viewer.md)).** Consolidated to 2 presets (`c1_c4` + `stave_helical`), switched drum drive to NEMA 17 (5-pack covers all 5 steppers, `−22 €`, `2.37×` at `3 s`), upgraded the cartridge gear to a `20°` involute (`ε = 1.69`) + smooth `Ø210` rolling track, added a rear `608` axial thrust roller, flat M3/M5 washers + `Used`/`Order` spare-pack quantities in `bom.html`/`bom.json`/CSV, closed the `as5600_holder` roof, added `pytest -n auto --dist worksteal` + 7 markers, fixed a real high-DPI mobile `Hide`/`Controls` Flexbox runaway loop (verified at `390×844`, `dpr = 3`), linked the GitHub repo from all 3 HTML pages (`bom.json` URL-free), and added a `Helical angle` slider matching `short_helical(turn=37.5)` within `0.1 mm` (`200 passed, 0 warnings`).
+- **DFM overhaul, casters, `-X` electronics bay, unified `C2–C4`, stub D-shaft, hood visor & fast core tests (`v0.13`, [Devlog 013](../devlog/013-cad-v013-dfm-overhaul-casters-electronics-bay-and-fast-tests.md)).** Split `pytest` into a `< 2 min` core suite (`91` passed) + `@pytest.mark.release`, added `#treeSearch` in `viewer.html`, unified `C2–C4` with zero `C4` overhang and a `189 mm` `-X` laptop deck, added total-lock `Ø40 mm` casters on `12 mm` birch corner sandwiches (zero tapped aluminum), `-X` universal `6 mm` electronics plate + cable slot, `32` symmetric corner brackets, `M5 × 50` through-bolts, `belt_guard`, inward-retained staves, mouth-flush `baffle 12`, `12 mm` track, dual rear `608` thrust rollers (`1.083×`), circular `Ø598 mm` `bottom_deck`, `hub_step` raised `+14 mm` on `hub_spacer`, `+11.24 mm` `C4` flap clearance, stub `Ø3 × 40 mm` D-shaft flap pivots, anti-bounce `hood_visor`s, cable tie slots/clips, and consumables (`208` full + `91` core / `209` total post-G6 fix, `0` warnings).
 
 ### Executor catches (caught pre-commit)
 
@@ -252,6 +253,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Living `.md` docs drifted (`3+1`, `6806`, `heat-set inserts`, `spring pins`, `v0.6` helical rails) | Full `.md` cross-document audit (`README.md`, `ADR 0002`, `Prototyping 01`) | Synced all living docs to `2+1`, zero-shear helical direction, `v0.7–v0.8` hardware, and CAD-derived EU pack pricing |
 | `bom.py` kept an `adult_only` PSU reuse cut (`−30 €`) and `.gitignore` lacked `.ruff_cache/` / `.pytest_cache/` (`v0.9`) | G6 audit against owner's non-negotiable PSU rule & `git check-ignore` | Stripped PSU reuse from `FURTHER`, updated `bom.html` notice & added negative `pytest` guard (`198` tests); added cache dirs to `.gitignore` |
 | Helical slider test collided on leaf label `m3_nut_1` & `build_sorter()` centers lacked `feeder.location` (`v0.12`) | `task-1412` distance check (`683 mm` vs `6.6 mm`) & `pytest` failure | Accumulated `parent.location` in `export.py` and keyed `walk_helix` by full path (`200 passed, 0 warnings`) |
+| `export.py:292` `(feeder_sheets(cfg) or laser_sheets(cfg))` skipped all 13 machine DXFs on clean builds (`v0.13`) | G6 inspection of `cad/out/*.dxf` (`23` files instead of `25`; missing `caster_plates_6mm.dxf` & `electronics_plate_6mm.dxf`, stale machine DXFs) once `c1_c4` gained `drill_template_3mm` | Added `all_laser_sheets()` calling `laser_sheets(cfg)` for all presets, added `test_build_all_exports_every_sheet_linked_by_index()`, deleted stale DXFs, clean-rebuilt `25/25` fresh DXFs & re-ran core `pytest` (`91 passed in 88.37s`) |
 
 ### Limits: what required a human
 
@@ -293,15 +295,28 @@ After `v0.12` finished, the owner noticed the child thread took over an hour, tr
 3. **Split `pytest`** into a fast `< 90 s` core suite vs slow release checks, removing 3× cold SVG thumbnail regeneration.
 4. **Keep prose on Neon/Helium:** write `README.md` and devlogs on the orchestrator or a lighter model rather than Opus.
 
+### Follow-up: `v0.13` 4-brief split vs `v0.12` monolith
+
+| Run | Active duration | Items | Test outcome |
+|---|---:|---:|---|
+| `v0.12` monolithic (Runs 1–3) | `104.3 min` | `283` | `3×` compactions; `638.7 s` default `pytest` |
+| `v0.13` Brief 1 (Runs 1–2, 1 user stop/resume) | `89.1 min` | `180` | `70` core passed in `83.4 s` |
+| `v0.13` Brief 2 | `89.5 min` | `128` | `78` core passed in `78.6 s` |
+| `v0.13` Brief 3A | `44.3 min` | `94` | `84` core passed in `81.5 s` |
+| `v0.13` Brief 3B (Runs 1–3) | `33.9 min` *(38.7 m wall)* | `164` | `90` core (`~102 s`), `208` full (`523.7 s`); post-G6 fix: `91` core (`88.4 s`, `209` total) |
+
+- **Speedup verified:** core feedback dropped **`7.2×`** (`638.7 s → 88.4 s`), and even with 8 extra tests the full `208`-test matrix ran **`18%` faster** (`523.7 s` vs `638.7 s`).
+- **Human 3D-viewer review remained irreplaceable:** between `v0.12` and `v0.13`, the owner caught **10+ real DFM/assembly flaws that passed `200/200` green tests**—un-insertable double-D flap jaws on a round rod, `0.24 mm` `flap_1`-to-`C4` gap, short `M5 × 18` bolts leaving FDM Z-layers unclamped on both `motor_bracket` and `bearing_housing`, abrupt `cove` fillet step, unbraced `base_cross_beam`/`gantry_beam`/`chute_post` corners, `C4` overhanging `feeder_plate`, `baffle 12` stopping `7 mm` short of the mouth, `hub_step` sitting only `3 mm` high (letting lifted bins ride over it), exposed belt pinch point (`belt_guard`), and horizontal bounce path across upper bins (`hood_visor`). Every one is now fixed and guarded by automated `v0.13` core checks.
+
 ## Metrics per session
 
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 28 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 7 |
+| Executor errors caught pre-commit | 7 | 7 | 31 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 8 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 14 |
+| Human-only interventions | 2 | 5 | 24 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

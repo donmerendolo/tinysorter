@@ -15,23 +15,30 @@ uv run tinysorter-cad build --step   # the same plus STEP AP242, for SolidWorks 
 uv run tinysorter-cad render         # six PNG review sheets; run it alone, it needs all cores
 uv run tinysorter-cad report         # masses, inertia, motor and tipping margins (JSON)
 uv run tinysorter-cad bom            # only bom.json, bom.html and index.html, and the totals
-uv run pytest                        # every geometry and physics check, one process per core
+uv run pytest                        # the fast core checks, about 100 s on three cores
 ```
 
 After a small change, run only the tests of the part that you touched. Each test has exactly one subsystem marker,
-and those that take long are marked `slow` as well:
+and those that take long are marked `slow` as well. With `-m` the `release` tests come along, unless you leave them out as here:
 
 ```bash
-uv run pytest -m drum                # drum, hubs, deck and bins
-uv run pytest -m frame               # frame, belt drive, shaft head, fasteners
-uv run pytest -m chute               # chute, mouths, flaps and linkages
-uv run pytest -m feeder              # cartridge, cradle, gear, stands, drill template
-uv run pytest -m bom                 # bill of materials, its page and pictures
-uv run pytest -m export              # GLB, STEP, DXF, viewer and report
-uv run pytest -m "drum and not slow" # the quick ones among them
+uv run pytest -m "drum and not release"   # drum, hubs, deck and bins
+uv run pytest -m "frame and not release"  # frame, belt drive, shaft head, fasteners
+uv run pytest -m "chute and not release"  # chute, mouths, flaps and linkages
+uv run pytest -m "feeder and not release" # cartridge, cradle, gear, stands, drill template
+uv run pytest -m "bom and not release"    # bill of materials, its page and pictures
+uv run pytest -m "export and not release" # DXF, viewer
 ```
 
-Run the whole suite before you hand anything over.
+The core checks the machine with the stave cartridge: overlaps, drum clearance, the balls, lift-off, gear, supports, nuts,
+laser sheets, the counts and packs of the BOM, and the certified power supply. Run the rest before a release, or after a change to the part
+it covers: the machine with C1, the 3+1 machine, other bin layouts and angles, assembly and removal of the chute, the joints of the cartridge,
+the motor slots, washers, the engineering report, STEP and GLB export, meshes and every picture of the BOM.
+
+```bash
+uv run pytest -m release             # only those
+uv run pytest -m ""                  # everything
+```
 
 Everything is written to `cad/out/`, which git ignores. Add packages with `uv add`, never with
 `uv pip install`, so that `uv.lock` stays correct.
@@ -70,7 +77,7 @@ single repo link, with no external scripts, styles or assets).
 **Setting the centre.** Double-tap a point on a touch screen: it pulses once and the view glides until it is in the middle, just as
 after a click of the middle mouse button. With a part selected, the `Center` button at the lower left does the same for the middle of that part.
 
-The header shows the version of the model, such as `v0.12.0`. It comes from the installed package, so the page cannot claim another one.
+The header shows the version of the model, such as `v0.13.0`. It comes from the installed package, so the page cannot claim another one.
 
 ### Specification tree
 
@@ -79,6 +86,10 @@ that is made or bought is a leaf of its own, with one material, grouped by sub-a
 takes apart, such as a servo or the sensor board, are one leaf in two colours. Open a branch with `▸`. A checkbox hides or shows everything below it, and shows a dash when only some of it is
 visible, so you can hide one bin, a level, a hood or a feeder channel. Hovering or clicking a name
 highlights the part; clicking a part in the view finds it in the tree.
+
+**Find part…** above the tree searches names and paths; case does not matter and a space finds an underscore, so `bearing housing`
+finds `bearing_housing`. The tree then shows only the matches, highlighted, and the branches that lead to them, with their number beside the box.
+`Enter` selects the first match and centres it. `Esc` or an empty box brings the tree back as it was, and the selection stays.
 
 The page opens with an upper bin square to the chute, at a drum angle of −22.5°. `Bottom bins −15°` turns the
 drum to the position where a bottom bin is square under the chute, and `Upper bins −22.5°` turns it back. On
@@ -97,7 +108,7 @@ opens at the first. `Clear` or `Esc` ends it. `?select=` does the same, and both
 
 ## Two feeders
 
-The machine below the 658 mm plate is the same in both presets. Each feeder drops into C2 of Sorter V2, and C2 → C3 → C4
+The machine below the feeder plate, whose top is at 727 mm on casters, is the same in both presets. Each feeder drops into C2 of Sorter V2, and C2 → C3 → C4
 keep V2's 80 mm drops and centre distances. `bom.html` opens with this comparison, and `detail_cartridge_and_drive.png` shows the closed
 end, the gear, the baffles and the drum drive from close up.
 
@@ -106,20 +117,20 @@ end, the gear, the baffles and the drum drive from close up.
 | Label | V2 C1–C4 | Stave helix (removable cap) |
 | Barrel | - | 280 mm, 8 birch staves |
 | Closed end | - | 3 mm cap, four M3, outside the 280 mm |
-| Loading height | 1163 mm | 764 mm |
+| Loading height | 1232 mm | 833 mm |
 | Hopper | 8.5 L | 2.2 L that tumble, 2.8 L up to the lip |
-| Whole machine, exact count [E] | 463 € | 466 € |
-| Whole machine, small hardware in packs with spares [E] | 490 € | 498 € |
-| Whole machine in packs and kits [E] | 396 € | 399 € |
-| New prints for the feeder | 0 g | 18 g, 1.3 h |
+| Whole machine, exact count [E] | 501 € | 508 € |
+| Whole machine, small hardware in packs with spares [E] | 526 € | 543 € |
+| Whole machine in packs and kits [E] | 435 € | 442 € |
+| New prints for the feeder | 0 g | 19 g, 1.3 h |
 | V2 prints [E] | 3.30 kg, 236 h | 1.55 kg, 111 h |
 | Parts over 235 mm | 8 | 3 |
-| Extra laser beds, tools included | 0 | 6× 6 mm, 5× 3 mm |
-| Travel round C2 / C3 / C4 | 255° / 255° / 279° | 260° / 250° / 270° |
-| Torque margin of the feeder motor | - | 3.6 |
+| Extra laser beds, tools included | 1× 3 mm | 7× 6 mm, 5× 3 mm |
+| Travel round C2 / C3 / C4 | 235° / 276° / 241° | 241° / 276° / 241° |
+| Torque margin of the feeder motor | - | 3.5 |
 | Jam risk | Low to medium | Low to medium |
 
-[E] are estimates. Print time is at 14 g/h, preparation and slow walls included. Every machine also needs 707 g (51 h) of prints below
+[E] are estimates. Print time is at 14 g/h, preparation and slow walls included. Every machine also needs 757 g (54 h) of prints below
 the plate. Beds are 400 × 300 mm. C2 is measured from where an Ø80 ball lands. Pieces that ride 35° up the wall land about 35° closer to the exit.
 
 - **`c1_c4`** is V2 as published, with its bulk cap on C1. Space claims only. Its printed bulk cap could be an eight-sided birch
@@ -132,29 +143,39 @@ places run through cap, hoop and lock ring, and the four M3 × 12 between them, 
 the cap comes off with four screws and the barrel stays whole. The cap lies behind the staves and adds 3 mm: the barrel is 280 mm long, the cartridge 283 mm.
 
 **How the staves are locked.** Next to each hoop every stave has a notch in both edges. A lock ring, 6 mm `cartridge_flange` in front and 3 mm
-`cartridge_rear_lock` at the rear, slides on over the flats, turns by 22.5° until its eight teeth stand in the notches, and is bolted
-to the hoop: the staves can then move neither way. Order: staves into the hoops, lock rings on, then the baffles from the inside, starting
-at the closed end.
+`cartridge_rear_lock` at the rear, turns by 22.5° until its eight teeth stand in the notches, and is bolted to the hoop: the staves
+cannot slide. Outwards they lie on the hoops. Inwards they hang on their ends: at either end of the barrel one edge of a stave is a finger that
+reaches past the corner, and the wood of `cartridge_rear_hoop` and of `cartridge_mouth_ring` goes round it and lies under it, flush with the wall.
+The two fingers of a stave are at opposite corners, so it cannot tilt in either, and no ledge stands in the barrel.
+Order: lay gear hoop, flange, track and rear lock ring together and thread the staves through them one by one, wide end first and
+the last one 11 mm further in. Push the rear hoop and the mouth ring over the two ends, turn and bolt the lock rings, screw the mouth ring to four staves
+from the inside, then put in the baffles, starting at the closed end.
 
-**Stepped baffles.** Thirteen straight 3 mm baffles stand in slanted slots at 17.8° and meet in mitred butt joints at the corners of the
+**Stepped baffles.** Thirteen straight 3 mm baffles stand in slanted slots at 18.1° and meet in mitred butt joints at the corners of the
 barrel. At the wall each starts 1.5 mm lower than the last one ends, so a piece on its way to the mouth steps down there. Nothing has to be
 wedged between them: no slit along a mitre is wider than 1.5 mm, less than half of the thinnest LEGO plate, 3.2 mm.
 A flat board climbs less near the axis than at the wall, so the step cannot be the same all along the mitre: it shrinks to nothing 6 mm from the
 wall, and at the crest, 23 mm from it, the next board stands 4.6 mm *higher*. Small pieces ride at the wall; a large one may turn over there.
+The last baffle pushes right to the mouth, less than 0.5 mm short of it, so small pieces do not slide back from a bare edge. Its tabs stay 10 mm inside the rim.
 
-**Cradle.** Two yokes, two stringers, three idlers on 608 bearings and one pinion. The cartridge lies on them by its own
+**Cradle.** Two yokes, two stringers, three idlers and two thrust rollers on 608 bearings, and one pinion. The cartridge lies on them by its own
 weight and lifts straight off with one hand: no belt, no screw, no latch.
 
 **Gear and rolling track.** The 84 teeth of the 6 mm gear hoop and the 20 teeth of the printed pinion are standard 20° involutes of module 2.5,
 with full addendum and dedendum and six cuts in each flank. The contact ratio is 1.69 and the tips of the pinion are 1.74 mm wide. The teeth stand 2.5 mm proud of
-the `cartridge_flange` beside them, whose Ø210 rim is a true circle. The front idler and the plain shoulder of the pinion roll on that
+the track beside them, `cartridge_flange` and `cartridge_track`, 12 mm wide together, whose Ø210 rim is a true circle. The front idler and the plain shoulder of the pinion roll on that
 rim, on the pitch circles of the gear: they carry the weight and set the centre distance of 130 mm, and the teeth only push. Dust cannot make it slip. Backlash is
 0.3 mm, all taken from the birch teeth: if your laser's kerf makes it bind, change `BACKLASH` in `short_helical.py`.
 It has no torque limit: set the current of the TMC2209 so that the motor stalls before a tooth breaks, and use its stall detection.
 
-**Rear thrust roller.** The tube slopes down towards its closed end, so it pushes backwards with about 5 N. A fourth 608 on a birch `thrust_post`, tabbed into the
-low yoke and screwed to the sub-plate, touches the middle of the cap and takes that, and it keeps the cartridge from tipping back. It stands 5.5 mm beside the axis: exactly on
-it the bearing would not turn but scrub. Lifted straight up, the cartridge moves away from it, and a test checks that nothing blocks the way.
+**Rear thrust rollers.** The tube slopes down towards its closed end, so it pushes backwards with about 6 N. Two 608 bearings behind the cap take that,
+47° to either side of its lowest line and 88 mm from the axis. Each hangs on a birch `thrust_arm`, tabbed and screwed to the low yoke, square to the line from the axis:
+its axle points at the axis, so the rim rolls along the cap and does not scrub, and its two edges differ by 8 % in speed. On the stringers, whose axles would be level,
+the cap would drag it 43° sideways. Lifted straight up, the cartridge moves away from both, and a test checks that nothing blocks the way.
+
+**Axles.** Every M8 bolt has a flat washer under its head and its nuts, with a shim ring between washer and bearing. The tyres run 2.6 mm or more from the yokes.
+
+**Cables.** Pairs of 5 × 2.5 mm slots in the stringers and in the stands of C2 and C3 take zip ties for motor and camera cables.
 
 **Spare holes.** The high yoke, both stringers, the sub-plate and the upper chute walls have patterns of unused Ø3.2 mm holes, for a sensor, a cable clip or a guard.
 Each keeps at least 3 mm of wood to everything else that is cut.
@@ -162,7 +183,8 @@ Each keeps at least 3 mm of wood to everything else that is cut.
 **Table sieve.** `table_sieve_3mm.dxf` is a loose birch disc. Stand the cartridge on its closed end, lay the sieve on the mouth and
 pour. It keeps out what is wider than 79 mm; a long thin beam can still go through on end. Take it off before you load the cartridge.
 
-**Layout.** `chain_bearings` and `tube_heading` in `params.py` come from a search over the plate. The Ø80 ball passes
+**Layout.** `chain_bearings` and `tube_heading` in `params.py` come from a search over the plate. C2, C3 and C4 stand in the same places under both feeders, so one
+feeder plate with its ten holes takes either. All of them lie over the plate, and a strip 189 mm wide along its -X side stays free. The Ø80 ball passes
 0.1 mm under the camera ring of C2, which is only an envelope here: measure the real one.
 The cameras of C3 and C4 see their whole channel. There is no guide at the mouth: whatever drops off its lower edge, up to 40° to
 either side of the lowest line, lands inside C2. A piece carried higher than that could fall on the plate, so try the discharge with real pieces first.
@@ -173,24 +195,24 @@ either side of the lowest line, lands inside C2. A piece carried higher than tha
 Two panels meet in a T, screwed to the plate from below, and three loose keys cross them. Panel and key end in a tongue that fills the
 20 mm socket of a V2 `support-dovetail-adapter`, and the adapter locks the key. C4 lies flat on the plate.
 
-**Sub-plate.** The cradle stands on `feeder_subplate_6mm.dxf`, held from below by six flush M3 screws. Four M5 × 25 bolts on a rectangle of
-180 × 130 mm fix it to the feeder plate, with their nuts below. Undo them, and cradle, thrust post and motor come off as one unit.
-The stringers are 6 mm shorter for it, so the loading height is still 764 mm. It clears the top beams, the chute opening by 19 mm and the stand of C2 by 8 mm.
+**Sub-plate.** The cradle stands on `feeder_subplate_6mm.dxf`, held from below by four flush M3 screws and keyed by two tabs of each stringer. Four M5 × 25 bolts on a square of
+130 × 130 mm fix it to the feeder plate, with their nuts below. Undo them, and cradle, thrust rollers and motor come off as one unit.
+The stringers are 6 mm shorter for it, so it does not raise the loading height. It clears the top beams, the chute opening and the stand of C2 by more than 10 mm.
 
-**Room for V2's C1.** A V2 C1 would fit on another sub-plate with the same four holes; that plate is not drawn. At V2's 200.5 mm from C2 and as far
-before its exit as in V2, the centre of C1 is at x 116.1, y −178.9 mm in the machine. `report` measures, and a test checks:
+**Room for V2's C1.** A V2 C1 would fit on another sub-plate with the same four holes; that plate is not drawn. At V2's 200.5 mm from C2 and 235°
+before its exit, where it also stands in `c1_c4`, the centre of C1 is at x 94.1, y −147.6 mm in the machine. `report` measures, and a test checks:
 
 | From C1 | To | Clearance |
 |---|---|---|
 | Body, r 120 with its hopper | C2 with its camera | **2.5 mm**, as close as in V2: C1 hangs over C2 |
 | Body | C3, C4 | over 40 mm |
-| Body, in plan | Inner faces of the top beams | 11.1 mm |
+| Body, in plan | Inner faces of the top beams | 42.4 mm |
 | Legs, on a circle of 100 mm | C3, C4 and the stand of C3 | over 40 mm |
-| Legs | Chute opening | 38.7 mm |
-| Legs | C2 and its stand | free over 285° of the circle; V2's three legs 90° apart fit at 200°, 290° and 20°, with over 40 mm |
+| Legs | Chute opening | 25.8 mm |
+| Legs | C2 and its stand | free over 295° of the circle; V2's three legs 90° apart fit at 185°, 275° and 5°, with over 40 mm |
 
 **Drill template.** `drill_template_3mm.dxf` is a tool, cut once in 3 mm birch. Join its two halves by the dovetails, lay them on the feeder plate over the
-97 × 97 mm chute opening, and push the three keys through the slots into the opening: two side by side and one across, they centre it and keep it square. Mark or drill
+91 × 91 mm chute opening, and push the three keys through the slots into the opening: two side by side and one across, they centre it and keep it square. Mark or drill
 Ø3.2 mm through its ten holes, three for each stand and four for the sub-plate, then open those four to Ø5.2 mm. In the files every hole is within 0.01 mm
 of its place. On the bench the play of the keys lets the whole template turn by up to 0.14°, or 0.8 mm at the farthest hole. All ten
 holes then move together, so stands and sub-plate stay true to each other.
@@ -214,14 +236,17 @@ The V2 channels are not part of this.
 | `shaft_coupler` | upright, flange down | PLA | 4.8 mm | full-height flats under the washers |
 | `shaft_collar`, `top_collar` | either way up; upright | PLA; PETG | 3.0; 3.5 mm | full-height flats under the washers |
 | `drive_wheel_188t` | flange with the flag down | PETG | 1.7 mm rim | the upper flange is a 45° cone |
-| `flap_panel` | standing on its free edge, with a brim | PETG | 1.6 mm jaws | - |
+| `flap_panel` | standing on its free edge, with a brim | PETG | 1.5 mm round the pivots | the flat of the D-socket is a wall, not a ceiling |
 | `chute_flange_left`, `_right` | on end, the L down | PLA | 5.0 mm | - |
-| `chute_bracket` | on the face against the chute | PLA | 4.9 mm | - |
+| `chute_bracket` | on the face against the chute | PLA | 3.2 mm ears | round holes in the zip-tie ears |
 | `servo_standoff` | standing on end | PLA | 2.5 mm | - |
+| `belt_guard` | upside down, roof down | PETG | 2.7 mm | - |
+| `cable_clip_2020` | on its side | PETG | 1.2 mm legs | the legs flex along the layers |
+| `hub_spacer` | standing on end | PLA | 4.2 mm | - |
 | `drive_pinion` | teeth down, hub up | PETG, 100 % solid | 1.74 mm tooth tips | every step above is smaller |
 
 Two spots are thinner. The pilot holes of the M2 screws in `as5600_holder` run out 1 mm beside its conical hollow, and the wheel has
-1.2 mm of print beside the countersinks in its 3 mm foot. The flap keeps 1.5 mm between slit and sliding face, because the rod leaves no more room.
+1.2 mm of print beside the countersinks in its 3 mm foot. The flap has 1.5 mm round its two pivot sockets, because its barrel is only 6 mm thick.
 
 **Fits.** Printed seats have more play than cut ones: 0.125 mm a side for the 6807 bearing (Ø34.75 journal, Ø47.25 seat), 0.1 mm for the magnet (Ø8.2),
 0.15 mm for the spigot of the sensor holder, and 20.4 mm for every square bore on the 2020 shaft. Boards that slot together dry, as in cartridge, cradle, stands and drill template,
@@ -236,9 +261,26 @@ level is one more entry in the configuration:
 cfg = PRESETS["c1_c4"].with_(upper_bin_angles=(45, 45, 45))   # 36 bins
 ```
 
-It adds one `level_pitch` of 194 mm to every height above the lowest level (plate at 852 mm, loading at 1.36 m)
+It adds one `level_pitch` of 194 mm to every height above the lowest level (plate at 921 mm, loading at 1.43 m)
 and changes nothing below it. The tests build it for both feeders and check interference, the Ø48 mm ball at every
-mouth and the engineering report. The long upper walls of the chute then grow to 590 mm and no longer fit a 400 mm bed.
+mouth and the engineering report. The long upper walls of the chute then grow to 592 mm and no longer fit a 400 mm bed.
+
+## What changed in v0.13
+
+- Viewer: a search box above the specification tree.
+- Tests: a fast core by default; the slow full checks are marked `release`.
+- C2, C3 and C4 stand in the same places under both feeders, with C4 wholly over the plate. One feeder plate and one drill template serve both.
+- Cartridge: staves held inwards at both ends, a last baffle that reaches the mouth, and a 12 mm rolling track.
+- Cradle: two thrust rollers on radial axles instead of the post, washers on every M8 bolt, stringers keyed into the sub-plate, slots for zip ties.
+- Drum: a round deck, and a hub step 14 mm higher on a printed spacer.
+- Frame: four locking casters under glued birch corner plates, a guard over the belt, a birch plate for the electronics and cable clips.
+  The machine stands 58 mm higher for the casters, and nothing in it is tapped.
+- Feeder plate at 727 mm, 11 mm higher over the chute. The closed top flap ends 2.24 mm under the plate, less than the thinnest LEGO plate of
+  3.2 mm, and 11.24 mm under C4; it was 0.24 mm. The chute walls now end under the plate, and its 91 × 91 mm opening is flush with the bore.
+- Flaps: a D-shaft Ø3 × 40 mm and a dowel pin Ø3 × 20 mm, both as sold, in place of the filed rod and the clamp jaws. No screw is left in the chute.
+- Mouths: a visor, `hood_visor`, over the inner half of the bin, against pins that bounce out.
+- Chute: slots and ears for zip ties behind the outer wall and on the brackets, for the servo wires.
+- Bill of materials: zip ties, threadlocker and cyanoacrylate, and an M5 tap named where an optional cut needs one.
 
 ## What changed in v0.12
 
@@ -266,19 +308,19 @@ price and the number of pieces for both.
 
 `bom.py` walks the assembly and puts every solid in exactly one row; a part that it does not know stops the build. So
 the counts of screws, profiles, boards, sheets and prints cannot drift from the model. Written by hand are only the
-prices, which are **estimates [E]**, and what the CAD does not contain: electronics, tape, glue and the inside of the V2 channels.
+prices, which are **estimates [E]**, and what the CAD does not contain: electronics, tape, glues, zip ties and the inside of the V2 channels.
 Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `layout-guide` (249 × 233 mm; 240 mm at 45°), and the `bulk-cap` (247 × 247 × 244 mm). They need a 256 mm bed, a FabLab or a print service. The `c1_c4` BOM also lists C1's three 228 mm 2020 extrusion support legs (`ext-2020-c1`, 0.68 m total) inside the V2 feeder section.
 
 | 2+1 machine | `c1_c4` | `stave_helical` |
 |---|---|---|
-| 2020 extrusion | 10.53 m | 10.53 m |
-| 3 mm birch, parts / blanks | 1.95 / 4.44 m² | 2.23 / 5.04 m² |
-| 6 mm birch, parts / blanks | 0.31 / 0.48 m² | 0.55 / 1.20 m² |
+| 2020 extrusion | 10.59 m | 10.59 m |
+| 3 mm birch, parts / blanks | 2.03 / 4.56 m² | 2.26 / 5.04 m² |
+| 6 mm birch, parts / blanks | 0.47 / 0.72 m² | 0.71 / 1.56 m² |
 | Sawn boards | 0.51 m² | 0.51 m² |
-| Printed, PLA / PETG | 151 / 555 g | 151 / 573 g |
-| Fasteners, washers and T-nuts included, Used | 411 | 568 |
-| All small hardware, Used / Order | 443 / 735 | 612 / 960 |
-| Parts, all sections, Used / Order [E] | about 463 / 490 € | about 466 / 498 € |
+| Printed, PLA / PETG | 175 / 582 g | 175 / 600 g |
+| Fasteners, washers and T-nuts included, Used | 555 | 740 |
+| All small hardware, Used / Order | 591 / 900 | 793 / 1175 |
+| Parts, all sections, Used / Order [E] | about 501 / 526 € | about 508 / 543 € |
 
 **Pictures.** `thumbs.py` draws them as vectors straight from the triangles of the solids; nothing has to be installed for it, and the
 page still needs no network. On the left is the part in the colours of the model, printed parts as they lie on the bed; for a DXF, its nested outlines
@@ -286,12 +328,12 @@ on a dashed 400 × 300 mm sheet (600 × 600 mm for the deck). On the right the w
 pixels get a dot, and rings where there are few groups. What the CAD does not contain has a symbol marked "not in 3D CAD" and
 an "approx. zone (not modeled)": **these zones, the 200 × 120 mm electronics bay among them, are suggestions, not a design.**
 A row that cannot be drawn or placed stops the build. The pictures are only in `bom.html`: each backdrop once per machine and equal pictures
-once for all, about 1.2 MB in all. `bom.json` stays short and readable.
+once for all, about 1.3 MB in all. `bom.json` stays short and readable.
 
 **Packs and kits [E].** The rows of the list stay exact, piece by piece. Below them `bom.html` shows the same machine bought in packs, and counts
-a pack only if it is cheaper for one machine: about 399 € instead of 466 € for `stave_helical`. One pack of five NEMA 17 for 20 € covers
+a pack only if it is cheaper for one machine: about 442 € instead of 508 € for `stave_helical`. One pack of five NEMA 17 for 20 € covers
 every stepper: C2, C3, C4, the roller and the drum. The optional cuts (cardboard bins, no corner brackets, a hub you
-have) bring it to about 376 €. Full sheets of birch and M3 assortments only pay from the second or third machine on.
+have) bring it to about 419 €. Full sheets of birch and M3 assortments only pay from the second or third machine on.
 **The certified external 24 V 120 W power supply is never on a list of cuts,** and a test checks it. A machine for a
 classroom always has its guard and interlock.
 
@@ -307,7 +349,7 @@ A test checks that a fastener touches every part that is not glued, pressed in o
   cross slots, have wide ones, `m3_penny` (DIN 9021). Countersunk heads and nuts held in a pocket have none. A test checks that each nut is full of thread.
 
 - **Boards.** The feeder plate and the base board have countersunk M5 screws, flush with the top.
-- **Feet.** An M5 × 20 screw in the core hole of each post. Tap those four holes M5.
+- **Casters.** Four M5 × 25 cap screws with washers and locknuts hold each caster to its two glued 6 mm corner plates, which hang on four T-nuts in the base beams. Nothing is tapped.
 - **Drive wheel.** Its four M5 screws are countersunk because the belt runs 2.5 mm above them. Clamp the wheel on the shaft
   before the deck goes on: the deck covers its two T-slot screws.
 - **Turntable.** Drill four Ø5.5 holes in each ring. The outer edge of the turning ring has to overhang the fixed one, so
@@ -325,7 +367,7 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 | `chute.py` | Laser-cut 90 × 90 mm chute in two parts, mouths, flaps, pivots and servo linkages |
 | `panels.py` | Boards that slot and bolt together: joints, motors, axles and nesting |
 | `channels.py` | Envelopes of the V2 channels, and the birch stands of C2 and C3 |
-| `short_helical.py` | The stave cartridge, its gear and track, cradle, thrust roller, sub-plate and table sieve |
+| `short_helical.py` | The stave cartridge, its gear and track, cradle, thrust rollers, sub-plate and table sieve |
 | `feeder.py` | Picks the feeder of a preset, its sheets, its holes in the plate and the drill template for them |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
 | `analysis.py` | Interference, clearance, mass, inertia, motor, belt, feeder drives, tipping and ball paths |
@@ -357,35 +399,38 @@ that design would need a ramp.
 |---|---|---|---|
 | `bin_45deg_3mm.dxf` | 5 panels, one upper bin | 269 × 261 mm | 16 times |
 | `bin_30deg_bottom_3mm.dxf` | 6 panels, one bottom bin | 355 × 273 mm | 12 times |
-| `chute_upper_3mm.dxf` | The two sides of the upper chute | 396 × 221 mm | once |
-| `chute_lower_3mm.dxf` | 4 walls of the cuff, 2 splice plates, and the outer wall of the upper chute | 396 × 281 mm | once |
-| `hood_3mm.dxf` | 5 panels, mouth of level 2 | 384 × 220 mm | once |
-| `hood_top_3mm.dxf` | 5 panels, mouth of level 1 | 370 × 183 mm | once |
+| `chute_upper_3mm.dxf` | The two sides of the upper chute | 398 × 238 mm | once |
+| `chute_lower_3mm.dxf` | 4 walls of the cuff, 2 splice plates, and the outer wall of the upper chute | 398 × 281 mm | once |
+| `hood_3mm.dxf` | 6 panels, mouth of level 2 | 338 × 297 mm | once |
+| `hood_top_3mm.dxf` | 6 panels, mouth of level 1 | 383 × 297 mm | once |
 | `bottom_deck_locators_3mm.dxf` | 3 inner and 3 outer ring segments | 289 × 291 mm | twice |
 | `deck_ribs_6mm.dxf` | 12 ribs with their tabs | 309 × 270 mm | once |
-| `bottom_deck_6mm.dxf` | Deck with its key slots | 580 × 580 mm | once |
+| `bottom_deck_6mm.dxf` | Round deck with its key slots, from a 600 × 600 mm blank | 598 × 598 mm | once |
 | `hub_rings_3mm.dxf` | Ledge Ø200, step Ø143.4 and hook ring Ø143 of one upper level | 349 × 292 mm | twice (three times for 3+1) |
-| `hub_assembly_gauge_3mm.dxf` | Two assembly tools and the shim of the motor | 153 × 227 mm | once |
+| `hub_assembly_gauge_3mm.dxf` | Four assembly gauges, and the shims of the motor and the bearing | 300 × 260 mm | once |
+| `caster_plates_6mm.dxf` | Four upper and four lower corner plates for the casters | 371 × 145 mm | once |
+| `electronics_plate_6mm.dxf` | Mounting plate for computer, control board, hub and power supply | 396 × 296 mm | once |
 | `feeder_stands_6mm.dxf` | Stands of C2 and C3 | 398 × 296 mm | once |
-| `feeder_subplate_6mm.dxf` | Sub-plate under the cradle | 226 × 184 mm | once |
+| `feeder_subplate_6mm.dxf` | Sub-plate under the cradle | 176 × 172 mm | once |
 | `table_sieve_3mm.dxf` | Loose sieve for filling the cartridge, a tool | 210 × 210 mm | once |
-| `drill_template_3mm.dxf` | Two halves and three keys, a tool for the ten holes in the feeder plate | 398 × 299 mm | once |
-| `stave_helical_1_3mm.dxf` to `_3_3mm.dxf` | Staves, baffles, cap and rear lock ring | up to 388 × 281 mm | once each |
-| `stave_helical_1_6mm.dxf` to `_4_6mm.dxf` | Yokes, stringers, thrust post, hoops, rolling track and roller cores | up to 399 × 266 mm | once each |
+| `drill_template_3mm.dxf` | Two halves and three keys, a tool for the ten holes in the feeder plate | 397 × 294 mm | once |
+| `stave_helical_1_3mm.dxf` to `_3_3mm.dxf` | Staves, baffles, cap and rear lock ring | up to 393 × 296 mm | once each |
+| `stave_helical_1_6mm.dxf` to `_5_6mm.dxf` | Yokes, stringers, thrust arms, hoops, mouth ring, rolling track and roller cores | up to 395 × 266 mm | once each |
 
 All are in millimetres, on the layer `CUT`, and the outlines already include half the kerf. Before
 cutting a full set, measure your sheet and your laser's kerf, set `ply`, `kerf`, `joint_fit` and `dry_fit` in
 `params.py`, and cut one bin. Only the deck needs a bed of 600 mm; everything else fits 400 × 300 mm, and a test
-checks it. Outer corners are rounded in the files, and the hook roots have a radius of 0.8 mm against cracks. The outer wall of the upper chute shares a sheet with the cuff because three walls of 96 × 396 mm do not
+checks it. Outer corners are rounded in the files, and the hook roots have a radius of 0.8 mm against cracks. The outer wall of the upper chute shares a sheet with the cuff because three walls of 96 × 398 mm do not
 fit one bed. The holes for M3 screws are cut as Ø3.2; countersink those that face the inside of the chute.
 
-The laser cut pack is complete: 11 files for the machine and those of the chosen feeder. Every flat part in the 3D model has a
+The laser cut pack is complete: 13 files for the machine and those of the chosen feeder. Every flat part in the 3D model has a
 matching DXF, drawn from the same sketch as the solid, and a test compares them. Two
 boards are sawn from thicker or larger stock and have no file: the 240 × 240 × 6 mm base
 board and the 9 mm feeder plate with its chute opening.
 
 To remove an upper bin, lift it 11 mm and pull; one hand is enough. Its bottom corner rests on the hub
-ledge and two hooks drop 10 mm into the ring above. A bottom bin lifts straight off.
+ledge and two hooks drop 10 mm into the ring above. The step behind its back wall stands 14 mm up on a printed `hub_spacer`, so a lifted bin cannot
+ride up on it. A bottom bin lifts straight off.
 
 **Locating rings.** Each segment is one piece for two bottom bins. Its wide pads fit under the raised bin floors
 and its necks pass under notches in the side walls. Tabs of the ribs come up through slots in the deck and fill
@@ -400,16 +445,20 @@ and sets the lowest ledge. Both come off again and add nothing to the drum.
 
 - **Material.** The walls and mouths are 3 mm birch plywood. Cast acrylic or polycarbonate of the same thickness
   uses the same files; do not laser-cut polycarbonate, mill it. No part of a mouth is printed.
-- **Two parts.** The walls butt at a height of 262 mm, above the rim of the bottom bins and below the lowest
+- **Two parts.** The walls butt at a height of 320 mm, above the rim of the bottom bins and below the lowest
   mouth. Inside, the two parts are one straight 90 × 90 mm bore without a step. Outside, a 3 mm splice plate with four
   M3 bolts bridges each side, and the lower bracket clamps the outer wall with four more. The inner wall of the
   cuff runs on 9 mm past the joint and centres the cuff between the upper sides. The cuff keeps the 96 × 96 mm section
   that the whole chute had at the rim.
 - **Fastening.** Two printed angles hang the chute from the feeder plate and two brackets hold it to the chute
-  post.
+  post. The walls end flush under the plate. Its opening is 91 × 91 mm: the 90 mm bore and 0.5 mm a side.
+- **Wires.** Three ears of the left side stand behind the outer wall, each with a pair of 5 × 2.5 mm slots, and each bracket has two ears.
+  Tie the servo wires there on their way up. No zip tie passes through the bore, where a flap or a piece could catch it.
 - **Mouths.** Cheeks lap the outside of the chute and the sill sits in notches of its edge. Open the flap, take
-  off four nuts, and the mouth slides towards the drum, past the pivot and the crank. Each roof covers the joint with the sill
+  off four nuts, and the mouth slides towards the drum, past the pivots and the crank. Each roof covers the joint with the sill
   above it, so take the mouths off from the bottom up.
+- **Visor.** `hood_visor` goes on from the lower end of the roof and slopes down over the bin to a radius of 95 mm, 6 mm above the bin walls.
+  A pin that bounces up or sideways hits it and falls back into the bin. The mouth stays 55 mm high.
 - **Shingle.** The nose of the open flap reaches 3 mm over the top edge of the lip and lies about 4 mm above it: a
   step down in the direction of travel, never up.
 - **Flap edges.** The gap is 0.5 mm a side, less than the thinnest LEGO panel. Only two narrow lands come
@@ -417,10 +466,11 @@ and sets the lowest ledge. Both come off again and add nothing to the drum.
 - **Slide tape.** Line the inside of the chute sides and mouth cheeks next to the flap with PTFE or UHMW-PE tape,
   0.13 to 0.25 mm thick. Take its thickness off the 0.5 mm gap. Do not use rubber or foam there: it grips
   pieces and drags on the flap.
-- **Flap on its rod.** File two flats, 0.5 mm deep and 15 mm long, into the Ø3 rod, 30 mm to either side of the middle of the
-  flap and both on the same side. Push an M3 nut into each pocket on the back of the flap, slide the rod in with its flats
-  towards the back, and tighten the two M3 × 5 countersunk screws from the sliding face, which you reach with the mouth
-  off. Each closes a slit jaw onto its flat. Print the flap in PETG, because the jaws bend. The rod needs no drilled hole.
+- **Flap on its two pivots.** Nothing is cut, filed or screwed inside the chute. Hold the flap in place from the drum side, with the mouth off.
+  On the servo side push a Ø3 × 40 mm D-shaft through crank arm and bushing, 20 mm into the D-shaped socket of the flap, and tighten
+  the grub screw of the crank on its flat, which looks towards the drum when the flap is closed. On the other side press a Ø3 × 20 mm dowel pin 10 mm into the flap and
+  clamp the collar on it, just off the bushing. To take the flap out, loosen the crank and pull the shaft; pull the pin by its collar.
+  The linkage keeps the shaft from sliding out. The pin is held outwards only by its press fit: if yours is loose, print the hole smaller.
 - **Pivots.** The Ø7 seats take flanged 3 × 7 mm bushings or 683ZZ bearings (3 × 7 × 3 mm).
 - **Linkage.** Horn and crank arm are both 16 mm long and the pushrod is as long as the distance between their
   axes, so the flap turns exactly as far as the servo: 47°.
@@ -521,7 +571,7 @@ slower, and they tell the maker nothing that "M3" does not. A test enforces it.
 
 Each layer catches what the previous one cannot. Run all four after any change.
 
-1. **Exact geometry** (`uv run pytest`): solid-to-solid interference over several drum angles and
+1. **Exact geometry** (`uv run pytest`, and `uv run pytest -m release` before a release): solid-to-solid interference over several drum angles and
    flap positions, the cartridge in several poses, the mitres of the baffles and the lock of the staves, the teeth in mesh, the washers and nuts, the whole stroke of the linkage, of the motor slots and of the belt tensioner, clearances, wall thickness, bin
    retention, export round trips. Balls of Ø48 mm (upper bins) and
    Ø80 mm (bottom ring, through the cartridge to C2) are moved along the piece's path and must touch nothing.
@@ -560,7 +610,6 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
   warp. Break the upper inside edges of the cuff lightly with sandpaper, and feel for a lip after assembly.
 - **Slant, stability and pitch.** At 22° an upper bin on a table keeps 18.8 mm of tipping margin with a normal full
   load, 17.4 mm brim-full with a flat top, 15.8 mm with half a load packed forward and 14.8 mm with a quarter.
-- **The flap clamps have little thread.** The M3 × 5 screw fills 1.6 mm of its 2.4 mm nut; an M3 × 6 would stick 0.2 mm into the chute. Tighten it by hand, with a drop of thread lock.
 - **A held stall can overload the belt.** Turning the full drum 180° in 3 s pulls about 13 N, and the motor stalling at its dynamic torque of 0.20 N·m
   pulls 31 N, below the 44 N rating. But standing still at its full holding torque of 0.40 N·m it could pull 63 N. Set the current of the driver to about 65 % or less.
 - **The tensioner can overload the belt.** An M5 screw pulls far harder than the 44 N rating. Stop as soon as the belt is taut.
@@ -568,7 +617,7 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
   simulated. Check the belt tension again after the first day of warm running.
 - **The motor shaft has to be 24 mm long** to hold the pulley over the full width of the belt. Measure yours.
 - **The rings hold a bottom bin only 3 mm deep.** They locate it; they do not lock it.
-- **The flap hangs on two clamp jaws.** Their grip is not calculated. Check for slip and play
+- **The flap turns on two short pivots.** The play of the D-socket and the press fit of the pin depend on your printer. Check for slip and play
   after some thousands of strokes, and the 0.5 mm side gap after a humid week: plywood moves.
 - **The turntable is an assumption.** The rings of a real 200 mm Lazy Susan differ; see the note under Fasteners.
 - **The deck is one Ø600 piece of 6 mm plywood**, too large for most hobby lasers. Order it, or rout it.

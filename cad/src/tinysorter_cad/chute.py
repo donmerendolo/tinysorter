@@ -1,4 +1,4 @@
-"""Fixed drop chute: laser-cut 3 mm walls and mouths, wedge flaps on steel rods, servo linkages.
+"""Fixed drop chute: laser-cut 3 mm walls and mouths, wedge flaps on stub pivots, servo linkages.
 
 The chute frame has its origin on the chute centre line at floor level, and the drum lies towards
 -X. Profiles are drawn in the machine's radius/height plane, where the clearances to the drum are
@@ -16,7 +16,7 @@ from build123d import (
 
 from .bins import CORNER, Panel
 from .core import (
-    bed, bolted, box, cap_screw, countersink, csk_screw, cyl, ease, group, grub_screw, locknut, nut, nut_pocket,
+    TIE, bed, bolted, box, cap_screw, countersink, cyl, ease, group, grub_screw, locknut,
     part, polygon, prism, rounded, screw_length, t_slot_bolt, tube,
 )
 from .params import SorterConfig
@@ -78,14 +78,34 @@ def hood_roof(cfg: SorterConfig) -> tuple[list, list]:
     return outer, under
 
 
+def hood_visor(cfg: SorterConfig) -> tuple[list, list]:
+    """Outer face and underside of the visor, like `hood_roof`: a flat board that goes on from the lower end of the
+    roof, sloping down over the bin, and throws pins that bounce up or sideways back into it. The boards are cut
+    square, so its upper corner stays a little below the end of the roof."""
+    outer, under = hood_roof(cfg)
+    x, z = cfg.hood_reach_radius, cfg.bin_side_height + cfg.visor_lift
+    down = Vector(under[1][0] - under[0][0], under[1][1] - under[0][1]).normalized()
+    drop = 0.0
+    while True:  # the outer upper corner just clears the end of the roof
+        top = Vector(*under[1]) + down * drop
+        way = (Vector(x, z) - top).normalized()
+        away = Vector(way.Y, -way.X)
+        if (top + away * cfg.ply - Vector(*under[1])).dot(down) >= 0.3:
+            break
+        drop += 0.1
+    ends = [top, Vector(x, z)]
+    return [tuple(p + away * cfg.ply)[:2] for p in ends], [tuple(p)[:2] for p in ends]
+
+
 def hood_throat(cfg: SorterConfig) -> float:
-    """Tightest passage between the roof and what pieces slide on: the lip and the nose and the
+    """Tightest passage between the roof or the visor and what pieces slide on: the lip and the nose and the
     sliding face of the open flap."""
     _, under = hood_roof(cfg)
     roof = Edge.make_line(*under)
     lip = Edge.make_line((cfg.lip_tip_x, cfg.lip_tip_z), cfg.lip_root)
     nose, up = open_flap_face(cfg)
-    return min(roof.distance_to(lip), roof.distance_to(Edge.make_line(nose, up)))
+    visor = Edge.make_line(*hood_visor(cfg)[1])
+    return min(over.distance_to(low) for over in (roof, visor) for low in (lip, Edge.make_line(nose, up)))
 
 
 def open_flap_face(cfg: SorterConfig) -> tuple[tuple[float, float], tuple[float, float]]:
@@ -116,7 +136,7 @@ SILL_TAB = (-28, -12)  # below the hinge
 
 @lru_cache(maxsize=None)
 def hood_panels(cfg: SorterConfig, top_level: bool = False) -> tuple[Panel, ...]:
-    """Closed mouth of one window from five flat 3 mm panels: two cheeks, straight roof, lip and
+    """Closed mouth of one window from six flat 3 mm panels: two cheeks, straight roof, visor, lip and
     sill. Heights are above the bins of the level.
 
     The cheeks lap the outside of the chute sides. The tabs of the sill rest in open notches of
@@ -142,6 +162,15 @@ def hood_panels(cfg: SorterConfig, top_level: bool = False) -> tuple[Panel, ...]
     panels = [Panel("hood_roof", board.face(), Plane(
         origin=(under[1][0], 0, under[1][1]), x_dir=(0, -1, 0), z_dir=away))]
 
+    # Visor, drawn the same way. Its tabs stay clear of the lower edge of the cheeks
+    v_outer, v_under = hood_visor(cfg)
+    v_length = hypot(v_under[0][0] - v_under[1][0], v_under[0][1] - v_under[1][1])
+    v_up = tuple((a - b) / v_length for a, b in zip(*v_under))
+    v_tab = (0.28 * v_length, 0.72 * v_length)
+    v_away = Vector(-v_up[1], 0, v_up[0])
+    panels.append(Panel("hood_visor", (_rect(fit - outer, outer - fit, 0, v_length) + _rect(-tab, tab, *v_tab)).face(), Plane(
+        origin=(v_under[1][0], 0, v_under[1][1]), x_dir=(0, -1, 0), z_dir=v_away)))
+
     # Lip, drawn as (across, up from its tip). Its upper corners pass between the hinge ears.
     slope = radians(cfg.lip_slope)
     rise = (cos(slope), sin(slope))
@@ -163,28 +192,34 @@ def hood_panels(cfg: SorterConfig, top_level: bool = False) -> tuple[Panel, ...]
     panels.append(Panel("hood_sill", sill.face(), Plane(
         origin=(face, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0))))
 
-    # Cheeks. The nose stays `hood_clearance` above the sloping tops of the bin walls.
+    # Cheeks. They stay `hood_clearance` above the sloping tops of the bin walls and `visor_lift` above the level ones.
     reach, edge = cfg.hood_reach_radius, 4.0
     fall = (cfg.bin_side_height - cfg.bin_front_height) / (
         cfg.side_step_radius - cfg.side_shoulder_radius)
-    nose = (cfg.bin_front_height + (cfg.side_step_radius - reach) * fall
-            + (cfg.hood_clearance + 0.3) * hypot(1, fall))
+    nose = v_under[1][1]
+    knee = cfg.side_step_radius - (nose - cfg.bin_front_height - (cfg.hood_clearance + 0.3) * hypot(1, fall)) / fall
     over = [(x + edge * away.X, z + edge * away.Z) for x, z in roof]
+    # where the edges over roof and visor meet
+    bend = (Edge.make_line(over[0], tuple(b + 9 * (b - a) for a, b in zip(*over)))
+            & Edge.make_line(*(tuple(p + edge * a + k * u for p, a, u in zip(q, (v_away.X, v_away.Z), v_up)) for q, k in zip(v_outer, (90, -9))))).vertex()
+    bend = bend.X, bend.Y
+    crown = v_outer[1][1] + edge * v_away.Z + (reach - v_outer[1][0] - edge * v_away.X) * v_up[1] / v_up[0]
     lap, gap, bolts = cfg.chute_x - 26, face + 0.2, _hood_bolts(cfg)
     rim = cfg.bin_front_height + cfg.lip_clearance
     cheek = polygon([
-        (reach, nose), (reach, nose + 12), over[1], over[0], (face - 0.2, over[0][1]),
+        (reach, nose), (reach, crown), bend, over[0], (face - 0.2, over[0][1]),
         (face - 0.2, z_hinge + 50), (lap, bolts[1][1] + 8), (lap, bolts[0][1] - 8),
-        (gap + 8, low + 0.5), (gap, low + 0.5), (gap, rim), (tip[0] + t * rise[1], rim)])
+        (gap + 8, low + 0.5), (gap, low + 0.5), (gap, rim), (tip[0] + t * rise[1], rim), (knee, nose)])
     if not top_level:  # there these corners are cut off
-        cheek = rounded(cheek, CORNER, over[1], over[0])
-    cheek = rounded(cheek, CORNER, (reach, nose), (reach, nose + 12), (lap, bolts[1][1] + 8),
+        cheek = rounded(cheek, CORNER, over[0])
+    cheek = rounded(cheek, CORNER, bend, (reach, nose), (reach, crown), (lap, bolts[1][1] + 8),
                     (lap, bolts[0][1] - 8))
     # Open slot round the bushing: the mouth comes off without touching the pivot
     cheek -= _rect(cfg.hinge_radius, lap + 1, z_hinge - 5, z_hinge + 5)
     cheek -= _disc(5, cfg.hinge_radius, z_hinge)
     for s0, s1 in roof_tabs:
         cheek -= _along(under[1], up, s0 - fit, s1 + fit, -fit, t + fit)
+    cheek -= _along(v_under[1], v_up, v_tab[0] - fit, v_tab[1] + fit, -fit, t + fit)
     cheek -= _along(tip, rise, lip_tab[0] - fit, lip_tab[1] + fit, -t - fit, fit)
     cheek -= _rect(face - fit, face + t + fit, a - fit, b + fit)
     for x, z in bolts:
@@ -248,43 +283,30 @@ def _y_cyl(radius, x, z, y0, y1) -> Solid:
     return Plane(origin=(x, y0, z), z_dir=(0, 1, 0)) * cyl(radius, 0, y1 - y0)
 
 
-# Clamps of the flap on its rod, in the frame of the closed flap. The barrel leaves 1.5 mm of plastic
-# beside the rod, too little for a nut in line with a grub screw, so a screw above the rod does it.
-CLAMPS = (-30.0, 30.0)  # y of both
-JAW, JAW_ROOT = 7.2, 10.0  # half its width, and the height at which it joins the flap
-JAW_SLIT = (-1.5, -1.0)  # x, between jaw and flap: 1.5 mm of flap before it and 1.6 mm of jaw under the nut
-JAW_SCREW, JAW_NUT = 5.5, 0.6  # height of the screw, and x of the seat of its nut
-ROD_FLAT = 1.0  # from the axis of the rod to the flat that is filed on it, 0.5 mm deep
+# The pivots of the flap are bought to length and pushed in from outside, straight along the hinge. Lengths along it:
+SHAFT, SHAFT_IN = 40.0, 20.0  # D-shaft on the side of the servo, half of it in a blind socket of the flap
+PIN, PIN_IN = 20.0, 10.3  # dowel pin on the free side; its collar then runs 0.2 mm off the bushing
+SOCKET_END = 0.5  # air behind either
+D_FLAT = 1.0  # from the axis of the D-shaft to its flat, the 2.5 mm size of the trade
+CRANK_GRUB = 12.0  # from the outer face of the chute
 
 
-def _clamp_jaws(body, bore: float):
-    """Cut the bore of the rod and two jaws round it. Each jaw is a tongue on the side of the chute
-    wall, cut free on three sides, whose bore ends in a land that lies on the flat of the rod."""
-    cutter = _y_cyl(bore, 0, 0, -60, 60)
-    for y in CLAMPS:
-        cutter -= box(ROD_FLAT + 0.05, 4, y - JAW, y + JAW, -4, 4)
-    body -= cutter
-    hardware, (s0, s1) = [], JAW_SLIT
-    for y in CLAMPS:
-        body -= box(s0, s1, y - JAW - 0.8, y + JAW + 0.8, -5, JAW_ROOT)
-        for side in (y - JAW - 0.8, y + JAW):
-            body -= box(s0, 4, side, side + 0.8, -5, JAW_ROOT)
-        way, face, seat = Vector(1, 0, 0), Vector(-2.8, y, JAW_SCREW), Vector(JAW_NUT, y, JAW_SCREW)
-        body -= countersink(face, way) + Plane(origin=face, z_dir=-way) * cyl(3.05, 0, 1)
-        body -= nut_pocket(seat, way, 3)
-        hardware += [csk_screw(face, way, 5), nut(seat, way)]
-    return body, hardware
+def _d_shaft(radius: float, flat: float, y0: float, y1: float) -> Solid:
+    """Along Y with its flat towards the drum: there the grub screw of the crank can be reached, and in the flap,
+    which is printed standing up, the flat is a wall and not a ceiling."""
+    return _y_cyl(radius, 0, 0, y0, y1) - box(-4, -flat, y0 - 1, y1 + 1, -4, 4)
 
 
 def _flap(cfg: SorterConfig, level: int) -> Compound:
     """Closed flap rising from the hinge at its own origin, with everything that turns with it.
 
-    The flap is a printed wedge, 6 mm thick round the rod and 3 mm at its end: flush with the
+    The flap is a printed wedge, 6 mm thick round its pivots and 3 mm at its end: flush with the
     inside of the chute when closed, smooth on top when open. Its edges touch only with two thin
     lands. The rebate between them leaves whatever gets past a land free to fall out.
 
-    Two M3 screws squeeze its barrel onto the rod, each against a flat that is filed by hand. They are
-    flush in the sliding face and reached from the drum side once the mouth is off."""
+    Nothing is screwed inside the chute. The D-shaft slides into its socket and carries the torque; the grub screw of
+    the crank holds it, and the linkage holds the crank. The pin is a light press fit, and its collar, which stops
+    it at the bushing, is also the handle to pull it out by."""
     r, high, (xn, zn) = cfg.flap_barrel, cfg.flap_length, _nose(cfg)
     inner, outer = cfg.chute_inner / 2, cfg.chute_outer / 2
     width, bore = inner - cfg.flap_side_gap, cfg.rod_diameter / 2
@@ -296,22 +318,21 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     # only the edge behind the closed flap is rounded: the others meet the plate, the walls and the lip
     body = body.solids()[0].fillet(1.5, [e for e in body.edges().filter_by(Axis.Y)
                                          if hypot(e.center().X, e.center().Z - high) < 1e-3])
-    body, clamps = _clamp_jaws(body, bore + 0.05)
-    rod = _y_cyl(bore, 0, 0, -outer - 7, outer + 18)
-    for y in CLAMPS:
-        rod -= box(ROD_FLAT, 2, y - JAW - 0.3, y + JAW + 0.3, -2, 2)
-    crank, *pin = _arm(cfg, (5, 4, 17), bore + 0.05, "crank_arm", "aluminium")
-    # The grub sits opposite the arm
-    down = Plane(origin=(0, outer + 15, 0), z_dir=(0, 0, -1))
-    crank -= down * cyl(1.5, 1, 6)
+    shaft, pin = width - SHAFT_IN, PIN_IN - width  # inner ends
+    body -= _d_shaft(bore + 0.05, D_FLAT + 0.05, shaft - SOCKET_END, width + 1)
+    body -= _y_cyl(bore, 0, 0, -width - 1, pin + SOCKET_END)
+    crank, *joint = _arm(cfg, (5, 4, 17), bore + 0.05, "crank_arm", "aluminium")
+    grub = Plane(origin=(0, outer + CRANK_GRUB, 0), z_dir=(-1, 0, 0))
+    crank -= grub * cyl(1.5, 0.5, 6)
     # A 3 x 9 x 5 mm shaft collar; it turns inside the open slot of the cheek
     ring = _y_cyl(4.5, 0, 0, -outer - 6, -outer - 1.2) - _y_cyl(bore + 0.05, 0, 0, -90, 0)
     under = Plane(origin=(0, -outer - 3.6, 0), z_dir=(0, 0, -1))
     ring -= under * cyl(1.5, 1, 6)
     flap = group(f"flap_{level}", [
-        part(body, "flap_panel", "print_flap"), part(rod, "pivot_rod", "steel"), *clamps,
-        part(crank, "crank_arm", "aluminium"), *pin,
-        grub_screw((0, outer + 15, -bore - 0.05), (0, 0, -1), 3), part(ring, "rod_collar", "steel"),
+        part(body, "flap_panel", "print_flap"), part(_d_shaft(bore, D_FLAT, shaft, shaft + SHAFT), "pivot_shaft", "steel"),
+        part(_y_cyl(bore, 0, 0, pin - PIN, pin), "pivot_pin", "steel"),
+        part(crank, "crank_arm", "aluminium"), *joint,
+        grub_screw((-D_FLAT, outer + CRANK_GRUB, 0), (-1, 0, 0), 3), part(ring, "rod_collar", "steel"),
         grub_screw((0, -outer - 3.6, -bore - 0.05), (0, 0, -1), 3)])
     RigidJoint("hinge", flap, Location(Plane(origin=(0, 0, 0), x_dir=(0, 0, 1), z_dir=(0, 1, 0))))
     return flap
@@ -410,6 +431,16 @@ def bracket_heights(cfg: SorterConfig) -> tuple[float, float]:
     return joint_z(cfg), cfg.under_plate - 70
 
 
+# Ears of the left side behind the outer wall, for the wires of the servos: how far they reach, and the two slots of a zip tie
+TIE_EAR, TIE_AT = 21.0, (5.5, 15.5)
+
+
+def tie_heights(cfg: SorterConfig) -> list[float]:
+    """Halfway between the tabs of the outer wall."""
+    low, high = joint_z(cfg), cfg.under_plate
+    return [low + (high - low) * k / 4 for k in (1, 2, 3)]
+
+
 SPARE = [(10 + dx, dz) for dz in (45, 65) for dx in (0, 20)]  # spare M3 holes in the upper walls, above the joint
 
 
@@ -424,7 +455,7 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
     t, fit = cfg.chute_wall, cfg.joint_fit
     inner, outer = cfg.chute_inner / 2, cfg.chute_outer / 2
     front, back = cfg.chute_x - outer, cfg.chute_x + outer
-    z0, joint, z1 = cfg.chute_bottom_z, joint_z(cfg), cfg.feeder_plate_top
+    z0, joint, z1 = cfg.chute_bottom_z, joint_z(cfg), cfg.under_plate
     rim = cfg.deck_top + cfg.bottom_wall_height + 6  # above it there is room outside the wall
     lower = cfg.lowest_upper_z + sill_low(cfg) - 0.3  # top of the inner wall
     side_bolts, back_bolts = _mounts(cfg)
@@ -450,6 +481,10 @@ def chute_panels(cfg: SorterConfig) -> tuple[Panel, ...]:
     for dx, dz in SPARE:
         side -= _disc(1.6, cfg.chute_x + dx, joint + dz)
     left = side
+    for z in tie_heights(cfg):  # beside the bore, so that no zip tie is in the way of a piece or a flap
+        left += rounded(_rect(back - 1, back + TIE_EAR, z - 9, z + 9), CORNER, (back + TIE_EAR, z - 9), (back + TIE_EAR, z + 9))
+        for x in TIE_AT:
+            left -= _rect(back + x - TIE[1] / 2, back + x + TIE[1] / 2, z - TIE[0] / 2, z + TIE[0] / 2)
     for level in range(1, cfg.upper_levels + 1):
         x, z = servo_axis(cfg, level)
         for dz in SERVO_HOLES:
@@ -562,6 +597,9 @@ def _mount_parts(cfg: SorterConfig) -> list:
         angle = angle.fillet(2, roots)
         angle = ease(angle, bed(angle, Axis.X))  # printed with the plate down
         angle -= _y_cyl(2.7, post, z, 9, 18)
+        for y in (-11.0, 2.0):  # two ears for a zip tie, the wires between them; round holes print without support
+            angle += box(outer + w - 0.1, outer + w + 10.5, y, y + 3.2, z - 5.5, z + 5.5)
+            angle -= _y_cyl(2.1, outer + w + 5.5, z, y - 1, y + 4.2)
         for y, dz in product((-22, 22), rows):
             way = Vector(1, 0, 0)
             angle -= Plane(origin=(outer - 1, y, z + dz), z_dir=way) * cyl(1.6, 0, w + 2)

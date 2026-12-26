@@ -12,6 +12,7 @@ GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
 FEEDERS = {"c1_c4": "V2 C1–C4", "stave_helical": "Stave helix (removable cap)"}
+CROSS_BEAM = 70.0  # y of the two beams under the base board
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
 
 
@@ -29,7 +30,7 @@ class SorterConfig:
     upper_bin_angles: tuple[int, ...] = (45, 45)  # one entry per upper level, top first; 3 also fit
     bottom_bin_angle: int = 30
     level_pitch: float = 194.0
-    lowest_upper_z: float = 206.0  # underside of the bins on the lowest upper level
+    lowest_upper_z: float = 264.0  # underside of the bins on the lowest upper level
     drum_outer_radius: float = 180.0
     bin_gap: float = 1.0  # between neighbouring bins
     slot_ligament: float = 4.5  # wood left outside a through slot in a bin wall
@@ -50,6 +51,7 @@ class SorterConfig:
     # Compact hub
     hub_ledge_radius: float = 100.0
     hub_step_radius: float = 71.7
+    hub_step_z: float = 14.0  # underside of the step: the back wall still bears on it when a bin is lifted by 10.5 mm
     bin_back_apothem: float = 72.0
     hook_ring_radius: float = 71.5
     hook_drop: float = 10.0  # vertical retention
@@ -87,23 +89,25 @@ class SorterConfig:
     chute_joint_drop: float = 9.0
     chute_ring_clearance: float = 3.0  # least gap between chute corners and bottom front wall
     lip_overlap: float = 10.5
+    flap_tip_gap: float = 2.0  # at least, from the closed top flap to the feeder plate; thinner than any LEGO plate
     lip_clearance: float = 5.2  # vertical gap between the lip and the bin rim
     lip_slope: float = 40.0  # close to the 41.6 deg of the open flap, so nothing stalls on it
     flap_length: float = 124.0  # above the hinge
     flap_nose: float = 4.0  # below the hinge; laps over the lip when the flap is open
     flap_side_gap: float = 0.5  # per side; thinner than the thinnest LEGO panel
-    flap_barrel: float = 3.0  # radius round the pivot rod
+    flap_barrel: float = 3.0  # radius round its two pivots
     rod_diameter: float = 3.0
     bushing_diameter: float = 7.0  # flanged 3 x 7 bushing, or a 683ZZ bearing
     crank_radius: float = 16.0  # servo horn and crank arm alike: a parallelogram linkage
     servo_offset: float = 45.0  # from the hinge to the servo axis; also the pushrod length
     hood_clearance: float = 5.0  # to the bins of the level above
-    hood_mouth: float = 65.0  # from the lip tip to the end of the roof
-    hood_reach_radius: float = 130.0  # the cheeks shelter the bin mouth down to here
+    hood_mouth: float = 66.5  # from the lip tip to the end of the roof
+    hood_reach_radius: float = 95.0  # cheeks and visor shelter the bin mouth down to here
+    visor_lift: float = 6.2  # from the tops of the bins to the lower end of the visor
 
     # Frame, shaft and drive
     ext: float = 20.0
-    feet: float = 10.0
+    feet: float = 68.0  # 56 mm casters and the two 6 mm corner plates over them; 22 with 10 mm rubber feet instead
     frame_half: float = 320.0  # centre line of the posts
     feeder_plate_thickness: float = 9.0
     bearing_id: float = 35.0  # 6807
@@ -134,19 +138,19 @@ class SorterConfig:
     friction_nm: float = 0.2
 
     # V2 feeder envelope (channel positions measured from the public V2 assembly)
-    feeder_rotation: float = 50.0
     channel_od: float = 240.0
     channel_height: float = 69.0
     channel_drop: float = 80.0
     c1_rim_above_plate: float = 505.0
 
-    # Channels of the helical feeder. Bearings, seen from above: chute to C4, C4 to C3, C3
-    # to C2. Distances stay those of V2. Chosen by a search over the bearings and the heading of the tube
-    # for the travel round each channel that comes closest to V2, with every part over the plate.
-    chain_bearings: tuple[float, float, float] = (86.0, 176.0, 246.0)
+    # Both feeders have C4, C3 and C2 in the same places. Bearings, seen from above: chute to C4, C4 to C3, C3
+    # to C2. Distances stay those of V2. Chosen by a search over the bearings and the heading of the tube: every part
+    # over the plate, 215 to 285 deg of travel round each channel, and the side at -X left free.
+    chain_bearings: tuple[float, float, float] = (93.0, 154.0, 250.0)
+    c1_bearing: float = 305.0  # from C2 to C1
 
     # Mouth of the lift-off cartridge
-    tube_heading: float = 153.0  # plan direction in which the tube climbs towards C2
+    tube_heading: float = 138.0  # plan direction in which the tube climbs towards C2
     tube_tilt: float = 28.0
     tube_exit_above_plate: float = 251.0
     tube_exit_radius: float = 90.0  # lower lip of the mouth, from the C2 axis: over C2, and 80 mm pass under its camera
@@ -189,6 +193,11 @@ class SorterConfig:
         return self.chute_inner + 2 * self.chute_wall
 
     @property
+    def chute_opening(self) -> float:
+        """Side of the square hole in the feeder plate: flush with the inside of the chute, whose walls end under the plate."""
+        return self.chute_inner + 1.0
+
+    @property
     def direct_drop(self) -> bool:
         """True when the bottom ring reaches past the outer corners of the chute.
 
@@ -222,7 +231,7 @@ class SorterConfig:
         """For the bins of the bottom ring: -15 with 30 deg bins."""
         return -GRID_ORIGIN_DEG - self.bottom_bin_angle / 2
 
-    # base stack: feet, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 9 mm)
+    # base stack: casters and corner plates, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 9 mm)
     @property
     def base_top(self) -> float:
         return self.feet + self.ext
@@ -289,8 +298,8 @@ class SorterConfig:
 
     @property
     def feeder_plate_top(self) -> float:
-        """The closed top flap ends flush with the feeder plate."""
-        return ceil(self.level_z(1) + self.hinge_above_bin + self.flap_length)
+        """The closed top flap ends just below the feeder plate, so C4 lies a whole plate and that gap over it."""
+        return ceil(self.level_z(1) + self.hinge_above_bin + self.flap_length) + self.flap_tip_gap + self.feeder_plate_thickness
 
     @property
     def under_plate(self) -> float:

@@ -36,7 +36,7 @@ TITLES = {"c1_c4": "V2 bulk feeder C1, then C2–C4 on V2's own legs",
 TOOLS = ("hub_assembly_gauge", "table_sieve", "drill_template")
 GRAMS_PER_HOUR = 14.0  # net, preparation and slow outer walls included: an assumption
 BED_MM = 235.0
-SHARED = ("feeder_stands", "feeder_subplate", "table_sieve", "drill_template")
+SHARED = ("feeder_stands", "feeder_subplate", "table_sieve")
 
 # Judgements, not measurements: nothing of this has been built. (pros, cons, jam risk, iteration)
 VERDICTS = {
@@ -44,7 +44,7 @@ VERDICTS = {
               "About 1.5 kg of extra prints, eight pieces over a 235 mm bed, and the highest loading point.",
               "Low to medium: known behaviour, pieces can bridge over the rotor",
               "Slow: a new hopper is 60 hours of printing"),
-    "stave_helical": ("Filled on a table and set down at 0.76 m; all flat birch, nothing bent, glued or printed in the cartridge; four screws open "
+    "stave_helical": ("Filled on a table and set down at 0.83 m; all flat birch, nothing bent, glued or printed in the cartridge; four screws open "
                       "the whole closed end, so jams and test loads come out backwards.",
                       "Many small parts and M3 nuts; opaque, so the load shows only at the mouth.",
                       "Low to medium: no slit is wider than 1.5 mm and each baffle steps down 1.5 mm at the wall, but at its crest "
@@ -54,7 +54,7 @@ VERDICTS = {
 C1_PLYWOOD_HOPPER = (
     "Option for C1, not modelled: an eight-sided 3 mm birch hopper of the same 8.5 L instead of the printed bulk cap "
     "saves about 0.87 kg and 62 h of printing, and one part over 235 mm. It adds about four 400 × 300 mm beds and "
-    "20 M3 screws with nuts: about 4 € less in all [E]. The loading height stays 1.16 m.")
+    "20 M3 screws with nuts: about 4 € less in all [E]. The loading height stays 1.23 m.")
 ESTIMATE = ("All prices are rough estimates [E] in EUR, VAT included, for generic parts from EU and global shops in "
             "the quantities used. Whole packs, shipping, tools and the laser service are not included.")
 
@@ -62,7 +62,7 @@ ESTIMATE = ("All prices are rough estimates [E] in EUR, VAT included, for generi
 
 EUR_2020_PER_M = 4.9
 EUR_FASTENER = {"cap": (0.05, 0.10, 0.35), "csk": (0.05, 0.10), "button": (0.05, 0.09), "grub": (0.04, 0.08),
-                "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.06), "tnut": (0.08, 0.12), "washer": (0.01, 0.02), "penny": (0.02,)}  # up to M3, M5, M8
+                "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.08), "tnut": (0.08, 0.12), "washer": (0.01, 0.02, 0.05), "penny": (0.02,)}  # up to M3, M5, M8
 EUR_BOARD_PER_M2 = {6: 18.0, 9: 13.0, 12: 17.0}  # by thickness, with offcuts
 EUR_NEST = {3: 1.2, 6: 2.0}  # birch, 400 x 300 mm by thickness, cutting not included
 EUR_FILAMENT_PER_KG = {"PLA": 12.0, "PETG": 14.0}
@@ -73,19 +73,20 @@ SPARED = {"flanged_bushing", "bearing_608", "axle_shim"}  # and all fasteners
 
 HEAT = "motor heat or clamp load: PETG, ABS or ASA, not PLA"
 PETG = {  # printed parts that must not creep, and why
-    "motor_bracket": HEAT, "tensioner_slide": HEAT, "bearing_housing": HEAT, "as5600_holder": HEAT,
+    "motor_bracket": HEAT, "tensioner_slide": HEAT, "belt_guard": "next to the motor", "cable_clip_2020": "its legs snap into the slot", "bearing_housing": HEAT, "as5600_holder": HEAT,
     "top_collar": HEAT, "magnet_cap": HEAT,
     "drive_wheel_188t": "belt and clamp load; opaque, for the optical sensor",
-    "flap_panel": "its clamp jaws flex, so PETG here as well",
+    "flap_panel": "its thin D-shaped socket carries the torque of the servo and must not creep",
     "drive_pinion": "teeth and set screw: PETG, 100 % solid",
 }
 # How each print lies on the bed, in words: `PRINT_ORIENTATION` in analysis.py has the same as vectors, and
 # a test measures that none of them needs support that way.
 ON_THE_BED = {
     "motor_bracket": "upside down, motor plate on the bed", "tensioner_slide": "upside down, sliding face on the bed",
+    "belt_guard": "upside down, roof on the bed", "cable_clip_2020": "on its side, so that its legs flex along the layers",
     "bearing_housing": "as it hangs, slab on the bed", "as5600_holder": "upside down, flat top on the bed",
     "top_collar": "upright", "magnet_cap": "upside down, wide end up", "drive_wheel_188t": "flange with the flag on the bed",
-    "shaft_coupler": "upright, flange on the bed", "shaft_collar": "either way up",
+    "shaft_coupler": "upright, flange on the bed", "shaft_collar": "either way up", "hub_spacer": "standing on end",
     "chute_flange_left": "on end, its L on the bed", "chute_flange_right": "on end, its L on the bed",
     "chute_bracket": "on the face that lies on the chute wall", "flap_panel": "standing on its free edge, with a brim",
     "servo_standoff": "standing on end",
@@ -96,7 +97,10 @@ ON_THE_BED = {
 # counted by its first kind.
 BOUGHT = {
     "corner_bracket": ("2020 corner bracket, 25 mm legs", FASTENERS, 0.45, "aluminium, for slot 6"),
-    "foot": ("Rubber foot Ø28 × 10 mm", FASTENERS, 0.50, "with a recess for the M5 head"),
+    "caster_frame": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0,
+                     "56 mm high, 42 × 42 mm plate, holes 32 × 32 mm; the pedal locks wheel and swivel. For a tabletop build, bolt a "
+                     "10 mm rubber foot to the middle hole of the same corner plates instead: the machine is then 46 mm lower"),
+    "caster_wheel": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0, ""),
     "drum_nema17": ("NEMA 17 stepper, 0.4 N·m", MOTION, 9.0, "24 mm shaft Ø5; turns the drum. The same motor as in the feeder"),
     "roller_nema17": ("NEMA 17 stepper, 0.4 N·m", FEEDER, 9.0, "24 mm shaft Ø5; turns the cartridge through the printed pinion"),
     "gt2_belt": ("Closed belt 960-2GT-10", MOTION, 7.0, "480 teeth, 10 mm wide; 950-2GT-10 also fits"),
@@ -113,15 +117,16 @@ BOUGHT = {
     "servo_horn": ("Servo horn, pin at 16 mm", MOTION, 1.0, "aluminium, 25T, drilled Ø3"),
     "crank_arm": ("Crank arm for Ø3 rod, pin at 16 mm", MOTION, 1.5, "aluminium, tapped M3 for its grub screw"),
     "pushrod": ("RC pushrod, 45 mm between eyes", MOTION, 1.5, "Ø3 eyes, for the 16 mm levers"),
-    "rod_collar": ("Shaft collar 3 × 9 × 5 mm", MOTION, 0.6, "tapped M3 for its grub screw"),
-    "pivot_rod": ("Steel rod Ø3 × 121 mm", MOTION, 0.5, "file two flats 0.5 mm deep; nothing to drill"),
+    "rod_collar": ("Shaft collar 3 × 9 × 5 mm", MOTION, 0.6, "tapped M3 for its grub screw; keeps the dowel pin from moving in, and pulls it out"),
+    "pivot_shaft": ("Stainless D-shaft Ø3 × 40 mm, flat over its full length", MOTION, 0.6, "2.5 mm over the flat, as sold: nothing to cut or file. Servo side of a flap"),
+    "pivot_pin": ("Stainless dowel pin Ø3 × 20 mm", MOTION, 0.15, "free side of a flap, a light press fit in the print"),
     "flanged_bushing": ("Flanged bushing 3 × 7 mm, or 683ZZ bearing", MOTION, 0.5, ""),
-    "bearing_608": ("Bearing 608, 8 × 22 × 7 mm", FEEDER, 0.6, "three pressed into birch rollers, one bare behind the cap for the thrust"),
+    "bearing_608": ("Bearing 608, 8 × 22 × 7 mm", FEEDER, 0.6, "three pressed into birch rollers, two bare behind the cap for the thrust"),
     "axle_shim": ("Shim ring 8 × 12 × 1 mm", FEEDER, 0.1, "touches only the inner ring of the bearing"),
     "friction_tire": ("Rubber ring 42 × 50 × 8 mm", FEEDER, 0.8, "stretched on its birch core"),
 }
 # In the box with another kind
-SECOND_HALF = {"turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
+SECOND_HALF = {"caster_wheel": "caster_frame", "turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
 BOARDS = ("feeder_plate", "base_board")
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw",
          "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot",
@@ -185,6 +190,7 @@ def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[
     return {"bin_45deg_3mm": upper, f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": nodes(r"bin_B_\d+"),
             "chute_upper_3mm": kinds["chute_upper_side_left"], "chute_lower_3mm": kinds["chute_lower_inner_wall"],
             "hood_3mm": mouths - 1, "hood_top_3mm": 1, "hub_assembly_gauge_3mm": 1,
+            "caster_plates_6mm": 1, "electronics_plate_6mm": 1,
             "bottom_deck_locators_3mm": shared("bottom_deck_locators_3mm", "locator_inner"),
             "deck_ribs_6mm": shared("deck_ribs_6mm", "deck_rib"), "bottom_deck_6mm": kinds["bottom_deck"],
             "hub_rings_3mm": kinds["hub_ledge"], **dict.fromkeys(feeder_sheets(cfg), 1)}
@@ -336,8 +342,7 @@ def variant_bom(cfg: SorterConfig) -> dict:
         names = sorted({s.kind for s in parts if f"2020_{length:g}" in s.stock})
         rows.append(_row(EXTRUSION, f"2020_{length:g}", f"2020 extrusion, {length:g} mm", qty,
                          length / 1000 * EUR_2020_PER_M, spec=", ".join(names),
-                         note="tap M5 in one end" if "post" in names else
-                         "square cuts",
+                         note="square cuts, nothing to drill or tap",
                          length_mm=length, total_m=round(length * qty / 1000, 3)))
 
     for kind in BOARDS:
@@ -381,7 +386,13 @@ def variant_bom(cfg: SorterConfig) -> dict:
     rows += [_row(CONSUMABLES, "c_tape", "PTFE or UHMW-PE tape, 0.13–0.25 mm × 25 mm", 2, 1.5, "m",
                   note="inside of the chute sides and cheeks, next to the flaps"),
              _row(CONSUMABLES, "c_glue", "Wood glue", 1, 3.0,
-                  note="tabs of the bins and mouths, deck ribs and locating rings")]
+                  note="tabs of the bins and mouths, deck ribs, locating rings, and the two 6 mm corner plates over each caster"),
+             _row(CONSUMABLES, "c_ties", "Nylon zip ties 2.5 × 100 mm (pack of 100)", 1, 2.0, "pack",
+                  note="wires at the chute, power supply and USB hub on the electronics plate; join two or three round the power supply"),
+             _row(CONSUMABLES, "c_threadlocker", "Medium blue threadlocker (Loctite 243-type)", 1, 3.0,
+                  note="grub screws of pulley, pinion, cranks and collars, and the motor bolts. Not on nylon locknuts, and keep it off the prints"),
+             _row(CONSUMABLES, "c_cyanoacrylate", "Cyanoacrylate adhesive (small tube)", 1, 2.0,
+                  note="encoder magnet in its magnet_cap: turn the shaft and read the encoder before you glue it")]
     rows.sort(key=lambda r: CATEGORIES.index(r["category"]))
 
     in_category = {c: round(sum(r["total_eur"] for r in rows if r["category"] == c), 2) for c in CATEGORIES}
@@ -411,15 +422,16 @@ PACKS = (
     ("Birch plywood 3 mm in full sheets", r"(?!bin|hood|chute).*_3mm", 35.0,
      "For hub rings, locators, cartridge and drill template. Pays from the second machine on"),
     ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, stands, sub-plate, yokes and hoops. Pays from the third machine on"),
-    ("2020 corner kit: brackets, T-nuts and M5 × 8 screws", r"corner_bracket|m5_tnut|m5_button_8", 12.0,
-     "24 or more brackets with their nuts and screws; count the T-nuts, some kits bring two per bracket"),
-    ("M3 assortment of screws, nuts and washers", r"m3_(?!grub|locknut|penny).*", 9.0, "Check the lengths against the list, above all M3 × 16 and × 20"),
-    ("10 × bearing 608", r"bearing_608", 3.0, "Only for several machines: one needs four"),
+    ("2020 corner kit, 40 pcs (or 2 × 20): brackets, T-nuts and M5 × 8 screws, and 50 more T-nuts", r"corner_bracket|m5_tnut|m5_button_8", 23.0,
+     "The frame takes 32, so 8 are spare, with two T-nuts and two screws each. Boards, drive, drum and casters take the other T-nuts"),
+    ("M3 assortment of screws, nuts and washers", r"m3_(?!grub|locknut|penny).*", 9.0, "Check the lengths against the list, above all M3 × 16, × 20 and × 30"),
+    ("10 × bearing 608", r"bearing_608", 3.0, "Only for several machines: one needs five"),
 )
 # Further cuts, each with what it costs otherwise: (name, EUR saved, adult-only prototype, note)
 FURTHER = (
     ("Bins of 3 mm corrugated cardboard", 11.0, False, "Same DXF with wider slots; leaves one sheet of poplar. They wear out"),
-    ("2020 corners screwed through into tapped M5 bores, no brackets", 7.0, False, "More drilling, and the frame is only as square as the saw cuts"),
+    ("Optional advanced cut: 2020 corners screwed into tapped M5 bores, no brackets", 7.0, False,
+     "Needs an M5 tap and drilled access holes; the list as it stands needs no tapping at all. The frame is then only as square as the saw cuts"),
     ("USB hub from the drawer", 5.0, False, "The camera set brings its own cables"),
     ("No guard and interlock yet", 18.0, True, "Bench tests by an adult alone. NEVER leave the guard out in a classroom"),
 )
@@ -535,7 +547,7 @@ def write_bom(pages: dict[str, tuple[dict, dict | None]], out: Path) -> list[Pat
         new = [r for r in v["rows"] if "file" in r and r["file"] not in seen]
         seen |= {r["file"] for r in new}
         parts = {"Drum, chute and bins, for every machine": new} if name == "c1_c4" else {
-            "Stands, sub-plate, table sieve and drill template, for the stave helix": [r for r in new if r["id"].startswith(SHARED)],
+            "Stands, sub-plate and table sieve, for the stave helix": [r for r in new if r["id"].startswith(SHARED)],
             v["short"]: [r for r in new if not r["id"].startswith(SHARED)]}
         for title, rows in parts.items():
             if rows:

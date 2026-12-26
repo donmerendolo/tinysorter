@@ -23,10 +23,16 @@
   input[type=range] { width: calc(100% - 14px); margin-left: 0; }
   #panel > #tree { flex: 1 0 190px; overflow: auto; margin-right: 0; padding-bottom: 14px;
            border-top: 1px solid #e3e8ec; }
+  #treeTools { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; }
+  #treeSearch { flex: 1; min-width: 0; box-sizing: border-box; padding: 3px 8px; font: inherit; font-size: 13px; color: inherit;
+           border: 1px solid #c3ccd4; border-radius: 6px; background: #f7f9fa; }
+  #treeCount { flex: none; color: #55636f; font-size: 12px; }
+  #treeCount:empty { display: none; }
   #tree ul { list-style: none; margin: 0; padding: 0 0 0 15px; }
   #tree > ul { padding: 4px 0 0; }
   #tree li { white-space: nowrap; }
   .node { display: flex; align-items: center; border-radius: 4px; }
+  .node.match { background: #e3eef0; }
   .node:hover { background: #fdeedd; }
   .node.picked, .node.focused { background: #f9d3a8; }
   .node button { border: 0; background: none; padding: 1px 0; }
@@ -55,7 +61,8 @@
   #error { position: absolute; inset: 0; display: none; place-items: center; padding: 24px; }
   @media (max-width: 640px) { body { flex-direction: column-reverse; height: 100dvh; }
     #toggle { display: block; } body.collapsed #panel { display: none; }
-    #panel { width: 100%; height: 45vh; border-right: 0; border-top: 1px solid #d5dbe1; } }
+    #panel { width: 100%; height: 45vh; border-right: 0; border-top: 1px solid #d5dbe1; }
+    #treeSearch { font-size: 16px; } }  /* smaller, and a phone zooms the whole page in on it */
 </style>
 </head>
 <body>
@@ -74,6 +81,7 @@
   </div>
   <h2>Open flap</h2><div class="row" id="flaps"></div>
   <h2>Specification tree</h2>
+  <div id="treeTools"><input type="search" id="treeSearch" placeholder="Find part…" aria-label="Search specification tree"><span id="treeCount" role="status"></span></div>
   <div id="tree"></div>
 </div>
 <div id="view"><canvas id="c" aria-label="3D model"></canvas><canvas id="overlay" aria-hidden="true"></canvas>
@@ -403,18 +411,44 @@ function buildTree() {
 }
 function syncTree() {
   $("center").hidden = !picked;
+  const found = findParts();
+  $("treeCount").textContent = !found ? "" : found.hits.length ? found.hits.length + (found.hits.length === 1 ? " match" : " matches") : "No match";
   for (const [node, row] of rows) {
+    row.line.parentNode.hidden = !!found && !found.shown.has(node);
+    row.line.classList.toggle("match", !!found && found.hits.includes(node));
     const off = node.leaves.filter(g => hidden.has(g.path)).length;
     row.box.checked = off < node.leaves.length; row.box.indeterminate = off > 0 && off < node.leaves.length;
     row.line.classList.toggle("picked", node === picked); row.line.classList.toggle("focused", focus.has(node));
     if (row.fold) {
-      const open = unfolded.has(node.path);
+      const open = found ? node.c.some(c => found.shown.has(c)) : unfolded.has(node.path);
+      row.fold.disabled = !!found;  // a search opens what it needs and leaves `unfolded` as it was
       row.fold.textContent = open ? "▾" : "▸"; row.list.hidden = !open;
       row.fold.setAttribute("aria-expanded", open);
       row.fold.setAttribute("aria-label", (open ? "Collapse " : "Expand ") + node.n);
     }
   }
 }
+// What the search box asks for: `hits` from the top of the tree down, `shown` with everything above them. Null without a search
+function findParts() {
+  const plain = s => s.trim().toLowerCase().replace(/\s+/g, "_"), text = plain($("treeSearch").value);
+  if (!text) return null;
+  const hits = [], shown = new Set();
+  const walk = node => {
+    const hit = plain(node.path).includes(text);  // the path ends in the name
+    if (hit) hits.push(node);
+    const below = (node.c || []).filter(walk).length > 0;
+    if (hit || below) shown.add(node);
+    return hit || below;
+  };
+  SCENES[variant].tree.forEach(walk);
+  return {hits, shown};
+}
+$("treeSearch").oninput = () => { syncTree(); $("tree").scrollTop = 0; };
+$("treeSearch").onkeydown = e => {
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); e.target.value = ""; syncTree(); }  // the selection stays
+  const found = e.key === "Enter" && findParts();
+  if (found && found.hits.length) { select(found.hits[0]); $("center").click(); }
+};
 const unfoldTo = node => {
   node.path.split("/").slice(0, -1).reduce((p, n) => {
     p = p ? p + "/" + n : n; unfolded.add(p); return p; }, "");

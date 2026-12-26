@@ -4,7 +4,7 @@ from copy import copy
 from math import cos, pi, radians, sin, tan
 
 from build123d import (
-    Align, Axis, Circle, Compound, Cone, Face, GeomType, Location, Plane, Pos, Rectangle, RegularPolygon,
+    Align, Axis, Circle, Compound, Cone, Face, GeomType, Location, Plane, Pos, Rectangle,
     RigidJoint, Rot, extrude,
 )
 
@@ -16,7 +16,7 @@ from .core import (
     SHAFT_BORE, bed, bolted, box, countersink, csk_screw, cyl, ease, extrusion, group, grub_screw, nut,
     nut_pocket, part, polygon, rounded, screw_length, shaft_bore, t_slot_bolt, tube,
 )
-from .params import GRID_ORIGIN_DEG, SLOT_DEG, SorterConfig, polar
+from .params import CROSS_BEAM, GRID_ORIGIN_DEG, SLOT_DEG, SorterConfig, polar
 
 
 def shaft_z(cfg: SorterConfig) -> tuple[float, float]:
@@ -185,7 +185,7 @@ def _rotor(cfg: SorterConfig) -> Compound:
 # Deck of the bottom ring ---------------------------------------------------------
 
 def deck_sides(cfg: SorterConfig) -> int:
-    """Corners of the deck polygon; every bin wall ends at one of them."""
+    """Ribs under the deck, one under every bin wall."""
     return 8 if cfg.bottom_bin_angle in (45, 90) else 12
 
 
@@ -241,10 +241,9 @@ def locator_rings(cfg: SorterConfig) -> dict[str, Face]:
 
 
 def deck_sketch(cfg: SorterConfig) -> Face:
-    """The 6 mm deck in plan, with a slot for every rib tab and the bolt holes of the coupler."""
-    deck = Rot(0, 0, GRID_ORIGIN_DEG) * RegularPolygon(
-        cfg.bottom_ring_outer_radius, deck_sides(cfg), major_radius=True, rotation=0)
-    deck -= polygon([(-10.2, -10.2), (10.2, -10.2), (10.2, 10.2), (-10.2, 10.2)])
+    """The 6 mm deck in plan: a round board, 598.3 mm across with its kerf, from a blank of 600 mm. It has a slot for every
+    rib tab and the bolt holes of the coupler."""
+    deck = Circle(cfg.bottom_ring_outer_radius - 1) - polygon([(-10.2, -10.2), (10.2, -10.2), (10.2, 10.2), (-10.2, 10.2)])
     for neck in locator_necks(cfg):
         for k in range(360 // cfg.bottom_bin_angle):
             deck -= _key_slot(cfg, neck, GRID_ORIGIN_DEG + k * cfg.bottom_bin_angle)
@@ -334,8 +333,13 @@ def assembly_gauges(cfg: SorterConfig) -> dict[str, Face]:
             (edge, pitch + 15), (back, pitch + 15)]
     height = cfg.lowest_upper_z - t - cfg.deck_top
     spacer = [(50, 0), (90, 0), (90, height), (50, height)]
+    # Two bars that set the 2020 profiles without a rule, pushed between the faces of two of them: a side beam at the
+    # floor and a cross beam, and a side beam at the top and the gantry beam
+    inner, half = cfg.frame_half - cfg.ext / 2, cfg.ext / 2
     return {"level_gauge": rounded(polygon(comb), 2.5, *outer),
-            "first_level_spacer": rounded(polygon(spacer), 2.5, *spacer)}
+            "first_level_spacer": rounded(polygon(spacer), 2.5, *spacer),
+            "cross_beam_gauge": Rectangle(25, inner - CROSS_BEAM - half).face(),
+            "gantry_beam_gauge": Rectangle(25, inner - half).face()}
 
 
 def hub_ring_sketches(cfg: SorterConfig) -> dict[str, Face]:
@@ -358,14 +362,25 @@ def hub_ring_sketches(cfg: SorterConfig) -> dict[str, Face]:
     return rings
 
 
+def _spacer(cfg: SorterConfig):
+    """Printed ring between ledge and step, held by the two screws of the collar below."""
+    ring = cyl(cfg.collar_radius, 0, cfg.hub_step_z)
+    ring = ease(ring, bed(ring)) - shaft_bore(-1, cfg.hub_step_z + 1)
+    for x, y in COLLAR_BOLTS:
+        ring -= cyl(1.7, -1, cfg.hub_step_z + 1, x, y)
+    return part(ring, "hub_spacer", "print")
+
+
 def hub(cfg: SorterConfig) -> Compound:
     """Hub of one level, z = 0 at the underside of its bins: three plywood rings on two small
-    collars. The shaft itself is the structure between them."""
-    low = {"hub_ledge": -cfg.ply, "hub_step": 0.0, "hub_hook_ring": hook_ring_z(cfg)[0]}
+    collars. The shaft itself is the structure between them. The step stands on a spacer, higher than a bin is ever
+    lifted on its way in, so that the back wall cannot end up on top of it."""
+    low = {"hub_ledge": -cfg.ply, "hub_step": cfg.hub_step_z, "hub_hook_ring": hook_ring_z(cfg)[0]}
     return group("hub", [
         *(part(Pos(0, 0, low[name]) * extrude(sketch, amount=cfg.ply), name, "ply")
           for name, sketch in hub_ring_sketches(cfg).items()),
-        *_collar(cfg, low["hub_ledge"], 2 * cfg.ply, 16),
+        _spacer(cfg),
+        *_collar(cfg, low["hub_ledge"], 2 * cfg.ply + cfg.hub_step_z, 30),
         *_collar(cfg, low["hub_hook_ring"], cfg.ply, 12),
     ])
 

@@ -336,7 +336,7 @@ def _fastener(code: str):
     if kind in ("washer", "penny"):
         return washer((0, 0, 0), (0, 0, 1), d, kind)
     if kind == "locknut":
-        return locknut((0, 0, 0), (0, 0, 1))
+        return locknut((0, 0, 0), (0, 0, 1), d)
     return {"csk": csk_screw, "cap": cap_screw, "grub": grub_screw}[kind](*down, length, d)
 
 
@@ -381,6 +381,12 @@ ICONS = {name: _icon(body) for name, body in {
     "c_tape": '<path d="M48 78h40v-6H54" fill="#f3f5f7"/><circle cx="42" cy="48" r="30" fill="#f3f5f7"/><circle cx="42" cy="48" r="17" fill="#cdd5dc"/>'
         '<circle cx="42" cy="48" r="13" fill="#fff"/>',
     "c_glue": '<path d="M36 34h24l6 12v36H30V46z" fill="#f6efdd"/><path d="M44 34l2-18h4l2 18z" fill="#d94e1f"/><path d="M30 54h36v16H30z" fill="#e0b56c"/>',
+    "c_ties": '<g fill="none" stroke-width="3"><path d="M22 84C10 52 20 18 46 16s38 22 30 44"/><path d="M34 86C22 56 32 30 50 28s28 18 20 38"/></g>'
+        '<path d="M15 78h13v11H15zM29 80h13v11H29z" fill="#fff"/>',
+    "c_threadlocker": '<path d="M32 36h32v46H32z" fill="#b3261e"/><path d="M40 36l5-24h6l5 24z" fill="#1d2733"/><path d="M32 50h32v18H32z" fill="#cfe0f5"/>'
+        '<path d="M74 60c6 9 8 12 8 16a8 8 0 0 1-16 0c0-4 2-7 8-16z" fill="#3c78d8"/>',
+    "c_cyanoacrylate": '<path d="M26 40h34l-3 46H29z" fill="#f3f5f7"/><path d="M36 40l4-14h6l4 14z" fill="#f2b61c"/><path d="M43 26V12" stroke-width="3"/>'
+        '<path d="M27 54h32l-1 18H28z" fill="#f2b61c"/><path d="M76 40c5 8 7 11 7 14a7 7 0 0 1-14 0c0-3 2-6 7-14z" fill="#d5ebf2"/>',
     "v2_camera": _PCB.format(20, 20, 56, 56) + '<circle cx="48" cy="48" r="19" fill="#5c6b78"/><circle cx="48" cy="48" r="11" fill="#1d2733"/>'
         '<circle cx="44" cy="44" r="3" fill="#fff"/><path d="M26 26h1M69 26h1M26 70h1M69 70h1" stroke-width="4"/>',
     "v2_bearings": '<circle cx="36" cy="42" r="26" fill="#cdd5dc"/><circle cx="36" cy="42" r="18" fill="#fff"/><circle cx="36" cy="42" r="10" fill="#cdd5dc"/>'
@@ -391,6 +397,7 @@ ICONS = {name: _icon(body) for name, body in {
 
 # The bought units with more than one solid, by the kinds of their parts: patterns for `re.fullmatch`
 UNITS = {
+    "caster_frame": r"caster_(frame|wheel)",  # one of the four, see `part_picture`
     "lazy_susan_lower": r"lazy_susan_lower|turntable_upper",
     "as5600_pcb": r"as5600_pcb|as5600_chip",
     **{f"v2_c{n}": rf"C{n}_(?!nema17|leg).*" + (rf"|C{n}_leg" if n != 1 else "") for n in range(1, 5)},
@@ -411,7 +418,10 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
         return (_bar(row["length_mm"]) if key.startswith("2020_") else picture([_fastener(key)], View(PART_TILT))), ""
     if key in UNITS:
         up = (0, 0, -1) if key == "as5600_pcb" else (0, 0, 1)  # its chip points down
-        return picture([s for s in parts if re.fullmatch(UNITS[key], s.kind)], View(PART_TILT, up)), ""
+        unit = [s for s in parts if re.fullmatch(UNITS[key], s.kind)]
+        if key == "caster_frame":  # frame and wheel stand next to each other in the tree
+            unit = unit[:2]
+        return picture(unit, View(PART_TILT, up)), ""
     if not own:
         raise ValueError(f"no picture for {key}: neither modelled nor drawn")
     up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, -1 if key == "drum_nema17" else 1)))  # its shaft points down
@@ -443,7 +453,9 @@ def _zones(cfg: SorterConfig, parts: list) -> dict[str, list]:
     return {**dict.fromkeys(("e_board", "e_tmc2209", "e_pca9685", "e_buck", "e_usb"), [bay]),
             "e_psu": [psu], "e_mains": [psu, lead], "e_wire": [bay, loom], "e_guard": [guard],
             "c_tape": like("hood_cheek_(left|right)|chute_upper_side_(left|right)"),
-            "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)"), "v2_bearings": rotors, "v2_camera": rings,
+            "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|caster_plate_(upper|lower)"),
+            "c_ties": like("chute_upper_side_left|chute_bracket|electronics_plate"), "c_cyanoacrylate": like("magnet_cap"),
+            "c_threadlocker": like("pulley_20t|crank_arm|rod_collar|drum_nema17|drive_pinion"), "v2_bearings": rotors, "v2_camera": rings,
             **{tool: like(kind) for tool, (kind, _) in LOOSE.items()}}
 
 
@@ -553,7 +565,7 @@ def visuals(cfg: SorterConfig, sorter: Compound, rows: list[dict], row_ids: list
             raise ValueError(f"no place in the machine for {key}")
         where = "" if marked[key] else LOOSE.get(key, ("", ZONE))[1]
         if key == "hub_assembly_gauge_3mm":
-            where = "motor shim; the two gauges are loose tools"
+            where = "the two shims stay in the machine; the four gauges are loose tools"
         out[key] = {"part": image, "where": locator([stands.get(id(s)) or placed(s) for s in solids], not marked[key]), "count": len(marked[key]),
                     "remarks": [remark, where]}
     return {"ghost": ghost(list(stands.values())), "rows": out}

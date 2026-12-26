@@ -10,7 +10,7 @@ from random import Random
 
 from build123d import Axis, Circle, Edge, Face, Location, Plane, Pos, Solid, Vector, Wire, extrude
 
-from .core import NUT_HEIGHT, bolted, box, cap_screw, countersink, csk_screw, cyl, nut, part, polygon, tube
+from .core import LENGTHS, NUT_HEIGHT, WASHER, bolted, box, cap_screw, countersink, csk_screw, cyl, nut, part, polygon, tube, washer
 from .params import SorterConfig
 
 CORNER, ROOT = 2.5, 1.0  # radii of outer corners and of inside corners
@@ -97,7 +97,7 @@ class Board:
         self.name, self.t, self.plane, self.material = name, t, plane, material
         self.base = shape if isinstance(shape, Face) else outline(shape)
         self.unit = ""
-        self.adds, self.cuts, self.sinks, self._face = [], [], [], None
+        self.adds, self.cuts, self.sinks, self._face, self._solid = [], [], [], None, None
 
     def local(self, point) -> Vector:
         return self.plane.to_local_coords(Vector(*point))
@@ -111,6 +111,12 @@ class Board:
 
     def cut(self, points) -> None:
         self.cuts.append(points if isinstance(points, Face) else outline(points, ROOT, ROOT))
+
+    def zip_tie(self, x: float, y: float, up: bool = False) -> None:
+        """Two slots of 5 x 2.5 mm, 10 mm apart, for a tie that holds a cable. It runs along the first axis of the sketch, or `up` the second."""
+        for s in (-5, 5):
+            ends = [(x + e, y + s) if up else (x + s, y + e) for e in (-1.25, 1.25)]
+            self.cuts.append(oblong(Vector(*ends[0]), Vector(*ends[1]), 1.25))
 
     @property
     def sketch(self) -> Face:
@@ -127,10 +133,12 @@ class Board:
         return self._face
 
     def solid(self) -> Solid:
-        body = extrude(self.plane * self.sketch, amount=self.t)
-        for sink in self.sinks:
-            body -= sink
-        return part(body, self.name, self.material)
+        if self._solid is None:
+            body = extrude(self.plane * self.sketch, amount=self.t)
+            for sink in self.sinks:
+                body -= sink
+            self._solid = part(body, self.name, self.material)
+        return self._solid
 
 
 class Kit:
@@ -211,17 +219,13 @@ class Kit:
 
     def bolt(self, at, toward, length: int, d: int = 3, grip: float | None = None, through=(),
              flush: bool = False) -> None:
-        """Screw with its head at `at`; with `grip` it ends in a nut that far on. M8 bolts are axles: their washers are
-        the shims of the bearings."""
+        """Screw with its head at `at`; with `grip` it ends in a nut that far on."""
         at, toward = Vector(*at), Vector(*toward).normalized()
         for board in through:
             board.drill(at, d / 2 + 0.1)
         if flush:
             through[0].sinks.append(countersink(at, toward, d, through[0].t + 1))
-        if d < 8:
-            self.hardware.extend(bolted(at, toward, length, d, grip, flush))
-        else:
-            self.hardware.extend([cap_screw(at, toward, length, d), nut(at + toward * grip, toward, d)])
+        self.hardware.extend(bolted(at, toward, length, d, grip, flush))
 
     def add(self, *parts) -> None:
         self.others += [(self.unit, p) for p in parts]
@@ -242,20 +246,32 @@ class Kit:
         self.add(part(plane * nema17(), name, "motor"))
         return plane
 
-    def axle(self, board: Board, at, outward, far: bool = False) -> None:
-        """M8 bolt square through a board, which carries a 608 beside it: `at` is on that face. A `far` bearing
-        runs 11.5 mm from the board instead of 1, on a bolt that has a nut of its own to clamp it to the board."""
-        at, outward = Vector(*at), Vector(*outward).normalized()
-        if far:
-            self.bolt(at - outward * board.t, outward, 35, 8, grip=board.t, through=(board,))
-            at += outward * NUT_HEIGHT[8]
-            self.hardware.append(nut(at + outward * 12, outward, 8))
+    def axle(self, board: Board, at, outward, nuts: int = 0, shims: int = 1) -> float:
+        """M8 bolt square through a board, which carries a 608 beside it: `at` is on that face. With `nuts` one of them
+        clamps the bolt to the board, any other only fills, and the bolt ends in one more nut behind the bearing; without,
+        its head is there. A flat washer lies under the head and every nut that clamps, and a shim ring keeps it off the
+        shield of the bearing. Returns how far from the board the bearing starts."""
+        at, outward, flat = Vector(*at), Vector(*outward).normalized(), WASHER["washer"][8][1]
+        high, back = NUT_HEIGHT[8], at - outward * board.t
+        start = flat + nuts * high + shims
+        end = start + 7 + 1 + flat  # of the washer behind the bearing
+        total = flat + board.t + end + high
+        length = next(n for n in LENGTHS[8] if n >= total)
+        board.drill(at, 4.1)
+        self.hardware.extend([washer(back, -outward, 8), washer(at, outward, 8), washer(at + outward * (end - flat), outward, 8)])
+        if nuts:
+            self.hardware.extend([cap_screw(back - outward * flat, outward, length, 8),
+                                  *(nut(at + outward * (flat + k * high), outward, 8) for k in range(nuts)), nut(at + outward * end, outward, 8)])
         else:
-            self.bolt(at + outward * 8, -outward, 25, 8, grip=8 + board.t, through=(board,))
-        for _ in range(5 if far else 1):
-            self.add(part(Plane(origin=at, z_dir=outward) * tube(6, 4.1, 0, 1), "axle_shim", "steel"))
-            at += outward
-        self.add(part(Plane(origin=at, z_dir=outward) * tube(11, 4, 0, 7), "bearing_608", "steel"))
+            self.hardware.extend([cap_screw(at + outward * end, -outward, length, 8), nut(back - outward * flat, -outward, 8)])
+
+        def ring(z, r_out, r_in, high, name):
+            self.add(part(Plane(origin=at + outward * z, z_dir=outward) * tube(r_out, r_in, 0, high), name, "steel"))
+
+        for z in (*(start - k - 1 for k in reversed(range(shims))), start + 7):
+            ring(z, 6, 4.1, 1, "axle_shim")
+        ring(start, 11, 4, 7, "bearing_608")
+        return start
 
     def units(self) -> dict[str, tuple[list, list]]:
         """Parts and fasteners of every node of the tree, on the feeder plate."""

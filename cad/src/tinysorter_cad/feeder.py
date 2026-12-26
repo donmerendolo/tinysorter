@@ -15,7 +15,7 @@ from .channels import build_channel, channel_center, channel_names, laser_stands
 from .core import MID, MIN, group, part
 from .panels import Kit, disc, oblong, outline, pack
 from .params import SorterConfig
-from .short_helical import short_helical, table_sieve, tube_frame
+from .short_helical import SUBPLATE_BOLTS, short_helical, table_sieve, tube_frame
 
 
 def kits(cfg: SorterConfig) -> dict[str, Kit]:
@@ -26,8 +26,10 @@ def kits(cfg: SorterConfig) -> dict[str, Kit]:
 
 
 def plate_bolts(cfg: SorterConfig) -> list[tuple[float, float, float]]:
-    """Machine x and y, and radius, of the holes for what stands on the feeder plate."""
-    return [(x + cfg.chute_x, y, r) for kit in kits(cfg).values() for x, y, r in kit.holes()]
+    """Machine x and y, and radius, of the holes for what stands on the feeder plate: a sub-plate with a bulk feeder, and
+    the stands of C2 and C3. The same for both feeders, so one plate takes either."""
+    holes = [(x, y, 2.6) for x, y in SUBPLATE_BOLTS] + [h for name in ("C2", "C3") for h in stand(cfg, name).holes()]
+    return [(x + cfg.chute_x, y, r) for x, y, r in holes]
 
 
 def tilted_frame(cfg: SorterConfig) -> Plane:
@@ -40,8 +42,8 @@ def tilted_frame(cfg: SorterConfig) -> Plane:
 # Drill template: a tool ---------------------------------------------------------------
 
 ARM, PILOT = 12.0, 1.6  # half the width of an arm, and the radius of the pilot holes
-SEAM = -150.0  # x at which the two halves meet, with two dovetails
-KEY_FIT, KEYS_AT = SorterConfig.dry_fit, 42.0  # play of the keys, on either side, in the opening of the chute and in the template; and y of
+SEAM, TONGUES = -120.0, (-2.0, 28.0)  # x at which the two halves meet, and y of the two dovetails there
+KEY_FIT, KEYS_AT = SorterConfig.dry_fit, 39.0  # play of the keys, on either side, in the opening of the chute and in the template; and y of
 # the two parallel ones. One key each way would centre the template but let it turn
 
 
@@ -56,40 +58,41 @@ def drill_template(cfg: SorterConfig) -> dict[str, Face]:
     they centre the template there and keep it square. The pilot holes are those of `plate_bolts`, so the feeder plate and its template cannot differ."""
     holes = [Vector(x - cfg.chute_x, y) for x, y, _ in plate_bolts(cfg)]
     sub, c2, c3 = holes[:4], holes[4:7], holes[7:]
-    half = (cfg.chute_outer + 1) / 2 - KEY_FIT  # of a key; the opening is 0.5 mm wider than the chute all round
+    half = cfg.chute_opening / 2 - KEY_FIT  # of a key
 
     def arms(*lines):
         return [oblong(Vector(*a), Vector(*b), ARM) for a, b in lines]
 
     corners = [sub[0], sub[1], sub[3], sub[2]]  # round the rectangle
     slot, reach = cfg.ply / 2 + KEY_FIT, half + KEY_FIT
+    low, high = TONGUES[0] - 15, TONGUES[1] + 15
     right = outline([(-57, -57), (57, -57), (57, 57), (-57, 57)]).fuse(
-        *arms(*zip(corners, corners[1:] + corners[:1]), ((-45, -80), (-45, -45)), ((45, -80), (45, -45))),
-        outline([(SEAM, -80), (SEAM, -20), (-118, -20), (-118, -80)], 0, 0)).clean()
+        *arms(*zip(corners, corners[1:] + corners[:1]), (sub[3], (-20, -45)), (sub[3], (45, -45))),
+        outline([(SEAM, low), (SEAM, high), (-50, high), (-50, low)], 0, 0)).clean()
     right = right.cut(*(outline([(-reach, y - slot), (reach, y - slot), (reach, y + slot), (-reach, y + slot)], 0, 0) for y in (-KEYS_AT, KEYS_AT)),
                       outline([(-slot, -reach), (slot, -reach), (slot, reach), (-slot, reach)], 0, 0),
-                      *(_dovetail(y, KEY_FIT) for y in (-65, -35)), *(disc(PILOT, p.X, p.Y) for p in sub))
+                      *(_dovetail(y, KEY_FIT) for y in TONGUES), *(disc(PILOT, p.X, p.Y) for p in sub))
     near, far, end = c2
-    left = outline([(SEAM, -80), (SEAM, -20), (-215, -20), (-215, -80)], 0, 0).fuse(
+    left = outline([(SEAM, low), (SEAM, high), (-190, high), (-190, low)], 0, 0).fuse(
         *arms((near, end), (end, far), (near, c3[0]), (far, c3[0]), (c3[0], c3[1]), (c3[1], c3[2]), (c3[2], c3[0])),
-        *(_dovetail(y) for y in (-65, -35))).clean()
+        *(_dovetail(y) for y in TONGUES)).clean()
     left = left.cut(*(disc(PILOT, p.X, p.Y) for p in (*c2, *c3)))
-    top, low, mid = 14.0, -8.0, 3.0
-    key = outline([(-half, low), (half, low), (half, cfg.ply), (half + 6, cfg.ply), (half + 6, top), (-half - 6, top),
+    top, base, mid = 14.0, -8.0, 3.0
+    key = outline([(-half, base), (half, base), (half, cfg.ply), (half + 6, cfg.ply), (half + 6, top), (-half - 6, top),
                    (-half - 6, cfg.ply), (-half, cfg.ply)], 0, 0)
 
     def halved(a, b, *at):
         return key.cut(*(outline([(x - slot, a), (x + slot, a), (x + slot, b), (x - slot, b)], 0, 0) for x in at)).face()
 
     return {"drill_template_left": left.face(), "drill_template_right": right.face(),
-            "drill_template_key_x": halved(low - 1, mid, 0),
+            "drill_template_key_x": halved(base - 1, mid, 0),
             "drill_template_key_y": halved(mid, top + 1, -KEYS_AT, KEYS_AT)}
 
 
 def _template_sheet(cfg: SorterConfig) -> list[Face]:
     """Nested by hand: the bounding boxes of the two halves would not fit one bed, but their arms do."""
     t, out = drill_template(cfg), []
-    for name, x, y, turn in (("left", 194, 0, 0), ("right", 0, 20, 180), ("key_x", 48, 176, 0), ("key_x", 48, 205, 0), ("key_y", 48, 234, 0)):
+    for name, x, y, turn in (("left", 179, 3, 0), ("right", 0, 0, 0), ("key_x", 0, 272, 0), ("key_x", 0, 159, 90), ("key_y", 222, 121, 90)):
         name = f"drill_template_{name}"
         face = grow(t[name], cfg.kerf / 2).rotate(Axis.Z, turn)
         low = face.bounding_box().min
@@ -126,7 +129,7 @@ def feeder_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         sieve = grow(table_sieve(), cfg.kerf / 2)
         sieve.label = "table_sieve"
         out["table_sieve_3mm"] = [sieve]
-        out["drill_template_3mm"] = _template_sheet(cfg)
+    out["drill_template_3mm"] = _template_sheet(cfg)
     return out
 
 

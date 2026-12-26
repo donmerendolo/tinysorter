@@ -17,14 +17,15 @@ from nanocct.IFSelect import IFSelect_ReturnStatus
 from nanocct.STEPCAFControl import STEPCAFControl_Writer
 
 from .assembly import SUBASSEMBLIES, build_sorter, sub
-from .bins import bottom_spec, flat_sheet, nest, upper_spec, write_dxf
+from .bins import bottom_spec, flat_sheet, grow, nest, upper_spec, write_dxf
 from .chute import chute_panels, crank_pin, hinge, hood_panels, servo_axis
 from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
 from .drum import (
     assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
 )
 from .feeder import feeder_sheets
-from .frame import motor_shim_sketch
+from .frame import bearing_shim_sketch, caster_plate_sketches, electronics_plate_sketch, motor_shim_sketch
+from .panels import pack
 from .params import FEEDERS, PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
@@ -60,6 +61,13 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
     def named(source):
         return [(p.name, p.sketch) for p in source]
 
+    def mouth(source):  # its small panels only fit beside and above the cheeks if some lie down
+        faces = [grow(p.sketch, cfg.kerf / 2) for p in source]
+        for p, face in zip(source, faces):
+            face.label = p.name
+        sheet, = pack(faces)
+        return sheet
+
     # Turn the ring segments so that they lie along the sheet; half a set fits on one
     half = -cfg.bottom_bin_angle * cfg.locator_bins / 2
     rings = [(n, s.rotate(Axis.Z, half)) for n, s in locator_rings(cfg).items()
@@ -77,13 +85,16 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": flat_sheet(cfg, bottom_spec(cfg)),
         "chute_upper_3mm": panels(*named(upper), width=398),
         "chute_lower_3mm": panels(*named(lower), width=398),
-        "hood_3mm": panels(*named(hood_panels(cfg)), width=398),
-        "hood_top_3mm": panels(*named(hood_panels(cfg, True)), width=398),
+        "hood_3mm": mouth(hood_panels(cfg)),
+        "hood_top_3mm": mouth(hood_panels(cfg, True)),
         "bottom_deck_locators_3mm": panels(*rings, width=398),
         "bottom_deck_6mm": panels(("bottom_deck", deck), width=610),
         "deck_ribs_6mm": panels(*ribs, width=398),
         "hub_rings_3mm": hub_rings,
-        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch()), width=298),
+        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch()),
+                                         ("bearing_shim", bearing_shim_sketch()), width=398),
+        "caster_plates_6mm": panels(*[p for p in caster_plate_sketches().items() for _ in range(4)], width=398),
+        "electronics_plate_6mm": panels(("electronics_plate", electronics_plate_sketch()), width=398),
         **feeder_sheets(cfg),
     }
 
@@ -270,6 +281,11 @@ def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
     return scene
 
 
+def all_laser_sheets() -> dict[str, list[Face]]:
+    """Every laser-cut sheet across all presets (shared machine sheets and preset feeder sheets)."""
+    return {name: faces for cfg in PRESETS.values() for name, faces in laser_sheets(cfg).items()}
+
+
 def build_all(out: Path, step: bool = False) -> list[Path]:
     """One process per variant, as they share nothing until the pages are written. Each does everything
     for its machine, because building the solids and nesting the sheets takes longest."""
@@ -279,8 +295,7 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
     with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
         others = {name: pool.submit(page_data, name) for name in CONFIGS if name not in PRESETS}
-        sheets = {out / f"{name}.dxf": faces for cfg in PRESETS.values()
-                  for name, faces in (feeder_sheets(cfg) or laser_sheets(cfg)).items()}
+        sheets = {out / f"{name}.dxf": faces for name, faces in all_laser_sheets().items()}
         for path, faces in sheets.items():
             write_dxf(faces, path)
         for name, job in jobs.items():

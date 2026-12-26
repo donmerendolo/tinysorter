@@ -2,15 +2,15 @@
 
 The channels are space claims, not printable parts. Their positions were measured once from the
 public Sorter V2 assembly and are kept here as plain numbers, so the package never needs the
-original CAD files. The helical feeder keeps V2's channels, drops and centre distances but
-swings the chain round the plate to make room for itself. Local frame: origin on the chute
-centre line at the top of the feeder plate.
+original CAD files. V2's channels, drops and centre distances are kept, but the chain is swung
+round the plate so that C2, C3 and C4 stand in the same places under either bulk feeder. Local
+frame: origin on the chute centre line at the top of the feeder plate.
 """
 
 from functools import lru_cache
 from math import cos, hypot, radians, sin
 
-from build123d import Axis, Compound, Cone, Location, Plane, Pos, Rot, Vector
+from build123d import Compound, Cone, Location, Plane, Pos, Rot, Vector
 
 from .core import MID, MIN, box, cyl, group, part, tube
 from .panels import Kit, upright
@@ -24,7 +24,7 @@ V2_CHANNELS = {
     "C4": ((85.3, 80.2), 0.0),
 }
 # V2's own legs at 100 mm radius, chosen clear of the lower channels
-LEG_ANGLES = {"C1": (-18, 72, -108), "C2": (150, -32, -152), "C3": (60, 132, -108), "C4": ()}
+LEG_ANGLES = {"C1": (24, -102, 174), "C2": (0, 130, -140), "C3": (24, 120, -110), "C4": ()}
 MOTOR_SPOTS = {"C1": (55, -60), "C2": (55, -60), "C3": (55, 60), "C4": (150, 60)}  # r, angle
 
 # On the laser-cut stands. The rim of the V2 stator has dovetail grooves every 360/14 deg, 28.4 deg
@@ -52,17 +52,13 @@ def _v2_step(a: str, b: str | None) -> float:
 
 
 def channel_center(cfg: SorterConfig, name: str) -> Vector:
-    (x, y), z = V2_CHANNELS[name]
-    if laser_stands(cfg):
-        p, after = Vector(0, 0, 0), None
-        for step, bearing in zip(("C4", "C3", "C2"), cfg.chain_bearings):
-            p += Vector(*polar(_v2_step(step, after), bearing), 0)
-            if step == name:
-                break
-            after = step
-    else:
-        p = Vector(x, y, 0).rotate(Axis.Z, cfg.feeder_rotation)
-    return Vector(p.X, p.Y, z)
+    p, after = Vector(0, 0, 0), None
+    for step, bearing in zip(("C4", "C3", "C2", "C1"), (*cfg.chain_bearings, cfg.c1_bearing)):
+        p += Vector(*polar(_v2_step(step, after), bearing), 0)
+        if step == name:
+            break
+        after = step
+    return Vector(p.X, p.Y, V2_CHANNELS[name][1])
 
 
 def exit_angle(cfg: SorterConfig, name: str) -> float:
@@ -156,6 +152,10 @@ def stand(cfg: SorterConfig, name: str) -> Kit:
                       _legs(-wide, span + wide, [(0, w2), (span, w1)], shoulder, top))
     long = kit.board(f"{short}_stand_long", t, upright(foot, far, t),
                      _legs(t / 2, reach + wide, [(reach, w3)], shoulder, top))
+    # cables of motor and camera come down here to the feeder plate
+    for board, x in ((cross, 0.38 * span), (long, 0.5 * reach)):
+        for y in (0.3, 0.7) if shoulder > 100 else (0.5,):
+            board.zip_tie(x, y * shoulder)
     kit.join(cross, long, foot, foot + Vector(0, 0, shoulder), screws=(shoulder / 2,),
              tabs=(shoulder * 0.2, shoulder * 0.8))
     kit.join(kit.plate, cross, two, one, screws=(35, -35))

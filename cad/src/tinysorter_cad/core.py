@@ -142,6 +142,7 @@ def _profile_2020() -> Face:
 PROFILE_2020 = _profile_2020()
 
 
+TIE = (5.0, 2.5)  # laser-cut slot for a zip tie
 SHAFT_BORE = 20.4  # side of every square hole for the 2020 shaft, printed or cut
 
 
@@ -203,10 +204,10 @@ def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
 # heat-set inserts: every screw ends in a nut, a T-nut or tapped metal.
 # Each size is built once, along +Z from the origin, and only placed after that.
 
-LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 8: (20, 25, 30, 35, 40, 50), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40)}
+LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 8: (20, 25, 30, 35, 40, 50), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40, 50)}
 NUT_HEIGHT = {3: 2.4, 5: 4.0, 8: 6.5}
-LOCKNUT_HEIGHT = 4.0  # M3, with its nylon ring
-WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0)}, "penny": {3: (4.5, 0.8)}}  # radius and thickness: DIN 125 and DIN 9021
+LOCKNUT_HEIGHT = {3: 4.0, 5: 5.0}  # with its nylon ring
+WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0), 8: (8.0, 1.6)}, "penny": {3: (4.5, 0.8)}}  # radius and thickness: DIN 125 and DIN 9021
 
 
 def screw_length(grip: float, d: int = 3, washers: int = 0) -> int:
@@ -235,6 +236,11 @@ def _hexagon(d: int, height: float) -> Solid:
     return extrude(face, amount=height).solids()[0]
 
 
+@lru_cache(maxsize=None)
+def _flat_ring(radius: float, d: int, height: float) -> Solid:
+    return tube(radius, d / 2 + 0.1, 0, height).solids()[0]
+
+
 def t_nut() -> Solid:
     """T-nut for the 2020 slot, 8 mm long, at its height above the centre line of the profile."""
     return prism([(-4.8, 8.0), (4.8, 8.0), (4.8, 6.9), (3.2, 5.3), (-3.2, 5.3), (-4.8, 6.9)], Plane.XZ, 4, both=True)
@@ -245,7 +251,8 @@ def _t_nut_and_screw(seat: float, length: int, head: str) -> Solid:
     screw = t_nut() + cyl(2.5, seat - length, seat - 0.01)
     if head == "csk":
         return (screw + Pos(0, 0, seat - 2.5) * Cone(2.5, 5, 2.5, align=(MID, MID, MIN))).solids()[0]
-    return (screw + cyl(4.75, seat, seat + 2.75) + cyl(2.5, seat - 1, seat + 1)).solids()[0]
+    radius, high = (4.5, 5) if head == "cap" else (4.75, 2.75)
+    return (screw + cyl(radius, seat, seat + high) + cyl(2.5, seat - 1, seat + 1)).solids()[0]
 
 
 def countersink(at, toward, d: int = 3, depth: float = 4.0) -> Solid:
@@ -268,7 +275,7 @@ def cap_screw(at, toward, length: int, d: int = 3) -> Solid:
 def washer(at, toward, d: int = 3, kind: str = "washer") -> Solid:
     """Flat washer that lies on the surface at `at`, on the side of `toward`."""
     radius, height = WASHER[kind][d]
-    return part(_toward(tube(radius, d / 2 + 0.1, 0, height), at, toward), f"m{d}_{kind}", "steel", (f"m{d}_{kind}",))
+    return part(_toward(_flat_ring(radius, d, height), at, toward), f"m{d}_{kind}", "steel", (f"m{d}_{kind}",))
 
 
 def bolted(at, toward, length: int, d: int = 3, grip: float | None = None, flush: bool = False) -> list:
@@ -284,9 +291,9 @@ def bolted(at, toward, length: int, d: int = 3, grip: float | None = None, flush
     return out
 
 
-def t_slot_bolt(centre, toward, along, seat: float) -> list:
-    """`t_slot_screw` with a button head on a washer, which lies on a print `seat` mm from the centre line."""
-    return [t_slot_screw(centre, toward, along, seat + WASHER["washer"][5][1]),
+def t_slot_bolt(centre, toward, along, seat: float, head: str = "button") -> list:
+    """`t_slot_screw` with a button or cap head on a washer, which lies on wood or print `seat` mm from the centre line."""
+    return [t_slot_screw(centre, toward, along, seat + WASHER["washer"][5][1], head),
             washer(Vector(*centre) + Vector(*toward) * seat, toward, 5)]
 
 
@@ -302,9 +309,10 @@ def nut(at, toward, d: int = 3, corner=None) -> Solid:
     return part(plane * _hexagon(d, NUT_HEIGHT[d]), code, "steel", (code,))
 
 
-def locknut(at, toward) -> Solid:
-    """M3 nut with a nylon ring, for joints that must turn and not come loose."""
-    return part(_toward(_hexagon(3, LOCKNUT_HEIGHT), at, toward), "m3_locknut", "steel", ("m3_locknut",))
+def locknut(at, toward, d: int = 3) -> Solid:
+    """Nut with a nylon ring, for joints that turn or shake and must not come loose."""
+    code = f"m{d}_locknut"
+    return part(_toward(_hexagon(d, LOCKNUT_HEIGHT[d]), at, toward), code, "steel", (code,))
 
 
 def screw_bore(at, toward, d: int = 5, deep: float = 40.0) -> Solid:
