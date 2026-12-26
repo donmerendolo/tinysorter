@@ -22,7 +22,7 @@ from build123d import Compound, GeomType, Plane
 from .analysis import channel_travel, hopper_litres, loading_height
 from .assembly import build_sorter, electronics_alone, sub
 from .core import MATERIALS, STOCK_CODE, is_reference, leaves, own_leaves
-from .electronics import BODY, ROWS
+from .electronics import BODY, ROWS, electronics_sheets, sheet_of
 from .export import laser_sheets
 from .feeder import feeder_sheets, tilted_frame
 from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
@@ -74,7 +74,7 @@ SPARED = {"flanged_bushing", "bearing_608", "axle_shim", "pcb_standoff"}  # and 
 
 HEAT = "motor heat or clamp load: PETG, ABS or ASA, not PLA"
 PETG = {  # printed parts that must not creep, and why
-    "motor_bracket": HEAT, "tensioner_slide": HEAT, "belt_guard": "next to the motor", "cable_clip_2020": "its legs snap into the slot", "bearing_housing": HEAT, "as5600_holder": HEAT,
+    "motor_bracket": HEAT, "tensioner_slide": HEAT, "cable_clip_2020": "its legs snap into the slot, and its arms bend a little as wires go in", "bearing_housing": HEAT, "as5600_holder": HEAT,
     "top_collar": HEAT, "magnet_cap": HEAT,
     "drive_wheel_188t": "belt and clamp load; opaque, for the optical sensor",
     "flap_panel": "its thin D-shaped socket carries the torque of the servo and must not creep",
@@ -84,7 +84,7 @@ PETG = {  # printed parts that must not creep, and why
 # a test measures that none of them needs support that way.
 ON_THE_BED = {
     "motor_bracket": "upside down, motor plate on the bed", "tensioner_slide": "upside down, sliding face on the bed",
-    "belt_guard": "upside down, roof on the bed", "cable_clip_2020": "on its side, so that its legs flex along the layers",
+    "cable_clip_2020": "on its side, so that legs and arms flex along the layers",
     "bearing_housing": "as it hangs, slab on the bed", "as5600_holder": "upside down, flat top on the bed",
     "top_collar": "upright", "magnet_cap": "upside down, wide end up", "drive_wheel_188t": "flange with the flag on the bed",
     "shaft_coupler": "upright, flange on the bed", "shaft_collar": "either way up", "hub_spacer": "standing on end",
@@ -99,11 +99,13 @@ ON_THE_BED = {
 BOUGHT = {
     "corner_bracket": ("2020 corner bracket, 25 mm legs", FASTENERS, 0.45, "aluminium, for slot 6"),
     "pcb_standoff": ("Nylon standoff M3, 8 mm", FASTENERS, 0.08, "clear bore: an M3 × 20 screw goes through plate, standoff and board"),
+    "cable_tie_saddle": ("Nylon zip-tie saddle, screw mount, 15 × 10 × 7 mm", FASTENERS, 0.08,
+                         "under the feeder plate, each with one M3 × 16 countersunk screw from above: two for the encoder, two for the lead to the servo converter"),
     "caster_frame": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0,
                      "56 mm high, 42 × 42 mm plate, holes 32 × 32 mm; the pedal locks wheel and swivel. For a tabletop build, bolt a "
                      "10 mm rubber foot to the middle hole of the same corner plates instead: the machine is then 46 mm lower"),
     "caster_wheel": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0, ""),
-    "drum_nema17": ("NEMA 17 stepper, 0.4 N·m", MOTION, 9.0, "24 mm shaft Ø5; turns the drum. The same motor as in the feeder"),
+    "drum_nema17": ("NEMA 17 stepper, 0.4 N·m", MOTION, 9.0, "24 mm shaft Ø5; turns the drum. The same motor as in the feeder. Take a 1.5 m lead: 1 m does not reach the controller box"),
     "roller_nema17": ("NEMA 17 stepper, 0.4 N·m", FEEDER, 9.0, "24 mm shaft Ø5; turns the cartridge through the printed pinion"),
     "gt2_belt": ("Closed belt 960-2GT-10", MOTION, 7.0, "480 teeth, 10 mm wide; 950-2GT-10 also fits"),
     "pulley_20t": ("GT2 pulley 20T, 10 mm belt, Ø5 bore", MOTION, 2.5, "with its own set screws"),
@@ -139,8 +141,14 @@ UNITS = {
     "e_opi5": ("Orange Pi 5, 8 GB", 195.0, "100 × 62 mm, M3 holes 94 × 56 mm apart; add a memory card"),
     "e_minipc": ("Mini-PC, N100 or NUC class", 240.0, "115 × 115 × 42 mm; its VESA plate, M4 screws and power brick come with it"),
     "e_psu": ("Certified 24 V 120 W external power supply", 30.0, "do not save here. Mean Well GST120A24 class, 167 × 67 × 35 mm, with an IEC C14 inlet"),
-    "e_buck": ("24 V to 5 V converter, 5 A", 3.5, "servos and logic; up to 62 × 36 mm"),
-    "e_usb": ("USB hub and cables", 9.0, "4 ports, up to 95 × 42 mm"),
+    "e_buck": ("24 V to 5 V converter, 5 A", 3.5, "logic and an Orange Pi 5, up to 4 A of it; no servo hangs on it. Up to 62 × 36 mm"),
+    "e_buck_servo": ("24 V to 6 V converter, 5 A (servos)", 3.5,
+                     "for {servos} servos alone, so that their peaks never reach the logic. On the chute post, up to 62 × 36 mm; set it to 6 V before you connect a servo"),
+    "e_fan": ("Axial fan 40 × 40 × 10 mm, 24 V", 2.5, "under the lid of the controller box, blowing on the stepper drivers; straight from the 24 V supply"),
+    "e_usb": ("USB hub and cables", 9.0, "4 ports, up to 95 × 42 mm. Its lead goes to the back of the panel port with a laptop, and straight to an Orange Pi 5 or a mini-PC. Camera leads of 1.5 to 2.0 m, down through the wire slot"),
+    "e_usb_panel": ("Panel-mount D-type USB coupler (USB-C or USB-B)", 4.0,
+                    "Standard Neutrik D-type cutout (Ø24 mm, 2 × M3 at 19 × 24 mm): choose USB-C or USB-B female-to-female (or USB-A female rear if your hub "
+                    "has a fixed USB-A male pigtail). In standalone SBC / Mini-PC builds, the same cutout accepts an RJ45 Ethernet coupler."),
 }
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw",
          "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot",
@@ -204,7 +212,7 @@ def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[
     return {"bin_45deg_3mm": upper, f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": nodes(r"bin_B_\d+"),
             "chute_upper_3mm": kinds["chute_upper_side_left"], "chute_lower_3mm": kinds["chute_lower_inner_wall"],
             "hood_3mm": mouths - 1, "hood_top_3mm": 1, "hub_assembly_gauge_3mm": 1,
-            "caster_plates_6mm": 1, "electronics_plate_6mm": 1,
+            "caster_plates_6mm": 1, "electronics_plate_6mm": 1, **dict.fromkeys(electronics_sheets(cfg), 1),
             "bottom_deck_locators_3mm": shared("bottom_deck_locators_3mm", "locator_inner"),
             "deck_ribs_6mm": shared("deck_ribs_6mm", "deck_rib"), "bottom_deck_6mm": kinds["bottom_deck"],
             "hub_rings_3mm": kinds["hub_ledge"], **dict.fromkeys(feeder_sheets(cfg), 1)}
@@ -224,11 +232,11 @@ PLACES = ((r"/bin_L\d", "bin_45deg_3mm"), (r"/bin_B_", "bin_{}deg_bottom_3mm"), 
 
 
 def own_row(s) -> tuple[str, ...]:
-    """The rows of a solid that is known by its codes or its name alone. A reference silhouette has none."""
+    """The rows of a solid that is known by its codes or its name alone, boards of the electronics included. A reference silhouette has none."""
     if s.stock or is_reference(s):
         return tuple(s.stock)
     kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(s.kind, s.kind))
-    if not (row := unit_row(kind)) and kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
+    if not (row := unit_row(kind) or sheet_of(kind)) and kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
         raise ValueError(f"not in the bill of materials: {kind}")
     return (row or kind,)
 
@@ -265,12 +273,20 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
     return out
 
 
+def _sheet_mm(faces) -> list[float]:
+    return sorted(tuple(Compound(children=list(faces)).bounding_box().size)[:2], reverse=True)
+
+
+def _sheet_spec(faces, t: int) -> str:
+    return f"{_by(_sheet_mm(faces))} mm, {len(faces)} part{"s" * (len(faces) > 1)}, {t} mm birch"
+
+
 def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, set[str]]:
     sheets, rows = laser_sheets(cfg), []
     net, nests, larger = defaultdict(float), Counter(), Counter()
     for name, qty in sheet_quantities(cfg, sorter, sheets).items():
         faces, t = sheets[name], int(name[-3])
-        size = sorted(tuple(Compound(children=list(faces)).bounding_box().size)[:2], reverse=True)
+        size = _sheet_mm(faces)
         fits = size[0] <= 400 and size[1] <= 300
         area = sum(f.area for f in faces) / 1e6
         gross = 0.12 if fits else ceil(size[0] / 100) * ceil(size[1] / 100) / 100
@@ -279,7 +295,7 @@ def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, 
         larger[t] += 0 if fits else qty
         rows.append(_row(
             LASER, name, f"{name}.dxf", qty, EUR_NEST[t] * gross / 0.12, "×",
-            f"{_by(size)} mm, {len(faces)} part{"s" * (len(faces) > 1)}, {t} mm birch",
+            _sheet_spec(faces, t),
             ("a tool, not a part of the machine; " if name.startswith(TOOLS) else "")
             + ("fits 400 × 300 mm" if fits else "needs a larger bed, or a router"),
             file=f"{name}.dxf", sheet_mm=[round(v, 1) for v in size], thickness_mm=t, fits_400x300=fits,
@@ -312,7 +328,9 @@ def _electronics(kinds: Counter) -> list[dict]:
             if (qty := unit_count(kinds, key))]
     items = (
         ("mains", "Mains lead", 1, 3.0, "IEC C13 plug, for the inlet of the power supply"),
-        ("wire", "Wire, connectors and sleeves", 1, 10.0, ""),
+        ("wire", "Wire, connectors and sleeves", 1, 10.0,
+         "16–18 AWG for 24 V to the mainboard, and for 5 V to an Orange Pi 5. Motor leads of 1.5 m for C4, drum and C1. 0.48 m to the AS5600: "
+         "SDA and SCL each twisted with GND, and 2.2 kΩ pull-ups. 24 V and PWM to the servo converter run under the feeder plate, at most 1.35 m"),
         ("guard", "Clear guard with interlock switch", 1, 18.0, "before anybody else uses the machine"),
     )
     return rows + [_row(ELECTRONICS, f"e_{key}", name, qty, eur, note=note) for key, name, qty, eur, note in items]
@@ -348,10 +366,10 @@ def _v2_rows(kinds: Counter) -> list[dict]:
     motors = sum(n for k, n in kinds.items() if re.fullmatch(r"C\d_nema17", k))
     rings = sum(n for k, n in kinds.items() if k.endswith("_camera_ring"))
     return rows + [
-        _row(V2, "v2_nema17", "NEMA 17 stepper", motors, 9.0, note="one per channel"),
+        _row(V2, "v2_nema17", "NEMA 17 stepper", motors, 9.0, note="one per channel; 1.5 m leads for C4 and C1, 1 m does for the others"),
         _row(V2, "v2_bearings", "Channel bearings and small hardware", len(channels), 3.0, "set",
              note="see the V2 bill of materials for the exact parts"),
-        _row(V2, "v2_camera", "USB camera module", unit_count(kinds, "v2_camera"), 8.5, note="OV9732 class, 38 × 38 mm; C2, C3 and C4"),
+        _row(V2, "v2_camera", "USB camera module", unit_count(kinds, "v2_camera"), 8.5, note="OV9732 class, 38 × 38 mm; C2, C3 and C4. USB leads of 1.5 to 2.0 m"),
         _row(V2, "v2_leds", "24 V LED ring", rings, 2.5, note="cut from a strip")]
 
 
@@ -416,9 +434,9 @@ def variant_bom(cfg: SorterConfig) -> dict:
     rows += [_row(CONSUMABLES, "c_tape", "PTFE or UHMW-PE tape, 0.13–0.25 mm × 25 mm", 2, 1.5, "m",
                   note="inside of the chute sides and cheeks, next to the flaps"),
              _row(CONSUMABLES, "c_glue", "Wood glue", 1, 3.0,
-                  note="tabs of the bins and mouths, deck ribs, locating rings, and the two 6 mm corner plates over each caster"),
+                  note="tabs of the bins and mouths, deck ribs, locating rings, the two 6 mm corner plates over each caster, the walls of the covers over the electronics, and the lip of the laptop shelf"),
              _row(CONSUMABLES, "c_ties", "Nylon zip ties 2.5 × 100 mm (pack of 100)", 1, 2.0, "pack",
-                  note="wires at the chute; power supply, USB hub and converter on the electronics plate; join two or three round the power supply"),
+                  note="wires at the chute and in the saddles under the feeder plate; power supply, USB hub and both converters; join two or three round the power supply"),
              _row(CONSUMABLES, "c_threadlocker", "Medium blue threadlocker (Loctite 243-type)", 1, 3.0,
                   note="grub screws of pulley, pinion, cranks and collars, and the motor bolts. Not on nylon locknuts, and keep it off the prints"),
              _row(CONSUMABLES, "c_cyanoacrylate", "Cyanoacrylate adhesive (small tube)", 1, 2.0,
@@ -450,8 +468,8 @@ PACKS = (
     ("Poplar plywood 3 mm in full sheets of 1220 × 2440 mm", POPLAR, 12.0,
      "For bins, hoods and chute walls. Ask the shop to saw it to 400 × 300 mm. Measure the thickness before cutting the slots"),
     ("Birch plywood 3 mm in full sheets", r"(?!bin|hood|chute).*_3mm", 35.0,
-     "For hub rings, locators, cartridge and drill template. Pays from the second machine on"),
-    ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, stands, sub-plate, yokes and hoops. Pays from the third machine on"),
+     "For hub rings, locators, cartridge, covers and drill template. Pays from the second machine on"),
+    ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, stands, sub-plate, yokes, hoops and laptop shelf. Pays from the third machine on"),
     ("2020 corner kit, 40 pcs (or 2 × 20): brackets, T-nuts and M5 × 8 screws, and 50 more T-nuts", r"corner_bracket|m5_tnut|m5_button_8", 23.0,
      "The frame takes 32, so 8 are spare, with two T-nuts and two screws each. Boards, drive, drum and casters take the other T-nuts"),
     ("M3 assortment of screws, nuts and washers", r"m3_(?!grub|locknut|penny).*", 9.0, "Check the lengths against the list, above all M3 × 16, × 20 and × 30"),
@@ -538,30 +556,33 @@ def comparison(variants: dict[str, dict]) -> list[dict]:
 
 # Host, controller, drivers and servos, and what to know before choosing it
 ELECTRONICS_NOTES = {
-    "laptop_5axis": ("Your own laptop, open on the feeder plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
+    "laptop_5axis": ("Your own laptop, open on a shelf over the feeder plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
                      "The parts list counts this one. Nothing to buy for the host and the easiest to debug, but the laptop has to stay with the machine. "
-                     "It stands 9 cm over the front edge of the plate: put a rubber mat under it."),
+                     "Its shelf is bolted to the plate and carries the whole base, with a lip in front so that it cannot slide off."),
     "opi_5axis": ("Orange Pi 5 on the plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
-                  "Runs without a laptop. One 5 A converter is tight for the host, up to 4 A, and two MG995 servos: measure it, or give the host its own."),
+                  "Runs without a laptop, under a vented cover of its own. The 5 A converter feeds the host, up to 4 A, and the logic; the servos have their own of 6 V."),
     "minipc_5axis": ("N100 or NUC class mini-PC on VESA 100", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
                      "The same x86 software as on a laptop. It brings its own power brick, which is not modelled: one more plug."),
     "opi_dual_pico": ("Orange Pi 5 on the plate", "2 × BTT SKR Pico on USB", "8 × TMC2209 on board, five in use; servos on the pins of the boards",
-                      "Fewest loose modules and three spare axes, but two boards to keep in step. The converter is as tight as with the other Orange Pi."),
+                      "Fewest loose modules and three spare axes, but two boards to keep in step. Cover and converters are those of the other Orange Pi."),
 }
 
 
 def electronics_eur(name: str) -> float:
-    """Of everything in the bill of materials that belongs to one choice of electronics, screws included."""
+    """Of everything in the bill of materials that belongs to one choice of electronics, screws and laser-cut sheets included."""
     parts = [s for s in leaves(electronics_alone(name)) if not is_reference(s)]
     kinds = Counter(s.kind for s in parts)
-    return sum(r["total_eur"] for r in [*_hardware_rows(parts, kinds), *_electronics(kinds)])
+    sheets = sum(EUR_NEST[int(file[-3])] for file in electronics_sheets(SorterConfig(electronics=name)))  # one bed each
+    return sheets + sum(r["total_eur"] for r in [*_hardware_rows(parts, kinds), *_electronics(kinds)])
 
 
 def electronics_configs() -> list[dict]:
     """The choices for the same plate, and what each costs more than the one in the parts list."""
     eur = {name: electronics_eur(name) for name in ELECTRONICS_NOTES}
+    sheets = {name: set(electronics_sheets(SorterConfig(electronics=name))) for name in ELECTRONICS_NOTES}
+    shared = set.intersection(*sheets.values())
     return [{"id": name, "name": ELECTRONICS_CONFIGS[name], "delta_eur": round(eur[name] - eur[SorterConfig.electronics], 2),
-             **dict(zip(("host", "controller", "drivers", "note"), notes, strict=True))} for name, notes in ELECTRONICS_NOTES.items()]
+             "sheets": sorted(sheets[name] - shared), **dict(zip(("host", "controller", "drivers", "note"), notes, strict=True))} for name, notes in ELECTRONICS_NOTES.items()]
 
 
 def full_bom(boms: dict[str, dict]) -> dict:
@@ -612,6 +633,12 @@ def write_bom(pages: dict[str, tuple[dict, dict | None]], out: Path) -> list[Pat
                 items += [f"  <h3>{escape(title)}</h3>", "  <ul>", *(
                     f'    <li><a href="{escape(r["file"])}" download>{escape(r["file"])}</a>'
                     f'<span>{escape(r["spec"])} · cut {r["qty"]}×</span></li>' for r in rows), "  </ul>"]
+    for name in ELECTRONICS_CONFIGS:  # of the choices that the parts lists do not count
+        for file, faces in electronics_sheets(SorterConfig(electronics=name)).items():
+            if f"{file}.dxf" not in seen:
+                seen.add(f"{file}.dxf")
+                items += [f"  <h3>Only with electronics such as {escape(ELECTRONICS_CONFIGS[name])}</h3>", "  <ul>",
+                          f'    <li><a href="{file}.dxf" download>{file}.dxf</a><span>{escape(_sheet_spec(faces, int(file[-3])))} · cut 1×</span></li>', "  </ul>"]
     page = source.joinpath("index.html").read_text(encoding="utf-8")
     for mark, text in (("VERSION", bom["version"]), ("BINS", str(base["bins"])), ("DXFS", "\n".join(items))):
         page = page.replace(f"<!--{mark}-->", text)

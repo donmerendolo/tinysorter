@@ -3,10 +3,10 @@
 **A smaller, lower-cost LEGO sorting machine for educational robotics, school clubs and hobbyists.**
 
 <p align="center">
-  <img src="docs/images/tinysorter-v014.png" alt="tinysorter v0.14 parametric CAD — 2+1 inverted-drum LEGO sorter on casters with lift-off birch stave helical feeder, belt guard and modeled electronics on the universal -X bay" width="72%">
+  <img src="docs/images/tinysorter-v015.png" alt="tinysorter v0.15 parametric CAD — 2+1 inverted-drum LEGO sorter on casters with lift-off birch stave helical feeder, bolted laptop shelf, vented PCB enclosures, chute 6 V servo buck, integrated belt guard, panel USB port and spiral cable clips" width="72%">
 </p>
 
-> **Status: parametric CAD v0.14 (pre-prototype).** Nothing has been built or physically tested yet. Browse the live [3D viewer](https://donmerendolo.github.io/tinysorter/viewer.html) (`5` selectable electronics configs + `2` feeders), [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html) and [laser DXFs](https://donmerendolo.github.io/tinysorter/) on GitHub Pages.
+> **Status: parametric CAD v0.15 (pre-prototype).** Nothing has been built or physically tested yet. Browse the live [3D viewer](https://donmerendolo.github.io/tinysorter/viewer.html) (`5` selectable electronics configs + `2` feeders), [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html) and [laser DXFs](https://donmerendolo.github.io/tinysorter/) on GitHub Pages.
 
 ## Why it exists
 
@@ -25,9 +25,9 @@ During a robotics season, prototyping and iterating on mechanisms and attachment
 Instead of spinning an active chute carrying servos, PCBs and flexing cables inside a fixed tower, **the passive bin drum rotates on a central 2020 aluminum shaft while everything electrical stays still**:
 
 - Untouched V2 80 mm C-channels singulate pieces (93.3% pass rate across 7,200 real attachment pieces; see [document 04](docs/research/04-part-distributions-and-bin-sizing.md)).
-- A **NEMA 17** base motor turns the drum the shortest way round (continuous 360°, no hard stop), shielded by a removable `belt_guard`.
+- A **NEMA 17** base motor turns the drum the shortest way round (continuous 360°, no hard stop), shielded by a `motor_bracket` with an integrated belt guard (`149 g` single print, zero extra screws).
 - Two fixed-servo flaps (stub commercial `Ø3 × 40 mm` D-shafts, anti-bounce `hood_visor`s, `11.24 mm` clear of `C4`) divert pieces into `45°` upper bins—or stay shut so larger `49–80 mm` parts drop straight into the `Ø600` bottom ring.
-- Baseline is **`2+1` = 28 removable 3 mm birch bins** (`2 × 8×45° + 12×30°`; `3+1` = 36 bins supported) on a **`727 mm` desk-height frame** with total-lock `Ø40 mm` swivel casters (`2 × 6 mm` birch corner sandwiches, **zero tapped/drilled aluminum**), a unified `C2–C4` layout leaving a `189 mm` right-side laptop deck, and **modeled electronics** (`None` + `4` selectable setups on one universal `-X` `6 mm` birch plate: laptop, Orange Pi 5, mini-PC VESA `100`, or OPi 5 + `2× SKR Pico`).
+- Baseline is **`2+1` = 28 removable 3 mm birch bins** (`2 × 8×45° + 12×30°`; `3+1` = 36 bins supported) on a **`727 mm` desk-height frame** with total-lock `Ø40 mm` swivel casters (`2 × 6 mm` birch corner sandwiches, **zero tapped/drilled aluminum**), a unified `C2–C4` layout, and **modeled electronics** (`None` + `4` selectable setups on one universal `-X` `6 mm` birch plate with a Neutrik D-type panel USB port, vented `3 mm` birch controller/OPi covers + `24 V` `4010` fan, chute-post `24 → 6 V 5 A` servo buck, spiral `2020` clips + under-plate saddles, and a bolted `6 mm` birch laptop shelf with `0 mm` overhang).
 
 | | Sorter V2 | `tinysorter` (`2+1`) |
 |---|---|---|
@@ -35,7 +35,7 @@ Instead of spinning an active chute carrying servos, PCBs and flexing cables ins
 | Bins | 12–18 (1 layer) / 36–54 (3 layers) | **28** (`3+1` = 36 supported) |
 | Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.23 m** (`c1_c4`) / **0.83 m** seat (`stave_helical`) |
 | Computer | Dedicated Orange Pi 5 | Existing laptop, Orange Pi 5 or mini-PC (`4` modeled setups + `None`) |
-| Est. cost (all new) | 1,728–2,125 EUR (catalog) | **437–443 EUR** EU packs · **503–510 EUR** exact `[E]` |
+| Est. cost (all new) | 1,728–2,125 EUR (catalog) | **452–458 EUR** EU packs · **519–526 EUR** exact `[E]` |
 
 ## Estimated cost (`2+1`, 28 bins, `[E]`)
 
@@ -43,26 +43,26 @@ All figures come straight from the CAD-derived BOM (`laptop_5axis` baseline; ±2
 
 | Scenario | `c1_c4` (V2 bulk) | `stave_helical` (birch barrel) |
 |---|---:|---:|
-| Exact count (`Used`) | **502.64 €** | **509.61 €** |
-| Small hardware in spare packs (`Order`) | 527.39 € | 544.15 € |
-| **EU packs & kits** *(recommended)* | **436.80 €** | **443.33 €** |
-| With optional non-safety cuts *(cardboard bins, etc.)* | 413.80 € | 420.33 € |
+| Exact count (`Used`) | **518.55 €** | **525.52 €** |
+| Small hardware in spare packs (`Order`) | 543.15 € | 560.41 € |
+| **EU packs & kits** *(recommended)* | **452.29 €** | **457.70 €** |
+| With optional non-safety cuts *(cardboard bins, etc.)* | 429.29 € | 434.70 € |
 
-*Adding a third upper level (`3+1`, 36 bins): **+32.87 €** `[E]`. Standalone host deltas vs laptop baseline: **+195.68 €** (`Orange Pi 5 + 5-axis`), **+222.18 €** (`OPi 5 + 2× SKR Pico`), **+240.00 €** (`Mini-PC + 5-axis`) `[E]`. Full item list and 3D thumbnails: [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html).*
+*Adding a third upper level (`3+1`, 36 bins): **+32.87 €** `[E]`. Standalone host deltas vs laptop baseline: **+190.24 €** (`Orange Pi 5 + 5-axis`), **+216.74 €** (`OPi 5 + 2× SKR Pico`), **+233.04 €** (`Mini-PC + 5-axis`) `[E]`. Full item list and 3D thumbnails: [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html).*
 
 **Exact cost breakdown (`Used`, EUR `[E]`):**
 
 | Category | `c1_c4` | `stave_helical` | What's inside |
 |---|---:|---:|---|
-| Electronics | 107.00 € | 107.00 € | 5-axis board + 5× TMC2209 + PCA9685, certified 24 V 120 W PSU, buck, 3 cameras, LEDs |
+| Electronics | 117.00 € | 117.00 € | 5-axis board + 5× TMC2209 + PCA9685, certified 24 V 120 W PSU, 5 V + 6 V bucks, `4010` fan, panel USB port, 3 cameras, LEDs |
 | V2 channels | 126.35 € | 90.50 € | `C1–C4` vs `C2–C4` (C1 removed with lift-off barrel) |
-| Laser-cut birch sheets | 57.60 € | 76.40 € | `3 mm` & `6 mm` bins, chute, visors, deck, barrel, casters, universal `-X` bay |
+| Laser-cut birch sheets | 60.80 € | 79.60 € | `3 mm` & `6 mm` bins, chute, visors, deck, barrel, casters, `-X` bay, PCB covers, laptop shelf |
 | Motion, bearings & sensors | 77.20 € | 77.20 € | Steppers, casters, GT2 belt, Lazy Susan, `6807`, `608`, AS5600, D-shafts |
 | Feeder drive & hardware | — | 15.60 € | Extra bearings, shims & drive parts for `stave_helical` |
 | 2020 extrusion & sawn boards | 58.80 € | 58.80 € | `10.594 m` straight-cut 2020 (`51.91 €`) + frame boards (`6.89 €`) |
-| Fasteners, standoffs & washers | 52.45 € | 60.61 € | `M3/M5/M8` screws, nuts, T-nuts, locknuts, DIN 125/9021 washers, `8` nylon standoffs |
-| 3D prints & consumables | 23.24 € | 23.50 € | `757–775 g` PLA/PETG support-free (`10.24–10.50 €`) + tape, glue, ties, Loctite, CA (`13.00 €`) |
-| **Total exact** | **502.64 €** | **509.61 €** | Buying 5-pack NEMA 17, 3-pack cameras, full sheets & 40-pc corner kit saves **~66 €** |
+| Fasteners, standoffs & washers | 55.15 € | 63.31 € | `M3/M5/M8` screws, nuts, T-nuts, locknuts, DIN 125/9021 washers, `8` nylon standoffs, `4` tie saddles |
+| 3D prints & consumables | 23.25 € | 23.51 € | `757–775 g` PLA/PETG support-free (`10.25–10.51 €`) + tape, glue, ties, Loctite, CA (`13.00 €`) |
+| **Total exact** | **518.55 €** | **525.52 €** | Buying 5-pack NEMA 17, 3-pack cameras, full sheets & 40-pc corner kit saves **~66–68 €** |
 
 ## Where to read more
 
@@ -73,7 +73,7 @@ All figures come straight from the CAD-derived BOM (`laptop_5axis` baseline; ±2
 | Bench tests, kerf calibration & cut list | [Prototyping 01](docs/prototyping/01-v06-bench-tests-and-first-cuts.md) |
 | Physics, sourcing & cost deep-dive | [03 · Architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
 | Real LEGO piece sizes & color contrast | [04 · Part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
-| Latest session & all logs (`001–014`) | [Devlog 014 · CAD v0.14](docs/devlog/014-cad-v014-modeled-electronics-configurations-and-viewer-dedup.md) |
+| Latest session & all logs (`001–015`) | [Devlog 015 · CAD v0.15](docs/devlog/015-cad-v015-laptop-shelf-vented-enclosures-chute-buck-integrated-guard-and-usb-port.md) |
 | Multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Reproducing the V2 audit & catalog benchmarks | [Reproducing the audit](docs/reproducing-audit.md) |
 

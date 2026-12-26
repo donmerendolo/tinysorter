@@ -15,10 +15,10 @@ from .core import (
 )
 from .chute import plate_holes
 from .drum import BEARING_FIT, CAP_BOSS, MAGNET_PROUD, SUSAN_SPLIT, bearing_z, magnet_top
-from .electronics import ELECTRONICS, TIES, plate_holes as electronics_holes
+from .electronics import ELECTRONICS, SERVO_BUCK, SHELF_BOLTS, TIES, plate_face, plate_holes as electronics_holes
 from .feeder import plate_bolts
 from .panels import NEMA17_BOLTS, nema17
-from .params import CROSS_BEAM, SorterConfig
+from .params import CROSS_BEAM, SorterConfig, polar
 
 BRACKET_LEG, BRACKET_WIDTH, BRACKET_HOLE = 25.0, 16.0, 14.0  # hole: from the inner corner
 
@@ -159,26 +159,83 @@ def _electronics(cfg: SorterConfig) -> list:
     return out
 
 
-def _cable_clip(centre, toward, along):
-    """Clip for a bundle of 8 mm that snaps into a slot of the 2020 profile whose centre line passes `centre`. One outline,
-    10 mm long, printed lying on its side: no support, and the legs flex along the layers."""
-    ring = Pos(0, 18.2) * (Circle(6.7) - Circle(4.5)) - Pos(0, 18.2) * polygon([(0, 0), (-7, 10), (7, 10)])
-    shape = ring + Pos(0, 11.2) * Rectangle(13, 2.4)
-    shape -= Pos(0, 18.2) * Circle(4.5) + Pos(0, 10) * Rectangle(3.4, 3.2)
-    for s in (-1, 1):  # 1.2 mm thick and free from the ring down: 4 % of strain as the barbs go in, 0.35 mm wider than the slot
+CLIP_BORE, CLIP_WALL, CLIP_GAP = 4.5, 1.6, 2.9  # radius of the bundle, thickness of both arms, and width of the way in
+CLIP_TIP, CLIP_LIP = 45.0, 110.0  # degrees at which the outer arm and the lip under it end: they overlap in between
+CLIP_AXIS = 13.0 + CLIP_BORE  # from the centre line of the profile to the middle of the bundle
+
+
+def cable_clip_sketch() -> Face:
+    """Section of the clip: x along the face of the profile and y away from it. The outer arm curls past the end of the lip,
+    so a wire goes in round a bend, between the two, and no straight pull takes it out."""
+    middle, reach = Pos(0, CLIP_AXIS), CLIP_BORE + CLIP_WALL + CLIP_GAP
+
+    def arc(radius: float, start: float, end: float):
+        """Part of a ring with round ends."""
+        far = [((start + (end - start) * k / 6), 40) for k in range(7)]
+        wedge = polygon([(0, 0), *(polar(r, q) for q, r in far)])
+        ring = (Circle(radius + CLIP_WALL) - Circle(radius)) & wedge
+        for q in (start, end):
+            ring += Pos(*polar(radius + CLIP_WALL / 2, q)) * Circle(CLIP_WALL / 2)
+        return middle * ring
+
+    shape = arc(CLIP_BORE, -90, CLIP_LIP) + arc(reach, CLIP_TIP, 210) + polygon([(-9.6, 10), (5.5, 10), (5.5, 13), (-9.6, 13)])
+    shape -= Pos(0, 10) * Rectangle(3.4, 3.2)
+    for s in (-1, 1):  # 1.2 mm thick and free from the base down: 4 % of strain as the barbs go in, 0.35 mm wider than the slot
         shape += polygon([(s * x, y) for x, y in ((1.7, 10.5), (2.9, 10.5), (2.9, 8.0), (3.45, 8.0), (3.45, 7.4), (2.9, 6.0), (1.7, 6.0))])
+    return shape.face()
+
+
+def _cable_clip(centre, toward, along):
+    """Clip for a bundle of 9 mm that snaps into a slot of the 2020 profile whose centre line passes `centre`. One outline,
+    10 mm long, printed lying on its side: no support, and arms and legs flex along the layers."""
     toward, along = Vector(*toward), Vector(*along)
     plane = Plane(origin=centre, x_dir=toward.cross(along), z_dir=along)
-    return part(plane * Pos(0, 0, -5) * extrude(shape.face(), amount=10), "cable_clip_2020", "print")
+    return part(plane * Pos(0, 0, -5) * extrude(cable_clip_sketch(), amount=10), "cable_clip_2020", "print")
 
 
 def _cable_clips(cfg: SorterConfig) -> list:
-    """Eight: up the post beside the motor to the electronics plate, from the encoder along the gantry beam, and from
-    the servos along the top beam."""
-    half, beam = cfg.frame_half, cfg.under_plate - cfg.ext / 2
-    return [*(_cable_clip((-half, -half, cfg.base_top + z), (1, 0, 0), (0, 0, 1)) for z in (150, 250)),
-            *(_cable_clip((0, y, beam), (-1, 0, 0), (0, 1, 0)) for y in (-120, -230)),
-            *(_cable_clip((x, -half, beam), (0, 1, 0), (1, 0, 0)) for x in (-220, -80, 80, 220))]
+    """Six, all on the profiles: up the post beside the motor of the drum, along the lower beam from the index sensor, and down
+    the outside of the chute post, over and under the converter of the servos."""
+    half, up = cfg.frame_half, (0, 0, 1)
+    return [*(_cable_clip((-half, -half, cfg.base_top + z), (1, 0, 0), up) for z in (150, 250)),
+            *(_cable_clip((-half, y, cfg.feet + cfg.ext / 2), up, (0, 1, 0)) for y in (20, -130)),
+            *(_cable_clip((half, 0, z), (1, 0, 0), up) for z in (620, 420))]
+
+
+SADDLE_TAB, SADDLE_SCREW = 3.0, 3.2  # thickness of its foot, and from its middle to the screw
+# x and y of the middle of each saddle: the lead of the encoder to the electronics plate, and the 24 V and the signals of the servos to the chute post
+SADDLES = [(-120.0, -20.0), (-220.0, -60.0), (-140.0, 100.0), (150.0, 110.0)]
+
+
+def _saddle_screws() -> list[tuple[float, float]]:
+    return [(x - SADDLE_SCREW, y) for x, y in SADDLES]
+
+
+def _cable_saddles(cfg: SorterConfig) -> list:
+    """Bought nylon saddles, 15 x 10 x 7 mm, screwed under the feeder plate where no profile runs. A zip tie goes through the arch."""
+    out, low = [], cfg.under_plate
+    for (x, y), at in zip(SADDLES, _saddle_screws()):
+        body = box(-7.5, 7.5, -5, 5, -SADDLE_TAB, 0) + box(1.2, 7.5, -5, 5, -7, 0) - box(2.6, 6.1, -6, 6, -5, -2.2)
+        body = Pos(x, y, low) * (body - cyl(1.6, -8, 1, -SADDLE_SCREW, 0))
+        out += [part(body, "cable_tie_saddle", "nylon"),
+                *bolted((*at, cfg.feeder_plate_top), (0, 0, -1), 16, grip=cfg.feeder_plate_thickness + SADDLE_TAB, flush=True)]
+    return out
+
+
+def wire_routes(cfg: SorterConfig) -> dict[str, tuple[list, tuple]]:
+    """Middle lines of the two leads under the feeder plate, for their length and the review sheet, and a colour each: from the
+    encoder, and from the controller box to the converter of the servos. Cut them 0.1 m longer."""
+    face, hang, a, b = plate_face(cfg), cfg.under_plate - 11, *SADDLES[:2]
+    c, d, (x, z) = *SADDLES[2:], SERVO_BUCK
+
+    def on_plate(u, v):
+        return tuple(face.from_local_coords((u, v, 5)))
+
+    deep = 60  # how far they go into the controller box, and over the converter
+    encoder = [(-12, 0, _board_z(cfg) + 1), (-39, 0, _board_z(cfg) + 1), (*a, hang), (*b, hang), on_plate(293, 287), on_plate(293, 274 - deep)]
+    servos = [on_plate(348, 274 - deep), on_plate(348, 287), (*c, hang), (*d, hang), (cfg.frame_half + CLIP_AXIS, 0, hang),
+              (cfg.frame_half + CLIP_AXIS, 0, 620), (x + 8, cfg.ext / 2 + 8, z + 45), (x + 8, cfg.ext / 2 + 8, z + 45 - deep)]
+    return {"encoder": (encoder, (0, 110, 160)), "servos": (servos, (180, 60, 20))}
 
 
 # Frame -----------------------------------------------------------------------------
@@ -225,6 +282,10 @@ def build_frame(cfg: SorterConfig) -> Compound:
         plate -= countersink((x, y, top_z), (0, 0, -1), depth=10)
     for x, y, r in plate_bolts(cfg):  # the plywood feeders are screwed on from below
         plate -= cyl(r, under_plate - 1, top_z + 1, x, y)
+    for x, y in SHELF_BOLTS:  # shelf of a laptop
+        plate -= cyl(2.75, under_plate - 1, top_z + 1, x, y)
+    for x, y in _saddle_screws():
+        plate -= countersink((x, y, top_z), (0, 0, -1), depth=10)
     x, y, wide, long = WIRE_SLOT
     plate -= Pos(x, y, under_plate - 1) * Rot(0, 0, 90) * extrude(SlotOverall(long, wide), amount=top_z - under_plate + 2)
     for x, y in _susan_bolts():
@@ -252,7 +313,7 @@ def build_frame(cfg: SorterConfig) -> Compound:
                                  group("panel_screws", screws)]),
         group("casters", _casters(cfg)),
         group("electronics", _electronics(cfg)),
-        group("cable_clips", _cable_clips(cfg))])
+        group("cable_clips", _cable_clips(cfg)), group("cable_saddles", _cable_saddles(cfg))])
     RigidJoint("drive", frame, Location((0, 0, 0)))
     RigidJoint("electronics", frame, Location((0, 0, 0)))
     RigidJoint("chute", frame, Location((cfg.chute_x, 0, 0)))
@@ -308,7 +369,9 @@ def motor_shim_sketch() -> Face:
 # one at y = -frame_half. The first leaves room for the key of the tensioner.
 LEGS = ((262.0, 204.0), (284.0, 204.0))
 PLATE_EDGE = 214.0  # inner sides of the motor plate, 4 mm clear of the washers on the screws of the motor
-RING_CLEAR = 311.0  # its inner corner is cut off this far from the axis: the bottom ring turns at 300 mm
+# Belt guard, one with the plate: a nose of the plate over the belt, and a skirt on either side of it. u and v as in `beside`
+GUARD_CLEAR, GUARD_END = 305.5, 336.0  # radius at which it begins: the bottom ring turns at 300 mm; and end of its skirts
+GUARD_WALL, GUARD_SIDE = 4.0, 24.0  # thickness of a skirt, and from the belt axis to its inner side
 RIB, ROOT = 8.0, 2.5  # thickness of the ribs under the plate, and radius of the fillets at their roots
 RIB_TIP = 258.0  # where they run out under the plate
 
@@ -345,11 +408,17 @@ def _motor_bracket(cfg: SorterConfig):
     Four slots let it slide along the belt, and the hub of the pulley turns in a fifth. The plate is flat and
     lies on the print bed. Triangular ribs under it run down to the foot of both legs, clear of belt, pulley and
     screws. The four screws go down through the whole height of the legs, so that they press its layers together.
+    A nose of the plate and two skirts under it keep fingers and bricks off the belt between the bottom ring and the pulley.
     No wall under 4 mm."""
     inner, outer = cfg.frame_half - cfg.ext / 2, cfg.frame_half + cfg.ext / 2
     low, foot = bracket_z(cfg)[0], cfg.base_top
     top = low + PLATE
-    body = box(-outer, -PLATE_EDGE, -outer, -PLATE_EDGE, low, top) - beside(0, RING_CLEAR, -60, 60, low - 1, top + 1)
+    body = box(-outer, -PLATE_EDGE, -outer, -PLATE_EDGE, low, top)
+    wide = GUARD_SIDE + GUARD_WALL
+    body += beside(GUARD_CLEAR - 5, GUARD_END, -wide, wide, low, top)
+    for a, b in ((-wide, -GUARD_SIDE), (GUARD_SIDE, wide)):
+        body += beside(GUARD_CLEAR - 5, GUARD_END, a, b, cfg.belt_z[0] - 10, low)
+    body -= cyl(GUARD_CLEAR, foot, top + 1)
     body += box(-outer, -inner, -LEGS[0][0], -LEGS[0][1], foot, top)
     body += box(-LEGS[1][0], -LEGS[1][1], -outer, -inner, foot, top)
 
@@ -380,8 +449,6 @@ def _motor_bracket(cfg: SorterConfig):
     body -= Pos((EAR[0] + EAR[1]) / 2, 5.5 - PLATE_EDGE, low - 1) * extrude(Rectangle(*TIE), amount=PLATE + 2)
     for x, y in _foot_screws(cfg):
         body -= cyl(2.75, foot - 1, top + 1, x, y)
-    for x, y in _guard_screws(cfg):
-        body -= cyl(1.7, low - 1, top + 1, x, y)
     body -= tensioner_axis(cfg) * cyl(2.75, -20, 1)
     body = _soften_bracket(cfg, body.solids()[0])
     body -= box(-inner, -inner + 3, -LEGS[0][0] - 1, -LEGS[0][0] + 8, low - 3, low)  # the yoke slides past this end of the fillet
@@ -450,36 +517,6 @@ def _tensioner(cfg: SorterConfig) -> list:
 
 
 SLIDE_BOLTS = [p for p in MOTOR_BOLTS if p[0] > 0]
-
-
-# Belt guard: a roof under the motor plate and two skirts, over the part of the belt between the bottom ring and the bracket.
-# u and v as in `beside`
-GUARD_CLEAR, GUARD_END = 305.5, 336.0  # radius at which it begins, and end of its skirts
-GUARD_WALL, GUARD_SIDE = 3.0, 24.0  # thickness, and from the belt axis to the inner side of a skirt
-GUARD_SCREW = (332.5, GUARD_SIDE - 2.85)  # a skirt stops the nut from turning
-
-
-def _guard_screws(cfg: SorterConfig) -> list:
-    return [_plan(GUARD_SCREW[0], side * GUARD_SCREW[1]) for side in (-1, 1)]
-
-
-def _belt_guard(cfg: SorterConfig) -> list:
-    """Keeps fingers and bricks off the belt where it runs into the pulley. The bracket, its legs and the yoke cover the
-    rest. Printed upside down; two screws from above hold it, with their nuts between roof and skirt."""
-    low, side, wide = bracket_z(cfg)[0], GUARD_SIDE, GUARD_SIDE + GUARD_WALL
-    roof = low - GUARD_WALL
-    body = beside(300, GUARD_END + 3.5, -side, side, roof, low)
-    for a, b in ((-wide, -side), (side, wide)):
-        body += beside(300, GUARD_END, a, b, cfg.belt_z[0] - 10, low)
-    body = (body - cyl(GUARD_CLEAR, 0, low + 1)).solids()[0]
-    body = ease(body, body.faces().filter_by(Axis.Z).sort_by(Axis.Z)[-1])
-    screws, high = [], WASHER["washer"][3][1]
-    for x, y in _guard_screws(cfg):
-        body -= cyl(1.6, roof - 1, low + 1, x, y)
-        at = (x, y, low + PLATE)
-        screws += [cap_screw((x, y, low + PLATE + high), (0, 0, -1), 12), washer(at, (0, 0, 1)),
-                   nut((x, y, roof), (0, 0, -1), corner=(1, 1, 0))]
-    return [part(body, "belt_guard", "print"), group("guard_screws", screws)]
 
 
 def _plan(u: float, v: float) -> tuple[float, float]:
@@ -645,7 +682,6 @@ def build_drive(cfg: SorterConfig) -> Compound:
             s for x, y in _foot_screws(cfg)
             for s in t_slot_bolt((x, y, foot), (0, 0, 1), (0, 1, 0) if x < y else (1, 0, 0), bracket_z(cfg)[0] + PLATE - foot, "cap")]),
         group("belt_tensioner", _tensioner(cfg)),
-        *_belt_guard(cfg),
         part(pulley, "pulley_20t", "aluminium"),
         part(_belt(cfg, belt_low, belt_top), "gt2_belt", "belt"),
         part(susan, "lazy_susan_lower", "aluminium"),

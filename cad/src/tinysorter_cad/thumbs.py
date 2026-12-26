@@ -400,8 +400,8 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
     if STOCK_CODE.fullmatch(key):
         return (_bar(row["length_mm"]) if key.startswith("2020_") else picture([_fastener(key)], View(PART_TILT))), ""
     if key in UNITS:
-        # chip and lenses point down, and boards on the electronics plate away from it
-        up = (0, 0, -1) if key in ("as5600_pcb", "v2_camera") else (1, 0, 0) if key in ROWS else (0, 0, 1)
+        # chip and lenses point down, boards on the electronics plate away from it, and the panel port out of the machine
+        up = (0, 0, -1) if key in ("as5600_pcb", "v2_camera") else (0, 1, 0) if key == "e_buck_servo" else (-1, 0, 0) if key == "e_usb_panel" else (1, 0, 0) if key in ROWS else (0, 0, 1)
         unit = [s for s in parts if re.fullmatch(UNITS[key], s.kind)]
         if key == "caster_frame":  # frame and wheel stand next to each other in the tree
             unit = unit[:2]
@@ -410,7 +410,7 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
         return picture(unit, View(PART_TILT, up)), ""
     if not own:
         raise ValueError(f"no picture for {key}: neither modelled nor drawn")
-    up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, -1 if key == "drum_nema17" else 1)))  # its shaft points down
+    up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, -1 if key in ("drum_nema17", "cable_tie_saddle") else 1)))  # both hang down
     if key == "pcb_standoff":
         up = Vector(1, 0, 0)
     if key == "drive_pinion":  # lies in the frame of the cartridge
@@ -435,10 +435,10 @@ def _zones(cfg: SorterConfig, parts: list) -> dict[str, list]:
     x, y, z = face.from_local_coords((PSU[0] - 83.5, PSU[1], 17.5))  # the inlet of the power supply
     guard = zone(-half - 20, half + 20, -half - 20, half + 20, 0, cfg.feeder_plate_top)
     plug, lead = zone(x - 10, x + 10, y - 50, y, z - 14, z + 14), zone(x - 4, x + 4, y - 58, y - 50, 0, z + 4)  # out past the post and down
-    return {"e_mains": [plug, lead], "e_wire": like("electronics_plate|cable_clip_2020"), "e_guard": [guard],
+    return {"e_mains": [plug, lead], "e_wire": like("electronics_plate|cable_clip_2020|cable_tie_saddle"), "e_guard": [guard],
             "c_tape": like("hood_cheek_(left|right)|chute_upper_side_(left|right)"),
-            "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|caster_plate_(upper|lower)"),
-            "c_ties": like("chute_upper_side_left|chute_bracket|electronics_plate"), "c_cyanoacrylate": like("magnet_cap"),
+            "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|caster_plate_(upper|lower)|controller_box_.*|servo_buck_cover_.*|laptop_lip"),
+            "c_ties": like("chute_upper_side_left|chute_bracket|electronics_plate|cable_tie_saddle|servo_buck_mount"), "c_cyanoacrylate": like("magnet_cap"),
             "c_threadlocker": like("pulley_20t|crank_arm|rod_collar|drum_nema17|drive_pinion"), "v2_bearings": like(r"C\d_rotor"),
             **{tool: like(kind) for tool, (kind, _) in LOOSE.items()}}
 

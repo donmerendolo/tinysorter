@@ -222,7 +222,7 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
 # Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed.
 # The pinion is given in the frame of its kit: x is the heading of the tube.
 PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
-    "belt_guard": (0, 0, -1), "cable_clip_2020": (1, 0, 0),
+    "cable_clip_2020": (0, 0, 1),
     "motor_bracket": (0, 0, -1), "tensioner_slide": (0, 0, -1), "bearing_housing": (0, 0, 1),
     "as5600_holder": (0, 0, -1), "top_collar": (0, 0, 1), "magnet_cap": (0, 0, -1),
     "drive_wheel_188t": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1), "hub_spacer": (0, 0, 1),
@@ -711,6 +711,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "variant": name,
         "bins": cfg.bin_count,
         "bounding_box_mm": [round(v, 1) for v in bb.size],
+        "bounding_box_no_electronics_mm": [round(v, 1) for v in Compound([s for c in sorter.children if c.label != "electronics" for s in leaves(c)]).bounding_box().size],
         "frame_footprint_mm": 2 * cfg.frame_half + cfg.ext,
         "feeder_plate_height_mm": cfg.feeder_plate_top,
         "loading_mouth_height_mm": round(mouth, 1),

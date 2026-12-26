@@ -344,10 +344,15 @@ function hosts() {  // the links open the machine whose list is shown
     const link = add(first, "a", "hint", "View in 3D"); link.href = `viewer.html?variant=${variant}&electronics=${c.id}`;
     link.setAttribute("aria-label", "View in 3D: " + c.name);
     for (const key of ["host", "controller", "drivers"]) add(tr, "td", "", c[key]);
-    add(tr, "td", "num", c.delta_eur ? (c.delta_eur > 0 ? "+" : "−") + eur(Math.abs(c.delta_eur)) : "baseline"); add(tr, "td", "", c.note);
+    add(tr, "td", "num", c.delta_eur ? (c.delta_eur > 0 ? "+" : "−") + eur(Math.abs(c.delta_eur)) : "baseline");
+    const note = add(tr, "td", "", c.note);
+    for (const file of c.sheets) {
+      const cut = add(note, "a", "hint", file + ".dxf"), seen = add(note, "a", "hint", "in 3D"); cut.href = file + ".dxf"; cut.download = "";
+      seen.href = `viewer.html?variant=${variant}&electronics=${c.id}&focus=${file}`; seen.setAttribute("aria-label", "View in 3D: " + file);
+    }
   }
-  $("electronicsNote").textContent = "All four fit the same electronics_plate_6mm.dxf, with the same power supply, hub, converter and cameras. "
-    + "The price is the difference to the first one, which the parts list below counts, screws and standoffs included.";
+  $("electronicsNote").textContent = "All four fit the same electronics_plate_6mm.dxf, with the same power supply, hub, converters, cameras and ventilated controller box. "
+    + "The price is the difference to the first one, which the parts list below counts, screws, standoffs and laser-cut birch included.";
 }
 function fillCategories() {
   const select = $("category"), old = select.value;

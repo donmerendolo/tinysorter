@@ -23,10 +23,10 @@ from .channels import channel_center, laser_stands
 from .chute import D_FLAT, hinge, hood_roof, hood_throat, hood_visor, joint_z, tie_heights
 from .core import MATERIALS, STOCK_CODE, box, child, cyl, is_reference, leaves, part
 from .drum import RIM_REACH, WHEEL_RIM, assembly_gauges, bearing_z, deck_sides, hub, magnet_top
-from .electronics import BOARD, BUCK, HOST, HUB, PICOS, PSU, SERVOS, plate_face
+from .electronics import BOARD, BOX_SCREWS, BUCK, FAN, HOST, HUB, PICOS, PORT, PSU, SERVO_BUCK, SERVOS, SHELF, SHELF_BOLTS, plate_face
 from .export import edge_segments, laser_sheets
 from .feeder import KEYS_AT, drill_template, plate_bolts
-from .frame import HOLDER_SCREWS, _plan, beside, bracket_z, tensioner_axis
+from .frame import CLIP_AXIS, CLIP_BORE, CLIP_GAP, CLIP_WALL, HOLDER_SCREWS, SADDLES, _plan, beside, bracket_z, tensioner_axis, wire_routes
 from .params import ELECTRONICS_CONFIGS, FEEDERS, GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
 
 INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
@@ -470,6 +470,7 @@ def detail_feeder(path: Path) -> Path:
         callout(d, v, tuple((feeder.location * Pos(*channel_center(cfg, n))).position), n, spot)
     callout(d, v, on_plate(cx, cy + 120), "body of C1, r 120", (1000, 330))
     callout(d, v, on_plate(cx - 100, cy), "circle of its legs, r 100", (250, 930))
+    callout(d, v, (*SHELF_BOLTS[1], z), "four Ø5.5 holes for\nthe laptop shelf", (170, 420))
 
     middle = feeder.location * Pos(*((channel_center(cfg, "C2") + channel_center(cfg, "C3")) * 0.5))
     v = View((middle.position.X, middle.position.Y, z + 75), 60, 28, 430)
@@ -509,8 +510,10 @@ def _sheet_tile(cfg, name, title, bed):
                 draw.line([*view.pixel(p), *view.pixel(q)], fill=ACCENT, width=2)
     for face in faces:
         bb = face.bounding_box()
-        label = face.label.replace("hood_", "").replace("chute_", "")
-        size = 22 if bb.size.X * view.size[1] / view.height > 13 * len(label) else 14
+        label, room = face.label.replace("hood_", "").replace("chute_", ""), bb.size.X * view.size[1] / view.height
+        size = 22 if room > 13 * len(label) else 14
+        if font(size).getlength(label) > room:  # one word to a line, so that it stays on its own piece
+            label = label.replace("_", "\n")
         middle = bb.center() - Vector(0, 22 if label.startswith("hub_") else 0)  # clear of bore and holes
         draw.text(view.pixel(middle), label, font=font(size), fill=INK, anchor="mm")
     return f"{title}, kerf {cfg.kerf} mm, grey frame {width} \u00d7 {height}", image
@@ -714,11 +717,12 @@ def _corner_tiles(cfg: SorterConfig, sorter, drive):
     """What stands round the drum: the guard of the belt, a caster under its corner plates, and the electronics plate."""
     frame, foot, half = list(leaves(sub(sorter, "frame"))), cfg.feet, cfg.frame_half + cfg.ext / 2
     profiles = [s for s in frame if s.kind in ("post", "base_beam", "corner_bracket", "t_slot_screw")]
-    unit = [s for n in ("motor_bracket", "motor_shim", "drum_nema17", "gt2_belt", "pulley_20t", "belt_guard", "guard_screws") for s in leaves(drive[n])]
-    top = next(s for s in unit if s.kind == "belt_guard").bounding_box().max.Z
+    unit = [s for n in ("motor_bracket", "motor_shim", "drum_nema17", "gt2_belt", "pulley_20t") for s in leaves(drive[n])]
+    top = next(s for s in unit if s.kind == "motor_bracket").bounding_box().max.Z
     v = View((-245, -245, foot + 50), 20, 40, 230)
     a = shoot(_cut(unit + profiles, box(-345, -130, -345, -130, foot - 5, foot + 140)), [v])[0]
-    callout(a, v, (*_plan(311, 0), top), "belt_guard: roof over the belt,\ntwo screws to the bracket", (300, 900))
+    callout(a, v, (*_plan(311, 0), top), "belt guard, one with motor_bracket:\nits plate reaches 5.5 mm from the ring", (330, 900))
+    callout(a, v, (*_plan(320, 26), top - 14), "4 mm skirt on either side", (900, 90))
 
     casters = [s for s in frame if s.kind.startswith(("caster", "m5_cap", "m5_locknut", "m5_washer")) and s.center().Z < foot + 10]
     v = View((40 - half, 40 - half, foot - 18), -120, 16, 170)
@@ -984,39 +988,47 @@ def detail_chute(path: Path) -> Path:
 
 
 def detail_electronics(path: Path) -> Path:
-    """The four choices of host and controller on the same plate, and the room round them."""
+    """The four choices of host and controller on the same plate, their covers, the room round them, the shelf of the laptop,
+    the converter of the servos, and what holds the wires."""
     cfg = PRESETS["stave_helical"]
     face, tiles = plate_face(cfg), []
 
     def at(u, v, w=0.0):
         return tuple(face.from_local_coords((u, v, w)))
 
-    middle = at(198, 148, 20)
-    hosts = {"laptop_5axis": "bay of the host stays free:\nthe laptop is on the feeder plate", "opi_5axis": "Orange Pi 5",
+    middle, elsewhere = at(198, 148, 20), ("cameras", "laptop_ref", "laptop_stand", "servo_buck")
+
+    def on_the_plate(node, covered=True):
+        return [s for n in node.children if n.label not in elsewhere and (covered or n.label not in ("controller_box", "opi_cover")) for s in leaves(n)]
+
+    hosts = {"laptop_5axis": "bay of the host stays free:\nthe laptop is on its shelf", "opi_5axis": "Orange Pi 5",
              "minipc_5axis": "mini-PC on its VESA plate", "opi_dual_pico": "Orange Pi 5"}
     for name, host in hosts.items():
         sorter = build_sorter(cfg.with_(electronics=name))
         frame = sub(sorter, "frame")
         plate = [s for s in leaves(child(frame, "electronics"), frame.location)]
-        units = [s for n in sub(sorter, "electronics").children if n.label not in ("cameras", "laptop_ref") for s in leaves(n)]
+        units = on_the_plate(sub(sorter, "electronics"), False)
         v = View(middle, 24, 24, 400)
         image = shoot(plate + units, [v])[0]
         callout(image, v, at(*HOST, 12 if "opi" in name else 44 if "mini" in name else 0), host, (290, 130))
         callout(image, v, at(*PSU, 35), "24 V 120 W supply, zip-tied,\ninlet towards the outside", (270, 930))
         callout(image, v, at(*HUB, 18), "USB hub", (900, 930))
-        callout(image, v, at(*BUCK, 12), "24 to 5 V, 5 A", (1080, 700))
+        callout(image, v, at(*BUCK, 12), "24 to 5 V, 5 A,\nlogic and host", (1060, 700))
+        callout(image, v, at(*PORT, 22 if "laptop" in name else 0), "panel USB port" if "laptop" in name else "D-type cutout, open", (520, 40))
         if name == "opi_dual_pico":
             callout(image, v, at(*PICOS[0], 10), "2 \u00d7 SKR Pico, drivers on board", (800, 90))
             callout(image, v, at(*PICOS[1], 10), "2 \u00d7 SKR Pico, drivers on board", (800, 90))
         else:
             callout(image, v, at(BOARD[0], BOARD[1] + 22, 32), "5-axis mainboard, 5 \u00d7 TMC2209", (800, 90))
             callout(image, v, at(*SERVOS, 18), "PCA9685", (600, 480))
-        grams = sum(solid_props(s, MATERIALS[s.mat].density).mass for s in units) * 1000
-        tiles.append((f"{ELECTRONICS_CONFIGS[name]}: {grams:.0f} g on the plate", image))
+        grams = sum(solid_props(s, MATERIALS[s.mat].density).mass for s in on_the_plate(sub(sorter, "electronics"))) * 1000
+        tiles.append((f"{ELECTRONICS_CONFIGS[name]}, covers off: {grams:.0f} g on the plate with them", image))
+
+    tiles += _cover_tiles(cfg, at, middle, on_the_plate)
 
     sorter = build_sorter(cfg)
     electronics, frame, feeder = (sub(sorter, n) for n in ("electronics", "frame", "feeder"))
-    units = [s for n in electronics.children if n.label not in ("cameras", "laptop_ref") for s in leaves(n)]
+    units = on_the_plate(electronics)
     left = box(-500, 0, -400, 400, 60, 730)
     near = _cut([*leaves(sub(sorter, "drum")), *(s for s in leaves(frame) if not s.kind.startswith(("corner", "t_slot", "m5", "cable")))],
                 left.intersect(box(-500, 0, -345, 400, 60, 730))[0])
@@ -1028,25 +1040,34 @@ def detail_electronics(path: Path) -> Path:
     dimension(a, v, (x + 12, 0, ring), (x + 12, 0, low), f"{low - ring:.0f} above the bottom ring", (0, 0))
     deep = max(s.bounding_box().max.X for s in units)
     dimension(a, v, (deep, 0, 640), (-cfg.drum_outer_radius, 0, 640), f"{-deep - cfg.drum_outer_radius:.0f}", (0, 0))
-    tiles.append(("From \u2212Y: plate to drum, highest part to drum, and plate to bottom ring", a))
+    tiles.append(("From \u2212Y: plate to drum, controller box to drum, and plate to bottom ring", a))
+
+    v = View(at(PORT[0], PORT[1] + 25, -6), 205, 18, 230)
+    hub = [s for s in units if not s.kind.startswith("m3")] + [s for s in leaves(electronics) if s.kind.startswith(("usb_panel", "laptop"))]
+    p = shoot([*hub, *(s for s in units if s.kind == "m3_csk_16"), *(s for s in leaves(frame) if s.kind in ("post", "top_beam", "electronics_plate", "feeder_plate"))], [v])[0]
+    callout(p, v, at(*PORT, -9), "usb_panel_port: USB-C, flush screws,\nin a standard D-type cutout", (330, 900))
+    tiles.append(("Panel USB port under the laptop, from outside the machine", p))
 
     laptop = [s for s in leaves(electronics) if is_reference(s)]
     boards = [s for s in leaves(frame) if s.kind in ("feeder_plate", "electronics_plate")]
     c2 = [s for n in ("c2", "c2_stand") for s in leaves(child(feeder, n), feeder.location)]
     weight = sum((solid_props(s, MATERIALS[s.mat].density) for s in laptop[1:]), solid_props(laptop[0], MATERIALS["laptop"].density))
     top, cog, edge = cfg.feeder_plate_top, weight.cog, -cfg.frame_half - cfg.ext / 2
+    stand = list(leaves(child(electronics, "laptop_stand")))
     v = View((-210, 0, top + 95), -90, 0, 420)
-    b = shoot([*laptop, *boards, *c2], [v])[0]
+    b = shoot([*laptop, *stand, *boards, *c2], [v])[0]
     dimension(b, v, (edge, 0, top - 30), (cog.X, 0, top - 30), f"{cog.X - edge:.0f}", (0, 60))
     callout(b, v, tuple(cog), "centre of gravity,\ninside the edge of the plate", (300, 330))
-    front = min(s.bounding_box().min.X for s in laptop)
-    dimension(b, v, (front, 0, top), (edge, 0, top), f"{edge - front:.0f}", (0, 80))
+    front, back = SHELF[0]
+    dimension(b, v, (front, 0, top), (back, 0, top), f"{back - front:.0f} shelf under the whole base", (0, 230))
+    callout(b, v, (front + 7, 0, top + 11), "laptop_lip, 6 mm proud", (190, 440))
+    callout(b, v, (SHELF_BOLTS[0][0], 0, top - 14), "4 \u00d7 M5 \u00d7 25, flush,\nlocknuts below", (820, 760))
     screen, rim = laptop[1].bounding_box().max.X, min(s.bounding_box().min.X for s in c2)
-    callout(b, v, (screen, 0, top + 200), f"{rim - screen:.0f} mm to C2", (520, 120))
-    tiles.append(("14 inch laptop, for its size only, from \u2212Y", b))
+    callout(b, v, (screen, 0, top + 200), f"{rim - screen:.1f} mm to C2", (520, 120))
+    tiles.append(("14 inch laptop, for its size only, on its bolted shelf, from \u2212Y", b))
 
     v = View((-130, -40, top + 60), -90, 90, 720)
-    c = shoot([*laptop, *boards, *leaves(feeder)], [v])[0]
+    c = shoot([*laptop, *stand, *boards, *leaves(feeder)], [v])[0]
     callout(c, v, (-275, -210, top), "wire slot stays free", (250, 930))
     callout(c, v, (-300, 20, top + 15), "laptop faces \u2212X", (190, 90))
     tiles.append(("The same from above, with the stave cartridge", c))
@@ -1059,8 +1080,113 @@ def detail_electronics(path: Path) -> Path:
     dimension(d, v, (spot.X - 90, spot.Y, spot.Z + 18), (spot.X - 90, spot.Y, spot.Z + 186), "168 lens to rotor", (0, 0))
     callout(d, v, (spot.X, spot.Y, spot.Z + 204), "OV9732 module, lens down,\nin the middle of the ring", (860, 90))
     tiles.append(("Camera in the ring of C2, cut open", d))
-    tiles.append(_sheet_tile(cfg, "electronics_plate_6mm", "DXF, one plate for all four", (400, 300)))
-    return sheet("Electronics: four choices on one plate, room round them, laptop and camera  (mm)", tiles, path)
+    tiles += _servo_buck_tiles(cfg, sorter) + _wire_tiles(cfg, sorter)
+    tiles += [_sheet_tile(cfg, "electronics_plate_6mm", "DXF, one plate for all four", (400, 300)),
+              _sheet_tile(cfg, "electronics_box_3mm", "DXF, controller box, servo converter", (400, 300)),
+              _sheet_tile(cfg, "laptop_shelf_6mm", "DXF, only with a laptop", (400, 300)),
+              _sheet_tile(cfg.with_(electronics="opi_5axis"), "opi_box_3mm", "DXF, only with an Orange Pi 5", (400, 300))]
+    return sheet("Electronics: four choices on one plate, covers, laptop shelf, servo converter, wires and camera  (mm)", tiles, path)
+
+
+def _cover_tiles(cfg: SorterConfig, at, middle, on_the_plate) -> list:
+    """Both covers in place, taken off, and the controller box cut through its fan."""
+    sorter = build_sorter(cfg.with_(electronics="opi_5axis"))
+    frame, node = sub(sorter, "frame"), sub(sorter, "electronics")
+    plate = list(leaves(child(frame, "electronics"), frame.location))
+    v = View(middle, 24, 24, 400)
+    a = shoot(plate + on_the_plate(node), [v])[0]
+    (u, w), (us, vs) = FAN, BOX_SCREWS
+    callout(a, v, at(u, w, 50), "4010 fan, 24 V, blows\non the drivers", (1010, 90))
+    callout(a, v, at(232, 135, 50), "vents 4 mm wide", (560, 900))
+    callout(a, v, at(us[1] + 1.5, 130, 5), "ways for cables, open\ntowards the plate", (1060, 900))
+    callout(a, v, at(HOST[0], HOST[1] + 10, 33), "opi_cover", (290, 130))
+    callout(a, v, at(159, 185, 12), "Ethernet and USB", (420, 480))
+
+    off = [s.moved(Pos(95, 0, 0)) for n in ("controller_box", "opi_cover") for s in leaves(child(node, n)) if s.mat != "steel"]
+    screws = [s.moved(Pos(-35, 0, 0)) for n in ("controller_box", "opi_cover") for s in leaves(child(node, n)) if s.kind.startswith("m3_cap")]
+    v = View(at(210, 170, 40), -62, 26, 400)
+    b = shoot(plate + on_the_plate(node, False) + off + screws, [v])[0]
+    callout(b, v, min((tuple(s.center()) for s in screws), key=lambda p: v.pixel(p)[0]), "4 \u00d7 M3 \u00d7 16 from behind\nfree each cover", (240, 910))
+
+    v = View(at(u, w - 32, 22), 0, 90, 210)
+    level = at(0, w)[2]
+    drum = [s for s in leaves(sub(sorter, "drum")) if s.bounding_box().max.Z > level]
+    c = shoot(_cut([*plate, *on_the_plate(node), *drum], box(-340, 60, -330, 80, level - 90, level)), [View((-250, u - 330, level), -90, 90, 210)])[0]
+    v = View((-250, u - 330, level), -90, 90, 210)
+    dimension(c, v, (at(0, 0, 0)[0], 60, level), (at(0, 0, 50)[0], 60, level), "50", (0, 0))
+    callout(c, v, at(u, w, 42), "fan under the lid", (900, 420))
+    callout(c, v, at(u, w, 26), "heatsinks of the TMC2209", (900, 620))
+    callout(c, v, at(u, w, -3), "electronics_plate", (190, 90))
+    return [("Orange Pi 5 with both covers on", a), ("Both covers taken off, each as one piece", b),
+            ("Controller box cut level with the fan, from above", c)]
+
+
+def _servo_buck_tiles(cfg: SorterConfig, sorter) -> list:
+    """The converter of the servos on the chute post, whole and without its cover, and in plan beside the chute."""
+    unit = list(leaves(child(sub(sorter, "electronics"), "servo_buck")))
+    post = [s for s in leaves(sub(sorter, "frame")) if s.kind in ("chute_post", "cable_clip_2020") and s.center().X > 300]
+    chute = list(leaves(sub(sorter, "chute")))
+    x, z = SERVO_BUCK
+    y = cfg.ext / 2
+    v = View((290, 30, z), 52, 20, 330)
+    a = shoot([*unit, *post, *chute], [v])[0]
+    callout(a, v, (x, y + 26, z), "24 to 6 V, 5 A, for the servos,\nunder a vented cover", (980, 90))
+    callout(a, v, (345, 0, 620), "cable_clip_2020: 24 V and\nPWM down the post", (980, 330))
+    callout(a, v, (x + 8, y + 5, z - 39), "6 V out to both servos", (980, 910))
+    bare = [s for s in unit if not s.kind.startswith("servo_buck_cover") and "m3" not in s.kind]
+    v = View((x, y, z), 62, 16, 150)
+    b = shoot([*bare, *post], [v])[0]
+    callout(b, v, (x + 13.5, y + 3, z + 45), "M5 \u00d7 8 in the slot of the post", (900, 90))
+    callout(b, v, (x - 13.5, y + 3, z - 33), "slots of two lengthwise zip ties:\none passes beside the post, one in its slot", (640, 930))
+    level = z + 8
+    c = shoot(_cut([*unit, *post, *chute], box(130, 345, -60, 120, level - 60, level)), [View((285, 15, level), -90, 90, 130)])[0]
+    v = View((285, 15, level), -90, 90, 130)
+    dimension(c, v, (282, 14, level), (285, 14, level), "3", (0, 110))
+    dimension(c, v, (330, y, level), (330, y + 26, level), "26", (60, 0))
+    callout(c, v, (280.5, -25, level), "chute_upper_outer_wall", (200, 880))
+    callout(c, v, (320, 0, level), "chute_post", (1000, 880))
+    return [("Converter of the servos on the chute post", a), ("The same without its cover", b), ("Plan section: clear of the chute, which slides out past it", c)]
+
+
+def _wire_tiles(cfg: SorterConfig, sorter) -> list:
+    """Section of the clip with a bundle in it, and the saddles from below."""
+    frame = list(leaves(sub(sorter, "frame")))
+    clip = next(s for s in frame if s.kind == "cable_clip_2020")  # x of the machine points away from the post
+    half, z = cfg.frame_half, clip.center().Z
+    spot = -half + CLIP_AXIS
+    post = _cut([s for s in frame if s.kind == "post" and s.center().X < 0 and s.center().Y < 0], box(-340, -300, -340, -300, z - 5, z + 5))
+    wires = [part(cyl(1.15, z - 14, z + 14, spot + x, -half + y), "wire", mat) for (x, y), mat in zip(((-2.6, 0), (0, 2.2), (0.2, -2.4), (2.3, 0)), ("magnet", "chip", "pcb_blue", "copper"))]
+    v = View((-half + 10, -half, z), -90, 90, 46)
+    a = shoot([clip, *post, *wires], [v])[0]
+    r = CLIP_BORE + CLIP_WALL
+
+    def round_(radius, turn):  # y of the machine is -x of the section
+        q = radians(turn)
+        return spot + radius * sin(q), -half - radius * cos(q), z + 5
+
+    dimension(a, v, round_(r, 78), round_(r + CLIP_GAP, 78), f"{CLIP_GAP}", (0, 330))
+    callout(a, v, round_(r + CLIP_GAP + 0.8, 60), "outer arm curls past the lip", (900, 90))
+    callout(a, v, round_(r - 0.8, 105), "inner lip", (1040, 480))
+    callout(a, v, (-half + 7.6, -half + 3.2, z + 5), "legs snap into the slot", (300, 90))
+
+    under, plate = cfg.under_plate, [s for s in frame if s.kind == "feeder_plate"]
+    seen = [s for s in frame if s.kind in ("top_beam", "gantry_beam", "post", "chute_post", "electronics_plate", "cable_tie_saddle") or s.kind.startswith("m3")]
+    seen += [s for s in leaves(sub(sorter, "shaft_and_drive")) if s.kind in ("bearing_housing", "as5600_holder", "as5600_pcb")]
+    box_, servo = (list(leaves(child(sub(sorter, "electronics"), n))) for n in ("controller_box", "servo_buck"))
+    v = View((0, 0, under), -90, -89.9, 760)
+    b = shoot([*plate, *_cut(seen, box(-400, 400, -400, 400, 560, 730)), *box_, *servo], [v])[0]
+    draw = ImageDraw.Draw(b)
+    for route, colour in wire_routes(cfg).values():
+        draw.line([v.pixel(p) for p in route], fill=colour, width=4)
+    length = {k: sum((Vector(*q) - Vector(*p)).length for p, q in zip(way, way[1:])) / 1000 for k, (way, _) in wire_routes(cfg).items()}
+    callout(b, v, (*SADDLES[0], under - 7), f"AS5600, I\u00b2C: {length['encoder']:.2f} m, cut {length['encoder'] + 0.1:.2f} m", (330, 90))
+    callout(b, v, (*SADDLES[3], under - 7), f"24 V and PWM to the servo\nconverter: {length['servos']:.2f} m, cut {length['servos'] + 0.1:.2f} m", (900, 910))
+    v = View((SADDLES[0][0], SADDLES[0][1], under), -60, -28, 62)
+    near = box(SADDLES[0][0] - 26, SADDLES[0][0] + 26, SADDLES[0][1] - 20, SADDLES[0][1] + 20, 700, 730)
+    c = shoot(_cut([*plate, *(s for s in frame if s.kind == "cable_tie_saddle" or s.kind.startswith("m3"))], near), [v])[0]
+    callout(c, v, (SADDLES[0][0] + 4.3, SADDLES[0][1] - 5, under - 3.6), "arch for a zip tie", (930, 880))
+    callout(c, v, (SADDLES[0][0] - 3.2, SADDLES[0][1], under - 7), "M3 \u00d7 16 from above, flush,\nwasher and nut", (260, 880))
+    return [("cable_clip_2020: a wire goes in round a bend", a), ("The feeder plate from below: four saddles and both routes", b), ("cable_tie_saddle under the feeder plate", c)]
 
 
 def polar3(radius, angle, z):

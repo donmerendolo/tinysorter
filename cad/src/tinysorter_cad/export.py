@@ -24,6 +24,7 @@ from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
 from .drum import (
     assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
 )
+from .electronics import electronics_sheets
 from .feeder import feeder_sheets
 from .frame import bearing_shim_sketch, caster_plate_sketches, electronics_plate_sketch, motor_shim_sketch
 from .panels import pack
@@ -96,6 +97,7 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
                                          ("bearing_shim", bearing_shim_sketch()), width=398),
         "caster_plates_6mm": panels(*[p for p in caster_plate_sketches().items() for _ in range(4)], width=398),
         "electronics_plate_6mm": panels(("electronics_plate", electronics_plate_sketch()), width=398),
+        **electronics_sheets(cfg),
         **feeder_sheets(cfg),
     }
 
@@ -301,8 +303,9 @@ def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
 
 
 def all_laser_sheets() -> dict[str, list[Face]]:
-    """Every laser-cut sheet across all presets (shared machine sheets and preset feeder sheets)."""
-    return {name: faces for cfg in PRESETS.values() for name, faces in laser_sheets(cfg).items()}
+    """Every laser-cut sheet across all presets (shared machine sheets and preset feeder sheets) and all choices of electronics."""
+    sheets = {name: faces for cfg in PRESETS.values() for name, faces in laser_sheets(cfg).items()}
+    return sheets | {name: faces for choice in ELECTRONICS_CONFIGS for name, faces in electronics_sheets(SorterConfig(electronics=choice)).items()}
 
 
 def build_all(out: Path, step: bool = False) -> list[Path]:
