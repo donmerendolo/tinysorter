@@ -20,7 +20,7 @@ from build123d import Axis, Box, Compound, Edge, GeomType, Location, Plane, Pos,
 from nanocct.OSD import OSD_ThreadPool
 
 from conftest import once
-from tinysorter_cad import analysis, bom, chute as chute_, export, frame as frame_, short_helical as short, thumbs
+from tinysorter_cad import analysis, bom, chute as chute_, electronics as electronics_, export, frame as frame_, short_helical as short, thumbs
 from tinysorter_cad.assembly import SUBASSEMBLIES, build_sorter, sub
 from tinysorter_cad.bins import (
     bin_centers, bin_panels, bin_solids, bottom_spec, flat_sheet, forward_payload, nest, payload,
@@ -30,14 +30,14 @@ from tinysorter_cad.channels import build_channel, channel_center, exit_angle
 from tinysorter_cad.chute import (
     hinge, hood_roof, hood_throat, hood_visor, joint_z, open_flap_face, set_flaps, sill_low,
 )
-from tinysorter_cad.core import MATERIALS, MODULES, PROFILE_2020, STOCK_CODE, bolted, box, child, cyl, leaves, part
+from tinysorter_cad.core import MATERIALS, MODULES, PROFILE_2020, STOCK_CODE, bolted, box, child, cyl, is_reference, leaves, part
 from tinysorter_cad.drum import assembly_gauges, build_drum, deck_sketch, hub, hub_ring_sketches
 from tinysorter_cad.export import (
-    all_laser_sheets, export_glb, export_step_file, laser_sheets, viewer_scene, write_viewer,
+    all_laser_sheets, export_glb, export_step_file, laser_sheets, viewer_electronics, viewer_scene, write_viewer,
 )
 from tinysorter_cad.feeder import KEYS_AT, drill_template, feeder_sheets, kits, plate_bolts
 from tinysorter_cad.frame import PLATE, SHIM, beside, bracket_z, build_drive, tensioner_axis
-from tinysorter_cad.params import FEEDERS as FEEDER_NAMES, PRESETS, SorterConfig
+from tinysorter_cad.params import ELECTRONICS_CONFIGS, FEEDERS as FEEDER_NAMES, PRESETS, SorterConfig
 
 # pytest already runs one process per core; kernel threads on top of that only compete
 OSD_ThreadPool.DefaultPool_s().Init(1)
@@ -485,7 +485,8 @@ def test_sphere_passability_into_c2():
     cfg = STAVE
     feeder = sub(build_sorter(cfg), "feeder")
     machine = [s for c in feeder.children if c.label not in ("c4", "c3_stand") for s in leaves(c, feeder.location)]
-    assert {"C2_stator", "C2_camera_ring", "C3_camera_ring"} <= {s.label for s in machine}
+    machine += leaves(child(sub(build_sorter(cfg), "electronics"), "cameras"))
+    assert {"C2_stator", "C2_camera_ring", "C3_camera_ring", "C2_camera_pcb", "C2_camera_lens"} <= {s.label for s in machine}
     path = analysis.ball_path_discharge(cfg, 80, 8)
     assert ball_gap(path, 80, machine) > 0.03
     # landing: inside the rim, with most of a turn ahead of it before the exit to C3
@@ -1233,7 +1234,64 @@ HELD_OTHERWISE = {
         "pulley_20t", "as5600_chip"),
     "hooked, slotted in or laid on without tools": (
         "front", "back", "floor", "side", "gt2_belt", "stand_key", "cable_clip_2020"),
+    "zip-tied to the electronics plate": ("power_supply", "usb_hub", "buck_24v_5v"),
+    "plugged into board header": ("tmc2209",),
+    "soldered to its board": tuple(f"{b}_{p}" for b in ("mainboard_5axis", "pca9685") for p in ("mcu", "ic", "terminals", "header", "socket")),
+    "a silhouette that stands on the feeder plate": ("laptop_ref",),
 }
+
+
+REAL = [k for k in ELECTRONICS_CONFIGS if k != "none"]
+
+
+@pytest.mark.frame
+@pytest.mark.slow
+@pytest.mark.parametrize("name", REAL)
+def test_every_choice_of_electronics_fits(name):
+    """No overlap with anything under either feeder, and room for the drum to turn and for bins to come out."""
+    for feeder in PRESETS:
+        sorter = build_sorter(PRESETS[feeder].with_(electronics=name))
+        parts = solids(sorter, "electronics")
+        for other in SUBASSEMBLIES[:-1] if feeder == "c1_c4" else ("feeder",):  # the rest is the same machine
+            assert analysis.interferences(parts, solids(sorter, other)) == [], (feeder, other)
+    assert analysis.self_interferences(parts) == []
+    on_plate = [s.bounding_box() for s in parts if not is_reference(s) and "camera" not in s.kind]
+    nearest = min(hypot(*(max(getattr(b.min, k), -getattr(b.max, k), 0) for k in "XY")) for b in on_plate)
+    assert nearest - CFG.drum_outer_radius >= 50
+    assert min(b.min.Z for b in on_plate) - (CFG.deck_top + CFG.bottom_wall_height) >= 150
+    kinds = Counter(s.kind for s in parts)
+    boards = {"laptop_5axis": 2, "opi_5axis": 3, "minipc_5axis": 2, "opi_dual_pico": 3}[name]
+    assert kinds["pcb_standoff"] == kinds["m3_cap_20"] == kinds["m3_nut"] == kinds["m3_washer"] / 2 == 4 * boards
+    assert {s.stock[0] for s in parts if s.stock} == {"m3_cap_20", "m3_nut", "m3_washer"}  # the M4 screws come with the mini-PC
+    assert (kinds["skr_pico_pcb"], kinds["tmc2209_pcb"], kinds["pca9685_pcb"]) == ((2, 0, 0) if name == "opi_dual_pico" else (0, 5, 1))
+    assert kinds["power_supply_case"] == kinds["usb_hub_case"] == kinds["buck_24v_5v_pcb"] == 1
+
+
+@pytest.mark.frame
+def test_no_electronics_is_an_empty_choice():
+    assert next(iter(ELECTRONICS_CONFIGS)) == "none" and SorterConfig().electronics == "laptop_5axis" and list(PRESETS) == list(FEEDER_NAMES)
+    bare = build_sorter(CFG.with_(electronics="none"))
+    assert [c.label for c in bare.children] == list(SUBASSEMBLIES[:-1])
+    with pytest.raises(ValueError, match="unknown electronics"):
+        CFG.with_(electronics="toaster")
+
+
+@pytest.mark.frame
+def test_laptop_stands_safely_and_is_not_weighed():
+    sorter = build_sorter(STAVE)
+    parts, weighed = solids(sorter, "electronics"), analysis.mass_props(sub(sorter, "electronics")).mass
+    laptop = [s for s in parts if is_reference(s)]
+    boxes, weight = [s.bounding_box() for s in laptop], sum((analysis.solid_props(s, 900) for s in laptop), analysis.MassProps())
+    assert weight.cog.X - (-CFG.frame_half - CFG.ext / 2) >= 40  # over the plate, whose edge is at -330
+    assert min(b.min.Z for b in boxes) == pytest.approx(CFG.feeder_plate_top)
+    x, y, wide, long = frame_.WIRE_SLOT
+    assert not any(b.min.X < x + wide / 2 and b.max.X > x - wide / 2 and b.min.Y < y + long / 2 + 20 for b in boxes)
+    for name in PRESETS:
+        assert analysis.clearance(laptop, solids(build_sorter(PRESETS[name]), "feeder"), 20) >= 3, name
+    rest = [s for s in parts if s not in laptop]
+    assert weighed == pytest.approx(sum(s.volume * MATERIALS[s.mat].density for s in rest) * 1e-9)
+    supply = [s for s in rest if s.kind.startswith("power_supply")]
+    assert sum(s.volume * MATERIALS[s.mat].density for s in supply) * 1e-9 == pytest.approx(0.6, abs=0.03)
 
 
 @pytest.mark.frame
@@ -1511,7 +1569,7 @@ def test_every_washer_is_used(variant):
         touching = near(w, lambda s: True, 1e-3)
         soft = [s for s in touching if is_soft(s)]
         shim = any(s.kind == "axle_shim" for s in touching)
-        bears = soft or shim or any(s.kind in ("servo", "index_sensor", "aluminium") or s.kind.startswith(("servo_", "index", "corner")) for s in touching)
+        bears = soft or shim or any(s.kind in ("servo", "index_sensor", "aluminium") or s.mat.startswith("pcb") or s.kind.startswith(("servo_", "index", "corner")) for s in touching)
         pressed = any(is_screw(s) or "nut" in s.kind or s.kind == "t_slot_screw" for s in touching) or (soft and shim)  # board, washer, shim, bearing
         assert bears and pressed, (w.label, w.center())
     # the other way round: a socket head never sits on wood or print, and neither does a nut that is not held in a pocket
@@ -1562,6 +1620,7 @@ def test_bom_matches_cad_parts_and_fasteners(variant):
     listed = quantities(bom.FASTENERS)
     assert listed.pop("corner_bracket") == names["corner_bracket"] == 32
     assert listed.pop("m5_tnut") == slot
+    assert listed.pop("pcb_standoff") == sum(s.kind == "pcb_standoff" for s in parts) == 8
     in_slots = Counter(s.stock[0] for s in parts if s.kind == "t_slot_screw")
     assert sum(in_slots.values()) == slot
     plain = Counter({k: n for k, n in names.items() if re.match(r"m\d_", k)})
@@ -1581,6 +1640,11 @@ def test_bom_matches_cad_parts_and_fasteners(variant):
     grams = sum(rows[k]["grams_each"] * n for k, n in printed.items())
     volume = sum(s.volume for s in parts if s.kind in printed)
     assert grams == pytest.approx(volume * 0.75e-3, rel=0.01)  # 1.25 g/cm3 at 60 %
+
+    # electronics by their boards and cases, and three cameras; the laptop is nobody's row
+    units = {"e_board": 1, "e_tmc2209": sum(s.kind.endswith("nema17") for s in parts), "e_pca9685": 1, "e_psu": 1, "e_buck": 1, "e_usb": 1}
+    assert quantities(bom.ELECTRONICS) == units | {"e_mains": 1, "e_wire": 1, "e_guard": 1} and rows["v2_camera"]["qty"] == 3
+    assert units["e_tmc2209"] == 5 and "laptop_ref" not in json.dumps(_bom(variant))
 
     # sheets cut times parts on a sheet gives every plywood part, with whole sheets only
     sheets, cut = laser_sheets(PRESETS[variant]), quantities(bom.LASER)
@@ -1627,7 +1691,7 @@ def test_order_quantities_are_commercial_packs(variant):
         5, 5, 10, 10, 20, 20, 25, 25, 50, 50, 100, 100, 150, 200]
     v = _bom(variant)
     small = [r for r in v["rows"] if r["category"] == bom.FASTENERS or r["id"] in ("flanged_bushing", "bearing_608", "axle_shim")]
-    assert {"m3_washer", "m5_washer", "m3_penny", "m5_tnut", "corner_bracket", "flanged_bushing"} <= {r["id"] for r in small}
+    assert {"pcb_standoff", "m3_washer", "m5_washer", "m3_penny", "m5_tnut", "corner_bracket", "flanged_bushing"} <= {r["id"] for r in small}
     for row in v["rows"]:
         if row in small:
             assert row["order"] >= 1.2 * row["qty"] and (row["order"] in (5, 10, 20, 25, 50, 100) or row["order"] % 50 == 0), row["id"]
@@ -1720,16 +1784,18 @@ def test_every_row_has_both_pictures(variant):
         v = seen[r["id"]]
         assert v["part"].count("<path") and "<path" in v["where"], r["id"]
         assert not re.search(r"nan|inf|https?:|xmlns", v["part"] + v["where"]), r["id"]
-        if r["category"] in (bom.ELECTRONICS, bom.CONSUMABLES) or r["id"] in ("v2_camera", "v2_bearings"):
+        if r["category"] == bom.CONSUMABLES or r["id"] in ("e_mains", "e_wire", "e_guard", "v2_bearings"):
             assert v["count"] == 0 and v["remarks"] == ["not in 3D CAD", "approx. zone (not modeled)"], r["id"]
         elif r["category"] == bom.LASER:
             assert "#b3261e" in v["part"] and not v["remarks"][0], r["id"]  # its cutting layout
             tools = {"table_sieve_3mm": 1, "drill_template_3mm": 5, "hub_assembly_gauge_3mm": 4}.get(r["id"], 0)
             assert v["count"] == r["qty"] * len(sheets[r["id"]]) - tools and bool(v["remarks"][1]) == bool(tools), r["id"]
-        elif not re.fullmatch(r"v2_c\d|lazy_susan_lower|as5600_pcb|caster_frame", r["id"]):  # one leaf a piece
+        elif not re.fullmatch(r"v2_c\d|v2_camera|e_(?!usb)\w+|lazy_susan_lower|as5600_pcb|caster_frame", r["id"]):  # one leaf a piece
             assert v["count"] == r["qty"] and v["remarks"] == ["", ""], r["id"]
         else:
             assert v["count"] > 1, r["id"]
+    electronic = [r["id"] for r in rows if r["id"].startswith("e_") and seen[r["id"]]["count"]] + ["v2_camera", "pcb_standoff"]
+    assert len(electronic) == 8 and not set(electronic) & set(thumbs.ICONS) and all(not any(seen[k]["remarks"]) for k in electronic)
     # what is a few pixels large has a dot for every piece, and a lone one has rings
     assert seen["encoder_magnet"]["where"].count("ring") == 2 and "dot" in seen["encoder_magnet"]["where"]
     assert "dot" in seen["m3_nut"]["where"] and "dot" not in seen["feeder_plate"]["where"]
@@ -2870,11 +2936,11 @@ def test_viewer_page_contract(tmp_path):
     """What the page must have. The gestures and the search themselves were driven in a browser, see the README."""
     write_viewer({}, [], tmp_path / "viewer.html")
     page = (tmp_path / "viewer.html").read_text(encoding="utf-8")
-    assert version("tinysorter-cad") == "0.13.0" and page.count('<span id="version">v0.13.0</span>') == 1
+    assert version("tinysorter-cad") == "0.14.0" and page.count('<span id="version">v0.14.0</span>') == 1
     # one file: a link to the repository and nothing else from outside
     assert not re.search(r"src=|@import|fetch\(|XMLHttp|import\(", PAGE)
     assert re.findall(r"https?://[^\s\"'<>]+", PAGE) == [REPO_URL] and f'<a href="{REPO_URL}">GitHub</a>' in PAGE
-    assert {PAGE.count(f"/*{name}*/null") for name in ("SCENES", "TREES", "MESHES")} == {1}
+    assert {PAGE.count(f"/*{name}*/null") for name in ("SCENES", "ELECTRONICS", "TREES", "MESHES")} == {1}
     # a phone: the canvas never stretches the view, and the panel can be hidden
     narrow = PAGE[PAGE.index("@media (max-width: 640px)"):PAGE.index("</style>")]
     assert "#toggle { display: block; }" in narrow and "body.collapsed #panel { display: none; }" in narrow
@@ -2960,22 +3026,83 @@ def test_viewer_helical_slider_matches_turned_cad():
 def test_viewer_focuses_every_part_of_a_bom_row(variant):
     """`?focus=<row>` finds the same number of parts as the bill of materials marks in its picture."""
     scene = _scene(variant)[0]
-    names = {n for node in scene["tree"][:-1] for path, _ in _tree_leaves(node) for n in path.split("/")}
+    machine = [*scene["tree"][:-1], *_electronics()[0][CFG.electronics]["tree"]]
+    names = {n for node in machine for path, _ in _tree_leaves(node) for n in path.split("/")}
     assert {k for k, _ in scene["tools"].values()} <= names  # the parts that loose tools are used on
     assert set(scene["tools"]) == {"drill_template_3mm"} | ({"table_sieve_3mm"} if variant != "c1_c4" else set())
     assert variant == "c1_c4" or {"cartridge_rear_hoop", "cartridge_rear_lock", "cartridge_back_cap"} <= names
-    found = Counter(i for node in scene["tree"][:-1] for _, leaf in _tree_leaves(node) for i in leaf["b"])
+    found = Counter(i for node in machine for _, leaf in _tree_leaves(node) for i in leaf.get("b", ()))
     qty = {r["id"]: r["qty"] for r in _bom(variant)["rows"]}
     assert set(found) <= set(qty)
-    one_leaf = [k for k in found if not re.search(r"mm$|v2_c\d$|lazy_susan|caster_frame", k)]
+    one_leaf = [k for k in found if not re.search(r"mm$|v2_c\d$|v2_camera|e_|lazy_susan|caster_frame", k)]
     assert len(one_leaf) > 50 and {k: found[k] for k in one_leaf} == {k: qty[k] for k in one_leaf}
     assert found["bin_45deg_3mm"] == 16 * 5 and found["lazy_susan_lower"] == 2 and found["v2_leds"] == 3
+    assert {k for k in qty if k.startswith("e_")} - set(found) == {"e_mains", "e_wire", "e_guard"} and found["v2_camera"] == 2 * qty["v2_camera"] == 6
+
+
+@lru_cache(maxsize=1)
+def _electronics():
+    """The viewer's trees of every choice of electronics, without their meshes like `_scene`."""
+    meshes = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(export, "_pack", lambda parts: {"v": repr([(s.kind, tuple(round(c, 2) for c in s.center())) for s in parts]), "ranges": [[0, 0, m] for m in {s.mat for s in parts}]})
+        return viewer_electronics(meshes), meshes
+
+
+@pytest.mark.export
+def test_viewer_offers_every_choice_of_electronics(tmp_path):
+    trees, meshes = _electronics()
+    assert {k: v["name"] for k, v in trees.items()} == ELECTRONICS_CONFIGS and trees["none"]["tree"] == []
+    rows = {}
+    for name in REAL:
+        (node,), cad = trees[name]["tree"], electronics_.build_electronics(CFG.with_(electronics=name))
+        found = dict(_tree_leaves(node))
+        assert node["n"] == "electronics" and len(found) == len(list(leaves(cad)))  # every name is its own
+        assert all(len(meshes[leaf["m"]]["ranges"]) == 1 for leaf in found.values())
+        assert all(("b" in leaf) != ("laptop_ref" in path) for path, leaf in found.items())
+        rows[name] = {i for leaf in found.values() for i in leaf.get("b", ())}
+    common = {"e_psu", "e_usb", "e_buck", "v2_camera", "pcb_standoff", "m3_cap_20", "m3_nut", "m3_washer"}
+    axes = common | {"e_board", "e_tmc2209", "e_pca9685"}
+    assert rows == {"laptop_5axis": axes, "opi_5axis": axes | {"e_opi5"}, "minipc_5axis": axes | {"e_minipc"}, "opi_dual_pico": common | {"e_opi5", "e_skr_pico"}}
+    # what they share is stored once
+    assert len(meshes) < sum(len(dict(_tree_leaves(t))) for v in trees.values() for t in v["tree"]) / 2
+    write_viewer({}, meshes, tmp_path / "viewer.html", trees)
+    assert "*/null" not in (tmp_path / "viewer.html").read_text(encoding="utf-8")
+    # the page: its own row of buttons and its own parameter; a link to a part that is not there brings up electronics that have it
+    assert PAGE.index('id="variants"') < PAGE.index('id="electronics"') < PAGE.index('id="views"')
+    for wanted in ('q.get("electronics")', 'const COUNTED = "laptop_5axis"', "[COUNTED, ...Object.keys(ELECTRONICS)].find(", "if (wanted) openLink();", "applyFocus(false)"):
+        assert wanted in PAGE, wanted
+
+
+@pytest.mark.bom
+def test_electronics_comparison_prices_every_choice():
+    """By hand: a mounted board has four standoffs, screws and nuts, and eight washers."""
+    table = {c["id"]: c for c in bom.electronics_configs()}
+    eur, mount = {k: v[1] for k, v in bom.UNITS.items()}, 4 * (0.08 + 0.05 + 0.02 + 2 * 0.01)
+    assert {k: c["delta_eur"] for k, c in table.items()} == pytest.approx({
+        "laptop_5axis": 0, "opi_5axis": eur["e_opi5"] + mount, "minipc_5axis": eur["e_minipc"],
+        "opi_dual_pico": eur["e_opi5"] + 2 * eur["e_skr_pico"] + mount - eur["e_board"] - 5 * eur["e_tmc2209"] - eur["e_pca9685"]}, abs=0.03)
+    assert all(c[k] for c in table.values() for k in ("name", "host", "controller", "drivers", "note")) and "http" not in json.dumps(table)
+    page = files("tinysorter_cad").joinpath("bom.html").read_text(encoding="utf-8")
+    assert "Electronics configurations [E]" in page and "viewer.html?variant=${variant}&electronics=${c.id}" in page
+
+
+@pytest.mark.bom
+@pytest.mark.release
+@pytest.mark.parametrize("name", REAL[1:])
+def test_electronics_comparison_agrees_with_the_whole_list(monkeypatch, name):
+    """The price differences are counted on the electronics alone; here on whole machines."""
+    sheets = laser_sheets(STAVE)
+    monkeypatch.setattr(bom, "laser_sheets", lambda cfg: sheets)  # the same for all of them
+    v, table = bom.variant_bom(STAVE.with_(electronics=name)), {c["id"]: c for c in bom.electronics_configs()}
+    assert v["totals"]["eur"] - _bom(STAVE.feeder)["totals"]["eur"] == pytest.approx(table[name]["delta_eur"], abs=0.03)
+    assert next(r for r in v["rows"] if r["id"] == "e_psu")["qty"] == 1
 
 
 @pytest.mark.export
 def test_viewer_tree_is_the_assembly_tree(variant, tmp_path):
     scene, meshes = _scene(variant)
-    assert [n["n"] for n in scene["tree"]] == [*SUBASSEMBLIES, "human_1600mm"]
+    assert [n["n"] for n in scene["tree"]] == [*SUBASSEMBLIES[:-1], "human_1600mm"]  # the page adds the electronics
     assert ("helix" in scene) == (variant != "c1_c4")
     assert "c" not in scene["tree"][-1]  # one leaf: the page hides it by its path
 
@@ -3031,7 +3158,7 @@ def test_no_mixed_material_leaf_nodes(variant):
             return {path: list(leaves(node))}
         return {k: v for c in node.children for k, v in parts(c, path).items()}
 
-    cad = {k: v for n in SUBASSEMBLIES for k, v in parts(sub(build_sorter(cfg), n)).items()}
+    cad = {k: v for n in SUBASSEMBLIES[:-1] for k, v in parts(sub(build_sorter(cfg), n)).items()}
     assert set(cad) == set(paths)
     for path, solids_ in cad.items():
         assert len(solids_) == 1 or path.split("/")[-1] in MODULES, path
@@ -3097,7 +3224,8 @@ def test_viewer_draws_every_part_where_the_cad_has_it(variant):
         real = [tuple(p) for s in leaves(part, parent) for p in s.tessellate(0.25, 0.35)[0]]
         assert bounds(drawn) == pytest.approx(bounds(real), abs=0.1), node["n"]
 
-    for name, node in zip(SUBASSEMBLIES, tree, strict=False):
+    more = viewer_electronics(meshes)[CFG.electronics]["tree"]
+    for name, node in zip(SUBASSEMBLIES, [*tree[:-1], *more], strict=True):
         check(node, sub(sorter, name), Location())
 
 

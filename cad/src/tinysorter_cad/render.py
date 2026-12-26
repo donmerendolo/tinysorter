@@ -15,18 +15,19 @@ from PIL import Image, ImageDraw, ImageFont
 from . import short_helical as flat
 from .analysis import (
     PRINT_ORIENTATION, ball_path_bottom, ball_path_discharge, ball_path_upper, bin_load, bin_on_a_table, c1_on_the_bolts, channel_travel,
-    collar_min_wall, hook_ring_ligament, hub_print_mass, loading_height, stream_to_divider,
+    collar_min_wall, envelope, hook_ring_ligament, hub_print_mass, loading_height, solid_props, stream_to_divider,
 )
 from .assembly import build_sorter, sub
 from .bins import bin_solids, payload, upper_spec
 from .channels import channel_center, laser_stands
 from .chute import D_FLAT, hinge, hood_roof, hood_throat, hood_visor, joint_z, tie_heights
-from .core import MATERIALS, STOCK_CODE, box, child, cyl, leaves, part
+from .core import MATERIALS, STOCK_CODE, box, child, cyl, is_reference, leaves, part
 from .drum import RIM_REACH, WHEEL_RIM, assembly_gauges, bearing_z, deck_sides, hub, magnet_top
+from .electronics import BOARD, BUCK, HOST, HUB, PICOS, PSU, SERVOS, plate_face
 from .export import edge_segments, laser_sheets
 from .feeder import KEYS_AT, drill_template, plate_bolts
 from .frame import HOLDER_SCREWS, _plan, beside, bracket_z, tensioner_axis
-from .params import FEEDERS, GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
+from .params import ELECTRONICS_CONFIGS, FEEDERS, GRID_ORIGIN_DEG, PRESETS, SorterConfig, polar
 
 INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
 
@@ -166,7 +167,7 @@ def overview(name: str, path: Path) -> Path:
     level = cfg.upper_levels
     sorter = build_sorter(cfg, open_flap=level)
     solids = list(leaves(sorter))
-    bb = sorter.bounding_box()
+    bb = envelope(sorter)
     cx, cz, tall = (bb.min.X + bb.max.X) / 2, bb.max.Z / 2, max(bb.max.Z, 1100) * 1.28
     views = [View((cx, 0, cz), -118 if helical else -52, 26, tall * 1.08),
              View((cx, 0, cz), -90, 0, tall),
@@ -982,6 +983,86 @@ def detail_chute(path: Path) -> Path:
         _sheet_tile(cfg, "hub_assembly_gauge_3mm", "DXF, four assembly gauges and two shims", (400, 300))], path)
 
 
+def detail_electronics(path: Path) -> Path:
+    """The four choices of host and controller on the same plate, and the room round them."""
+    cfg = PRESETS["stave_helical"]
+    face, tiles = plate_face(cfg), []
+
+    def at(u, v, w=0.0):
+        return tuple(face.from_local_coords((u, v, w)))
+
+    middle = at(198, 148, 20)
+    hosts = {"laptop_5axis": "bay of the host stays free:\nthe laptop is on the feeder plate", "opi_5axis": "Orange Pi 5",
+             "minipc_5axis": "mini-PC on its VESA plate", "opi_dual_pico": "Orange Pi 5"}
+    for name, host in hosts.items():
+        sorter = build_sorter(cfg.with_(electronics=name))
+        frame = sub(sorter, "frame")
+        plate = [s for s in leaves(child(frame, "electronics"), frame.location)]
+        units = [s for n in sub(sorter, "electronics").children if n.label not in ("cameras", "laptop_ref") for s in leaves(n)]
+        v = View(middle, 24, 24, 400)
+        image = shoot(plate + units, [v])[0]
+        callout(image, v, at(*HOST, 12 if "opi" in name else 44 if "mini" in name else 0), host, (290, 130))
+        callout(image, v, at(*PSU, 35), "24 V 120 W supply, zip-tied,\ninlet towards the outside", (270, 930))
+        callout(image, v, at(*HUB, 18), "USB hub", (900, 930))
+        callout(image, v, at(*BUCK, 12), "24 to 5 V, 5 A", (1080, 700))
+        if name == "opi_dual_pico":
+            callout(image, v, at(*PICOS[0], 10), "2 \u00d7 SKR Pico, drivers on board", (800, 90))
+            callout(image, v, at(*PICOS[1], 10), "2 \u00d7 SKR Pico, drivers on board", (800, 90))
+        else:
+            callout(image, v, at(BOARD[0], BOARD[1] + 22, 32), "5-axis mainboard, 5 \u00d7 TMC2209", (800, 90))
+            callout(image, v, at(*SERVOS, 18), "PCA9685", (600, 480))
+        grams = sum(solid_props(s, MATERIALS[s.mat].density).mass for s in units) * 1000
+        tiles.append((f"{ELECTRONICS_CONFIGS[name]}: {grams:.0f} g on the plate", image))
+
+    sorter = build_sorter(cfg)
+    electronics, frame, feeder = (sub(sorter, n) for n in ("electronics", "frame", "feeder"))
+    units = [s for n in electronics.children if n.label not in ("cameras", "laptop_ref") for s in leaves(n)]
+    left = box(-500, 0, -400, 400, 60, 730)
+    near = _cut([*leaves(sub(sorter, "drum")), *(s for s in leaves(frame) if not s.kind.startswith(("corner", "t_slot", "m5", "cable")))],
+                left.intersect(box(-500, 0, -345, 400, 60, 730))[0])
+    v = View((-190, 0, 400), -90, 0, 700)
+    a = shoot([*near, *units], [v])[0]
+    x, low = face.origin.X, face.origin.Z
+    ring = cfg.deck_top + cfg.bottom_wall_height
+    dimension(a, v, (x, 0, 470), (-cfg.drum_outer_radius, 0, 470), f"{-x - cfg.drum_outer_radius:.0f}", (0, 0))
+    dimension(a, v, (x + 12, 0, ring), (x + 12, 0, low), f"{low - ring:.0f} above the bottom ring", (0, 0))
+    deep = max(s.bounding_box().max.X for s in units)
+    dimension(a, v, (deep, 0, 640), (-cfg.drum_outer_radius, 0, 640), f"{-deep - cfg.drum_outer_radius:.0f}", (0, 0))
+    tiles.append(("From \u2212Y: plate to drum, highest part to drum, and plate to bottom ring", a))
+
+    laptop = [s for s in leaves(electronics) if is_reference(s)]
+    boards = [s for s in leaves(frame) if s.kind in ("feeder_plate", "electronics_plate")]
+    c2 = [s for n in ("c2", "c2_stand") for s in leaves(child(feeder, n), feeder.location)]
+    weight = sum((solid_props(s, MATERIALS[s.mat].density) for s in laptop[1:]), solid_props(laptop[0], MATERIALS["laptop"].density))
+    top, cog, edge = cfg.feeder_plate_top, weight.cog, -cfg.frame_half - cfg.ext / 2
+    v = View((-210, 0, top + 95), -90, 0, 420)
+    b = shoot([*laptop, *boards, *c2], [v])[0]
+    dimension(b, v, (edge, 0, top - 30), (cog.X, 0, top - 30), f"{cog.X - edge:.0f}", (0, 60))
+    callout(b, v, tuple(cog), "centre of gravity,\ninside the edge of the plate", (300, 330))
+    front = min(s.bounding_box().min.X for s in laptop)
+    dimension(b, v, (front, 0, top), (edge, 0, top), f"{edge - front:.0f}", (0, 80))
+    screen, rim = laptop[1].bounding_box().max.X, min(s.bounding_box().min.X for s in c2)
+    callout(b, v, (screen, 0, top + 200), f"{rim - screen:.0f} mm to C2", (520, 120))
+    tiles.append(("14 inch laptop, for its size only, from \u2212Y", b))
+
+    v = View((-130, -40, top + 60), -90, 90, 720)
+    c = shoot([*laptop, *boards, *leaves(feeder)], [v])[0]
+    callout(c, v, (-275, -210, top), "wire slot stays free", (250, 930))
+    callout(c, v, (-300, 20, top + 15), "laptop faces \u2212X", (190, 90))
+    tiles.append(("The same from above, with the stave cartridge", c))
+
+    spot = Vector(*channel_center(cfg, "C2")) + Vector(cfg.chute_x, 0, top)
+    half = box(spot.X - 200, spot.X + 200, spot.Y, spot.Y + 200, spot.Z - 5, spot.Z + 230)
+    v = View((spot.X, spot.Y, spot.Z + 110), -90, 8, 260)
+    camera = [s for s in leaves(electronics) if s.kind.startswith("C2_camera")]
+    d = shoot([*_cut([s for s in c2 if s.kind in ("C2_stator", "C2_rotor", "C2_camera_ring", "C2_camera_mast")], half), *camera], [v])[0]
+    dimension(d, v, (spot.X - 90, spot.Y, spot.Z + 18), (spot.X - 90, spot.Y, spot.Z + 186), "168 lens to rotor", (0, 0))
+    callout(d, v, (spot.X, spot.Y, spot.Z + 204), "OV9732 module, lens down,\nin the middle of the ring", (860, 90))
+    tiles.append(("Camera in the ring of C2, cut open", d))
+    tiles.append(_sheet_tile(cfg, "electronics_plate_6mm", "DXF, one plate for all four", (400, 300)))
+    return sheet("Electronics: four choices on one plate, room round them, laptop and camera  (mm)", tiles, path)
+
+
 def polar3(radius, angle, z):
     return (*polar(radius, angle), z)
 
@@ -994,5 +1075,6 @@ def render_all(out: Path) -> list[Path]:
         jobs += [pool.submit(detail_bin, out / "detail_bin_and_hub.png"),
                  pool.submit(detail_chute, out / "detail_chute_and_bottom.png"),
                  pool.submit(detail_feeder, out / "detail_feeder_plate.png"),
+                 pool.submit(detail_electronics, out / "detail_electronics.png"),
                  pool.submit(detail_cartridge, out / "detail_cartridge_and_drive.png")]
         return [job.result() for job in jobs]

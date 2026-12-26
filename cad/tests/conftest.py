@@ -23,7 +23,7 @@ def pytest_collection_modifyitems(items):
             return 1  # the cartridge
         return 2 if "stave_helical" in item.name else 3  # the whole machine; the drum and the chute
 
-    items.sort(key=lambda item: (block(item), "-feeder]" not in item.name, not item.get_closest_marker("slow")))  # the longest first
+    items.sort(key=lambda item: ("-feeder]" not in item.name, block(item), not item.get_closest_marker("slow")))  # the longest first
 
 
 def _file(build, key):
@@ -47,7 +47,7 @@ def _make(build, key) -> bool:
     return True
 
 
-PARTS = {n: getattr(assembly, n) for n in ("_drum", "_chute", "_drive", "_frame", "_feeder")}
+PARTS = {n: getattr(assembly, n) for n in ("_drum", "_chute", "_drive", "_frame", "_feeder", "_electronics")}
 JOBS = [(build, cfg) for build in PARTS.values() for cfg in PRESETS.values()
         if build.__name__ == "_feeder" or cfg == PRESETS["c1_c4"]]
 

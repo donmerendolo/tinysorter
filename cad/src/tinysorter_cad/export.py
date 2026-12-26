@@ -4,6 +4,7 @@ import base64
 import json
 import multiprocessing
 import struct
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from importlib.metadata import version
@@ -16,7 +17,7 @@ from nanocct.DESTEP import DESTEP_Parameters
 from nanocct.IFSelect import IFSelect_ReturnStatus
 from nanocct.STEPCAFControl import STEPCAFControl_Writer
 
-from .assembly import SUBASSEMBLIES, build_sorter, sub
+from .assembly import SUBASSEMBLIES, build_sorter, electronics_alone, sub
 from .bins import bottom_spec, flat_sheet, grow, nest, upper_spec, write_dxf
 from .chute import chute_panels, crank_pin, hinge, hood_panels, servo_axis
 from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
@@ -26,7 +27,7 @@ from .drum import (
 from .feeder import feeder_sheets
 from .frame import bearing_shim_sketch, caster_plate_sketches, electronics_plate_sketch, motor_shim_sketch
 from .panels import pack
-from .params import FEEDERS, PRESETS, SorterConfig
+from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
 FIGURE_SPOT = Location((-150, 760, 0))
@@ -149,16 +150,12 @@ def _pack(solids) -> dict:
             "i": base64.b64encode(struct.pack(f"<{len(triangles)}H", *triangles)).decode()}
 
 
-def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
-    """The assembly tree with the drum at 0 deg, to be turned by the page, and every flap closed.
-
-    Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
-    in the frame of its parent and appended to `meshes`; only the units in `MODULES`, which nobody
+def _walker(meshes: list[dict], rows: Iterator[tuple[str, ...]]):
+    """What turns a CAD node into a node of the page. Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
+    in its own frame and appended to `meshes`; only the units in `MODULES`, which nobody
     takes apart, are one leaf made of several solids. Identical meshes, such as the panels of equal
-    bins, are stored once and placed by the matrix of each node. `b` of a leaf are its rows in the bill
-    of materials, for `?focus=`; a loose tool marks the part that it is used on."""
-    from .bom import row_ids  # here, because they need `laser_sheets`
-    from .thumbs import LOOSE
+    bins or screws of one length, are stored once and placed by the matrix of each node. `b` of a leaf are its rows in the bill
+    of materials, for `?focus=`, taken from `rows`: one entry for each solid that is walked over."""
     index = {json.dumps(m): i for i, m in enumerate(meshes)}
 
     def mesh(solids) -> int:
@@ -172,16 +169,24 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
         if node.children and node.label not in MODULES | {"human_1600mm"}:
             here = parent * node.location
             return {"n": node.label, "c": [walk(c, here) for c in node.children]}
-        t = parent.wrapped.Transformation()
+        solids, own = list(leaves(node)), not node.children
+        t = (parent * node.location if own else parent).wrapped.Transformation()
         matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4)
                   for c in range(1, 5) for r in range(1, 5)]
-        solids = list(leaves(node))
         ids = dict.fromkeys(i for _ in solids for i in next(rows, ()))
-        return {"n": node.label, "m": mesh(solids), "x": matrix} | ({"b": list(ids)} if ids else {})
+        return {"n": node.label, "m": mesh([s.located(Location()) for s in solids] if own else solids), "x": matrix} | ({"b": list(ids)} if ids else {})
 
-    sorter = build_sorter(cfg, 0.0)
-    rows = iter(row_ids(cfg, sorter))
-    tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES]
+    return walk
+
+
+def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
+    """The assembly tree with the drum at 0 deg, to be turned by the page, and every flap closed. The electronics are not in
+    it: the page adds one of `viewer_electronics`. A loose tool marks the part that it is used on."""
+    from .bom import row_ids  # here, because they need `laser_sheets`
+    from .thumbs import LOOSE
+    sorter = build_sorter(cfg.with_(electronics="none"), 0.0)
+    walk = _walker(meshes, iter(row_ids(cfg, sorter)))
+    tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES if name != "electronics"]
     by_name = {node["n"]: node for node in tree}
     by_name["drum"]["spin"] = 1
     for level in range(1, cfg.upper_levels + 1):
@@ -236,14 +241,23 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     return scene
 
 
-def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path) -> None:
+def viewer_electronics(meshes: list[dict]) -> dict[str, dict]:
+    """The tree of every choice of electronics. They stand in the same place under either feeder."""
+    from .bom import own_row
+    nodes = {name: electronics_alone(name) for name in ELECTRONICS_CONFIGS}
+    walk = _walker(meshes, (own_row(s) for node in nodes.values() if node for s in leaves(node)))
+    return {name: {"name": ELECTRONICS_CONFIGS[name], "tree": [walk(node, Location())] if node else []} for name, node in nodes.items()}
+
+
+def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path, electronics: dict[str, dict] | None = None) -> None:
     """The page with its data. Sub-assemblies that several machines share are written once."""
     page = files("tinysorter_cad").joinpath("viewer.html").read_text(encoding="utf-8")
     trees: dict[str, int] = {}
-    scenes = {name: scene | {"tree": [trees.setdefault(json.dumps(n, separators=(",", ":")), len(trees))
-                                      for n in scene["tree"]]} for name, scene in scenes.items()}
+    scenes, electronics = ({name: scene | {"tree": [trees.setdefault(json.dumps(n, separators=(",", ":")), len(trees))
+                                                    for n in scene["tree"]]} for name, scene in some.items()}
+                           for some in (scenes, electronics or {}))
     page = page.replace("<!--VERSION-->", version("tinysorter-cad"))
-    for name, value in (("SCENES", scenes), ("TREES", [json.loads(t) for t in trees]), ("MESHES", meshes)):
+    for name, value in (("SCENES", scenes), ("ELECTRONICS", electronics), ("TREES", [json.loads(t) for t in trees]), ("MESHES", meshes)):
         page = page.replace(f"/*{name}*/null", json.dumps(value, separators=(",", ":")))
     path.write_text(page, encoding="utf-8")
 
@@ -258,6 +272,11 @@ def _build_variant(name: str, out: Path, step: bool) -> tuple[list[Path], dict, 
         written.append(out / f"tinysorter_{name}.step")
         export_step_file(sorter, written[1])
     return written, viewer_scene(cfg, meshes), meshes, page_data(name)
+
+
+def _build_electronics() -> tuple[dict, list[dict]]:
+    meshes: list[dict] = []
+    return viewer_electronics(meshes), meshes
 
 
 def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
@@ -294,6 +313,7 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
     written, scenes, meshes, pages = [], {}, [], {}
     with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
+        choices = pool.submit(_build_electronics)
         others = {name: pool.submit(page_data, name) for name in CONFIGS if name not in PRESETS}
         sheets = {out / f"{name}.dxf": faces for name, faces in all_laser_sheets().items()}
         for path, faces in sheets.items():
@@ -302,6 +322,8 @@ def build_all(out: Path, step: bool = False) -> list[Path]:
             paths, scene, own, pages[name] = job.result()
             written += paths
             scenes[name] = merge_scene(scene, own, meshes)
+        electronics, own = choices.result()
+        electronics = {name: merge_scene(scene, own, meshes) for name, scene in electronics.items()}
         pages |= {name: job.result() for name, job in others.items()}
-    write_viewer(scenes, meshes, out / "viewer.html")
+    write_viewer(scenes, meshes, out / "viewer.html", electronics)
     return [*written, *sheets, out / "viewer.html", *write_bom(pages, out)]

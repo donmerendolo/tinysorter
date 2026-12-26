@@ -12,10 +12,10 @@ Requires `uv`. It installs Python 3.12 and the exact locked packages.
 cd cad
 uv run tinysorter-cad build          # two GLBs, all laser DXFs, viewer.html, the BOM and index.html
 uv run tinysorter-cad build --step   # the same plus STEP AP242, for SolidWorks and others
-uv run tinysorter-cad render         # six PNG review sheets; run it alone, it needs all cores
+uv run tinysorter-cad render         # seven PNG review sheets; run it alone, it needs all cores
 uv run tinysorter-cad report         # masses, inertia, motor and tipping margins (JSON)
 uv run tinysorter-cad bom            # only bom.json, bom.html and index.html, and the totals
-uv run pytest                        # the fast core checks, about 100 s on three cores
+uv run pytest                        # the fast core checks, about two minutes on three cores
 ```
 
 After a small change, run only the tests of the part that you touched. Each test has exactly one subsystem marker,
@@ -77,7 +77,7 @@ single repo link, with no external scripts, styles or assets).
 **Setting the centre.** Double-tap a point on a touch screen: it pulses once and the view glides until it is in the middle, just as
 after a click of the middle mouse button. With a part selected, the `Center` button at the lower left does the same for the middle of that part.
 
-The header shows the version of the model, such as `v0.13.0`. It comes from the installed package, so the page cannot claim another one.
+The header shows the version of the model, such as `v0.14.0`. It comes from the installed package, so the page cannot claim another one.
 
 ### Specification tree
 
@@ -105,6 +105,31 @@ any glTF viewer.
 part of that row at once. They show through the rest, which turns pale; the view moves to them, tiny ones get a ring, and the tree
 opens at the first. `Clear` or `Esc` ends it. `?select=` does the same, and both also take a path of the tree, such as
 `?select=drum/level_1/hub`, or the name of a part, such as `?focus=cartridge_back_cap`. A loose tool marks the part that it is used on. The buttons in `bom.html` use these links.
+If the electronics on show do not have the part, such a link opens some that do: those of the parts list first.
+
+## Electronics: four choices, one plate
+
+`electronics` in the configuration, and the row of buttons under `Feeder` in the viewer (`?electronics=`), pick a host and a controller. The
+choice does not depend on the feeder, and `None` leaves everything out.
+
+| `electronics` | Host | Controller | Drivers and servos |
+|---|---|---|---|
+| `none` | - | - | - |
+| `laptop_5axis`, the default and the one in the parts list | Your laptop, on the feeder plate | 5-axis mainboard, 110 × 85 mm | 5 × TMC2209, PCA9685 |
+| `opi_5axis` | Orange Pi 5 | the same | the same |
+| `minipc_5axis` | Mini-PC on VESA 100 | the same | the same |
+| `opi_dual_pico` | Orange Pi 5 | 2 × BTT SKR Pico | on board, eight, five in use |
+
+All of them have the certified 24 V 120 W supply, a USB hub, a 24 to 5 V converter and three OV9732 cameras in the rings of C2, C3 and C4.
+`electronics_plate_6mm.dxf` takes any of the four, and a Raspberry Pi 5 as well, with 6.25 mm of wood or more between any two cuts. Boards stand on 8 mm nylon
+standoffs with M3 × 20 screws; supply, hub and converter are tied on. The plate hangs 124 mm from the drum and 162 mm over the bottom ring, and
+92 mm are left to the drum over the highest part. `detail_electronics.png` shows all of it, and `bom.html` compares the prices.
+
+- **The boards are envelopes** with the usual hole patterns, not copies of one product. Measure yours before you cut the plate.
+- **The laptop is a silhouette for its size only.** It is not in the parts list nor in any mass. C2 stands right behind its screen, so its base reaches
+  94 mm over the edge of the plate. Its centre of gravity is 52 mm inside, but leaning on the front edge with about 7 N tips it: put a rubber mat under it, or use a table.
+- **One 5 A converter is tight for an Orange Pi 5**, which takes up to 4 A, together with two MG995 servos. Measure it, or give the host a converter of its own.
+- The cameras float in the middle of their rings: the mount is part of the V2 channels, which are envelopes here.
 
 ## Two feeders
 
@@ -119,9 +144,9 @@ end, the gear, the baffles and the drum drive from close up.
 | Closed end | - | 3 mm cap, four M3, outside the 280 mm |
 | Loading height | 1232 mm | 833 mm |
 | Hopper | 8.5 L | 2.2 L that tumble, 2.8 L up to the lip |
-| Whole machine, exact count [E] | 501 € | 508 € |
-| Whole machine, small hardware in packs with spares [E] | 526 € | 543 € |
-| Whole machine in packs and kits [E] | 435 € | 442 € |
+| Whole machine, exact count [E] | 503 € | 510 € |
+| Whole machine, small hardware in packs with spares [E] | 527 € | 544 € |
+| Whole machine in packs and kits [E] | 437 € | 443 € |
 | New prints for the feeder | 0 g | 19 g, 1.3 h |
 | V2 prints [E] | 3.30 kg, 236 h | 1.55 kg, 111 h |
 | Parts over 235 mm | 8 | 3 |
@@ -265,6 +290,13 @@ It adds one `level_pitch` of 194 mm to every height above the lowest level (plat
 and changes nothing below it. The tests build it for both feeders and check interference, the Ø48 mm ball at every
 mouth and the engineering report. The long upper walls of the chute then grow to 592 mm and no longer fit a 400 mm bed.
 
+## What changed in v0.14
+
+- Electronics are in the model: power supply, hub, converter, cameras, controller and host, in four choices on one plate. The viewer switches between them.
+- The holes of `electronics_plate_6mm.dxf` changed on the right side: a 102 × 76 mm mainboard or two upright SKR Pico, a PCA9685 and slots for the converter.
+  A plate cut from v0.13 does not fit.
+- Bill of materials: real pictures and places for the electronics, nylon standoffs, and a price comparison of the four choices.
+
 ## What changed in v0.13
 
 - Viewer: a search box above the specification tree.
@@ -308,7 +340,7 @@ price and the number of pieces for both.
 
 `bom.py` walks the assembly and puts every solid in exactly one row; a part that it does not know stops the build. So
 the counts of screws, profiles, boards, sheets and prints cannot drift from the model. Written by hand are only the
-prices, which are **estimates [E]**, and what the CAD does not contain: electronics, tape, glues, zip ties and the inside of the V2 channels.
+prices, which are **estimates [E]**, and what the CAD does not contain: wires, the guard, tape, glues, zip ties and the inside of the V2 channels.
 Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `layout-guide` (249 × 233 mm; 240 mm at 45°), and the `bulk-cap` (247 × 247 × 244 mm). They need a 256 mm bed, a FabLab or a print service. The `c1_c4` BOM also lists C1's three 228 mm 2020 extrusion support legs (`ext-2020-c1`, 0.68 m total) inside the V2 feeder section.
 
 | 2+1 machine | `c1_c4` | `stave_helical` |
@@ -318,22 +350,22 @@ Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `lay
 | 6 mm birch, parts / blanks | 0.47 / 0.72 m² | 0.71 / 1.56 m² |
 | Sawn boards | 0.51 m² | 0.51 m² |
 | Printed, PLA / PETG | 175 / 582 g | 175 / 600 g |
-| Fasteners, washers and T-nuts included, Used | 555 | 740 |
-| All small hardware, Used / Order | 591 / 900 | 793 / 1175 |
-| Parts, all sections, Used / Order [E] | about 501 / 526 € | about 508 / 543 € |
+| Fasteners, washers and T-nuts included, Used | 587 | 772 |
+| All small hardware, Used / Order | 631 / 925 | 833 / 1195 |
+| Parts, all sections, Used / Order [E] | about 503 / 527 € | about 510 / 544 € |
 
 **Pictures.** `thumbs.py` draws them as vectors straight from the triangles of the solids; nothing has to be installed for it, and the
 page still needs no network. On the left is the part in the colours of the model, printed parts as they lie on the bed; for a DXF, its nested outlines
 on a dashed 400 × 300 mm sheet (600 × 600 mm for the deck). On the right the whole machine in grey with every piece of the row in orange. Pieces of a few
 pixels get a dot, and rings where there are few groups. What the CAD does not contain has a symbol marked "not in 3D CAD" and
-an "approx. zone (not modeled)": **these zones, the 200 × 120 mm electronics bay among them, are suggestions, not a design.**
+an "approx. zone (not modeled)": **these zones are suggestions, not a design.**
 A row that cannot be drawn or placed stops the build. The pictures are only in `bom.html`: each backdrop once per machine and equal pictures
-once for all, about 1.3 MB in all. `bom.json` stays short and readable.
+once for all, about 1.4 MB in all. `bom.json` stays short and readable.
 
 **Packs and kits [E].** The rows of the list stay exact, piece by piece. Below them `bom.html` shows the same machine bought in packs, and counts
-a pack only if it is cheaper for one machine: about 442 € instead of 508 € for `stave_helical`. One pack of five NEMA 17 for 20 € covers
+a pack only if it is cheaper for one machine: about 443 € instead of 510 € for `stave_helical`. One pack of five NEMA 17 for 20 € covers
 every stepper: C2, C3, C4, the roller and the drum. The optional cuts (cardboard bins, no corner brackets, a hub you
-have) bring it to about 419 €. Full sheets of birch and M3 assortments only pay from the second or third machine on.
+have) bring it to about 420 €. Full sheets of birch and M3 assortments only pay from the second or third machine on.
 **The certified external 24 V 120 W power supply is never on a list of cuts,** and a test checks it. A machine for a
 classroom always has its guard and interlock.
 
@@ -369,6 +401,7 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 | `channels.py` | Envelopes of the V2 channels, and the birch stands of C2 and C3 |
 | `short_helical.py` | The stave cartridge, its gear and track, cradle, thrust rollers, sub-plate and table sieve |
 | `feeder.py` | Picks the feeder of a preset, its sheets, its holes in the plate and the drill template for them |
+| `electronics.py` | Boards, power supply, cameras and hosts of the four choices, and the holes that they need in their plate |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
 | `analysis.py` | Interference, clearance, mass, inertia, motor, belt, feeder drives, tipping and ball paths |
 | `export.py`, `viewer.html` | GLB, STEP, DXF and HTML viewer |
@@ -409,7 +442,7 @@ that design would need a ramp.
 | `hub_rings_3mm.dxf` | Ledge Ø200, step Ø143.4 and hook ring Ø143 of one upper level | 349 × 292 mm | twice (three times for 3+1) |
 | `hub_assembly_gauge_3mm.dxf` | Four assembly gauges, and the shims of the motor and the bearing | 300 × 260 mm | once |
 | `caster_plates_6mm.dxf` | Four upper and four lower corner plates for the casters | 371 × 145 mm | once |
-| `electronics_plate_6mm.dxf` | Mounting plate for computer, control board, hub and power supply | 396 × 296 mm | once |
+| `electronics_plate_6mm.dxf` | Mounting plate for any of the four choices of electronics | 396 × 296 mm | once |
 | `feeder_stands_6mm.dxf` | Stands of C2 and C3 | 398 × 296 mm | once |
 | `feeder_subplate_6mm.dxf` | Sub-plate under the cradle | 176 × 172 mm | once |
 | `table_sieve_3mm.dxf` | Loose sieve for filling the cartridge, a tool | 210 × 210 mm | once |
@@ -534,7 +567,7 @@ The margin is against 0.20 N·m, half of the 0.40 N·m holding torque. Three sec
   and 40 % infill, and print the bracket with the motor plate on the bed: it then needs no support under the plate.
 - **Four M5 screws** hold it to T-nuts in the two base beams, two in each. All are reached from above through the legs.
 - **Ribs.** One at the outer edge of each leg ties the plate to the foot of the leg, and the boss of the tensioner does the same job on the
-  first leg. All stay clear of belt, pulley and keys over the whole stroke. No wall is under 4 mm, and the bracket weighs 132 g (171 g in v0.11).
+  first leg. All stay clear of belt, pulley and keys over the whole stroke. No wall is under 4 mm, and the bracket weighs 141 g (171 g in v0.11).
 
 ### Belt and tensioner
 
@@ -549,7 +582,7 @@ The pitch length of the belt, for 188 and 20 teeth with 2 mm pitch, follows from
 A standard **`960-2GT-10`** closed belt (480 teeth, 10 mm wide) is taut at **+1.6 mm**, near the middle of the slots. A
 **`950-2GT-10`** (475 teeth) is taut at −3.4 mm. The belt runs 2.5 mm above the foot of the drive wheel and 3.5 mm below the deck ribs, in the middle of the pulley.
 
-An M5 × 40 cap screw pulls the motor away from the drum, parallel to the belt axis. Its head bears on a boss of the bracket.
+An M5 × 50 cap screw pulls the motor away from the drum, parallel to the belt axis. Its head bears on a boss of the bracket.
 Its nut sits in a small printed slide under the motor plate, through which two of the motor screws go, so
 it cannot turn. The nut has to be in the slide and not in the bracket, because a screw that pulls needs its nut in the
 part that moves. The screw runs 22 mm beside the belt axis: on the axis itself the corner post would block the key.
@@ -578,7 +611,7 @@ Each layer catches what the previous one cannot. Run all four after any change.
    Positive controls prove that the interference and ball checks can fail.
 2. **Physics** (`uv run tinysorter-cad report`): mass, inertia, motor, belt and tipping margins measured
    on the solids.
-3. **Rendered sheets** (`uv run tinysorter-cad render`): open all six PNGs and look for floating,
+3. **Rendered sheets** (`uv run tinysorter-cad render`): open all seven PNGs and look for floating,
    inverted or misplaced parts, which numbers do not show.
 4. **Human review** (`viewer.html`, or STEP in a CAD program): proportions, ergonomics and assembly.
 
@@ -595,8 +628,8 @@ None of this replaces a prototype: friction, bounce, jams and plywood tolerance 
   margin of 3.6 at 90 % gear efficiency. The weight on the pinion holds the teeth together 6 times over.
 - GT2 belt is rated at 111 N per 25.4 mm of width, so 44 N at 10 mm. This is scaled from a general figure, not
   taken from a 10 mm data sheet.
-- Screws and nuts are smooth nominal shapes. Those inside the V2 channels, wiring,
-  guards and control electronics are not. Sensors and servos are envelopes.
+- Screws and nuts are smooth nominal shapes. Those inside the V2 channels, wiring
+  and guards are not. Sensors, servos and electronics are envelopes.
 
 ## Known limits
 

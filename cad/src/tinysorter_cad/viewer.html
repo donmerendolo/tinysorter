@@ -71,6 +71,7 @@
   <div class="row"><span class="row" id="proj"></span><span class="row" id="nav"></span></div>
   <p id="hint"></p>
   <h2>Feeder</h2><div class="row" id="variants"></div>
+  <h2>Electronics</h2><div class="row" id="electronics"></div>
   <h2>View</h2><div class="row" id="views"></div>
   <h2>Drum angle: <span id="angleText"></span></h2>
   <input type="range" id="angle" min="-180" max="180" step="0.5" value="0" aria-label="Drum angle">
@@ -91,6 +92,7 @@
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
 const SCENES = /*SCENES*/null;
+const ELECTRONICS = /*ELECTRONICS*/null;  // the choices of host and controller, the same under every feeder
 const TREES = /*TREES*/null;  // sub-assemblies, shared by the machines that have them
 const MESHES = /*MESHES*/null;
 const $ = id => document.getElementById(id);
@@ -151,7 +153,7 @@ function ready(g) {  // to the graphics card when it is first drawn: nobody look
   return g;
 }
 // Leaves of the tree carry a mesh; path, spin and flap come down from their parents
-for (const scene of Object.values(SCENES)) {
+for (const scene of [...Object.values(SCENES), ...Object.values(ELECTRONICS)]) {
   scene.leaves = []; scene.tree = scene.tree.map(i => TREES[i]);
   const walk = (node, parent) => {
     node.path = parent ? parent.path + "/" + node.n : node.n;
@@ -173,6 +175,8 @@ const HINTS = {
   standard: "LMB orbit · RMB or Shift+LMB pan · wheel zoom · touch: double-tap sets the centre"};
 const q = new URLSearchParams(location.search), rad = d => d * Math.PI / 180;
 let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4";
+const COUNTED = "laptop_5axis";  // the electronics in the bill of materials
+let electronics = ELECTRONICS[q.get("electronics")] ? q.get("electronics") : COUNTED;
 let proj = q.get("proj") === "persp" ? "persp" : "ortho";
 let nav = q.get("nav") === "standard" ? "standard" : "catia";
 const {levels, upperIndex, bottomIndex} = SCENES[variant];
@@ -182,6 +186,7 @@ let helixSpin = q.has("helix") ? ((+q.get("helix") || 0) % 360 + 360) % 360 : 0;
 const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
+let machine = {tree: [], leaves: []};  // one feeder with one choice of electronics
 // `?focus=` marks every part of one row of the bill of materials, of one name, or everything below one path of the tree
 let wanted = (q.get("focus") || q.get("select") || "").replace(/\.dxf$/, ""), focus = new Set();
 // `at` is the point in the middle of the view and the pivot of every rotation; right, up and
@@ -336,7 +341,7 @@ function paint() {
       gl.bindVertexArray(mesh.wire); gl.drawArrays(gl.LINES, 0, mesh.lineCount);
     }
   };
-  for (const g of SCENES[variant].leaves) if (!focus.has(g)) paintLeaf(g);
+  for (const g of machine.leaves) if (!focus.has(g)) paintLeaf(g);
   if (focus.size) { gl.clear(gl.DEPTH_BUFFER_BIT); focus.forEach(paintLeaf); }  // marked parts show through all others
   drawOverlay();
 }
@@ -344,7 +349,7 @@ function paint() {
 // Nearest visible point within `radius` CSS pixels of the cursor, or null
 const buffer = {frame: gl.createFramebuffer(), color: gl.createRenderbuffer(), depth: gl.createRenderbuffer()};
 function pick(clientX, clientY, radius) {
-  const [W, H] = resize(), U = pickProgram, leaves = SCENES[variant].leaves;
+  const [W, H] = resize(), U = pickProgram, {leaves} = machine;
   gl.bindFramebuffer(gl.FRAMEBUFFER, buffer.frame);
   if (buffer.W !== W || buffer.H !== H) {
     for (const [target, format, where] of [[buffer.color, gl.RGBA32UI, gl.COLOR_ATTACHMENT0],
@@ -379,6 +384,11 @@ function pick(clientX, clientY, radius) {
 
 // Specification tree -----------------------------------------------------
 const rows = new Map();  // node -> {box, line, fold, list}
+function assemble() {
+  const {tree, leaves} = SCENES[variant], more = ELECTRONICS[electronics], last = tree.length - 1;  // the figure stays at the end
+  machine = {tree: [...tree.slice(0, last), ...more.tree, ...tree.slice(last)], leaves: [...leaves, ...more.leaves]};
+  buildTree();
+}
 function buildTree() {
   rows.clear(); picked = hover = null;
   const list = nodes => {
@@ -407,7 +417,7 @@ function buildTree() {
     }
     return ul;
   };
-  $("tree").replaceChildren(list(SCENES[variant].tree)); syncTree();
+  $("tree").replaceChildren(list(machine.tree)); syncTree();
 }
 function syncTree() {
   $("center").hidden = !picked;
@@ -440,7 +450,7 @@ function findParts() {
     if (hit || below) shown.add(node);
     return hit || below;
   };
-  SCENES[variant].tree.forEach(walk);
+  machine.tree.forEach(walk);
   return {hits, shown};
 }
 $("treeSearch").oninput = () => { syncTree(); $("tree").scrollTop = 0; };
@@ -467,17 +477,27 @@ function corners(g) {  // of the box round a leaf, in the world
     out.push([0, 1, 2].map(r => x[r] * a + x[4 + r] * b + x[8 + r] * c + x[12 + r]));
   return out;
 }
-function applyFocus() {
-  const {leaves, tools} = SCENES[variant], tool = tools[wanted], name = tool ? tool[0] : wanted;
-  let found = wanted ? leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")) : [];
-  if (wanted && !found.length) found = leaves.filter(g => g.path.split("/").some(n => n.replace(/_\d+$/, "") === name));
-  focus = new Set(found);
+function focused(leaves) {
+  const tool = SCENES[variant].tools[wanted], name = tool ? tool[0] : wanted;
+  const found = wanted ? leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")) : [];
+  return found.length || !wanted ? found : leaves.filter(g => g.path.split("/").some(n => n.replace(/_\d+$/, "") === name));
+}
+function openLink() {  // a part that these electronics do not have brings up some that do, those of the parts list first
+  if (!focused(machine.leaves).length) {
+    const other = [COUNTED, ...Object.keys(ELECTRONICS)].find(k => focused(ELECTRONICS[k].leaves).length);
+    if (other) { electronics = other; assemble(); sync(); }
+  }
+  applyFocus();
+}
+function applyFocus(move = true) {
+  const tool = SCENES[variant].tools[wanted];
+  focus = new Set(focused(machine.leaves));
   $("focusBar").hidden = !wanted;
   $("focusText").textContent = focus.size ? tool ? `${wanted}: ${tool[1]}` : `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
   if (focus.size) {
     for (const g of focus) hidden.delete(g.path);
     const [first] = focus;
-    unfoldTo(first); syncTree(); rows.get(first).line.scrollIntoView({block: "center"}); frameFocus();
+    unfoldTo(first); syncTree(); rows.get(first).line.scrollIntoView({block: "center"}); if (move) frameFocus();
   } else syncTree();
   draw();
 }
@@ -511,7 +531,8 @@ const sync = () => {
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
 choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
-choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; buildTree(); applyFocus(); });
+choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; assemble(); applyFocus(); });
+choices($("electronics"), Object.keys(ELECTRONICS).map(k => [k, ELECTRONICS[k].name]), k => k === electronics, k => { electronics = k; assemble(); applyFocus(false); });
 choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
 choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
 const degrees = v => `${v}°`.replace("-", "−");
@@ -683,8 +704,8 @@ canvas.addEventListener("pointermove", e => {
 });
 
 new ResizeObserver(draw).observe(view);
-buildTree(); sync(); aim(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
-if (wanted) applyFocus();
+assemble(); sync(); aim(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
+if (wanted) openLink();
 </script>
 </body>
 </html>

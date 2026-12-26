@@ -2,7 +2,7 @@
 
 Every solid of `build_sorter` has to end up in exactly one row. A part that nobody has classified
 stops the build, so the list cannot fall behind the model. Only prices, and what the CAD does not
-model at all (electronics, glue, tape), are written by hand here.
+model at all (wires, guard, glue, tape), are written by hand here.
 """
 
 import json
@@ -20,11 +20,12 @@ from pathlib import Path
 from build123d import Compound, GeomType, Plane
 
 from .analysis import channel_travel, hopper_litres, loading_height
-from .assembly import build_sorter, sub
-from .core import MATERIALS, STOCK_CODE, leaves, own_leaves
+from .assembly import build_sorter, electronics_alone, sub
+from .core import MATERIALS, STOCK_CODE, is_reference, leaves, own_leaves
+from .electronics import BODY, ROWS
 from .export import laser_sheets
 from .feeder import feeder_sheets, tilted_frame
-from .params import FEEDERS, PRESETS, SorterConfig
+from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
 from .thumbs import media, visuals
 
 CATEGORIES = ("2020 extrusion", "Sawn boards", "Laser-cut sheets", "Printed parts", "Fasteners",
@@ -69,7 +70,7 @@ EUR_FILAMENT_PER_KG = {"PLA": 12.0, "PETG": 14.0}
 
 # Small hardware is ordered with a fifth to spare, in the next pack that shops sell
 PACK_SIZES, SPARE = (5, 10, 20, 25, 50, 100), 1.2
-SPARED = {"flanged_bushing", "bearing_608", "axle_shim"}  # and all fasteners
+SPARED = {"flanged_bushing", "bearing_608", "axle_shim", "pcb_standoff"}  # and all fasteners
 
 HEAT = "motor heat or clamp load: PETG, ABS or ASA, not PLA"
 PETG = {  # printed parts that must not creep, and why
@@ -97,6 +98,7 @@ ON_THE_BED = {
 # counted by its first kind.
 BOUGHT = {
     "corner_bracket": ("2020 corner bracket, 25 mm legs", FASTENERS, 0.45, "aluminium, for slot 6"),
+    "pcb_standoff": ("Nylon standoff M3, 8 mm", FASTENERS, 0.08, "clear bore: an M3 × 20 screw goes through plate, standoff and board"),
     "caster_frame": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0,
                      "56 mm high, 42 × 42 mm plate, holes 32 × 32 mm; the pedal locks wheel and swivel. For a tabletop build, bolt a "
                      "10 mm rubber foot to the middle hole of the same corner plates instead: the machine is then 46 mm lower"),
@@ -128,6 +130,18 @@ BOUGHT = {
 # In the box with another kind
 SECOND_HALF = {"caster_wheel": "caster_frame", "turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
 BOARDS = ("feeder_plate", "base_board")
+# Electronic units, by row: (name, EUR, note). Their solids are named in `electronics.ROWS`
+UNITS = {
+    "e_board": ("5-axis stepper control board", 18.0, "SKR 3, MKS TinyBee or Gen-L class: up to 110 × 85 mm with M3 holes 102 × 76 mm apart. Check yours before you cut the plate"),
+    "e_skr_pico": ("BTT SKR Pico, 4 axes, TMC2209 on board", 30.0, "56 × 85 mm; its own servo and PWM pins take the place of the PCA9685"),
+    "e_tmc2209": ("TMC2209 stepper driver", 2.5, "one per motor"),
+    "e_pca9685": ("PCA9685 servo board", 3.0, "for {servos} servos"),
+    "e_opi5": ("Orange Pi 5, 8 GB", 195.0, "100 × 62 mm, M3 holes 94 × 56 mm apart; add a memory card"),
+    "e_minipc": ("Mini-PC, N100 or NUC class", 240.0, "115 × 115 × 42 mm; its VESA plate, M4 screws and power brick come with it"),
+    "e_psu": ("Certified 24 V 120 W external power supply", 30.0, "do not save here. Mean Well GST120A24 class, 167 × 67 × 35 mm, with an IEC C14 inlet"),
+    "e_buck": ("24 V to 5 V converter, 5 A", 3.5, "servos and logic; up to 62 × 36 mm"),
+    "e_usb": ("USB hub and cables", 9.0, "4 ports, up to 95 × 42 mm"),
+}
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw",
          "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot",
          "washer": "flat washer, DIN 125", "penny": "wide washer, DIN 9021"}
@@ -209,6 +223,16 @@ PLACES = ((r"/bin_L\d", "bin_45deg_3mm"), (r"/bin_B_", "bin_{}deg_bottom_3mm"), 
           (r"/hood_\d+/", "hood_3mm"))
 
 
+def own_row(s) -> tuple[str, ...]:
+    """The rows of a solid that is known by its codes or its name alone. A reference silhouette has none."""
+    if s.stock or is_reference(s):
+        return tuple(s.stock)
+    kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(s.kind, s.kind))
+    if not (row := unit_row(kind)) and kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
+        raise ValueError(f"not in the bill of materials: {kind}")
+    return (row or kind,)
+
+
 def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
     """The rows that each of `leaves(sorter)` belongs to, in the same order. A T-slot screw is in two,
     as is a camera ring of V2. Used by the pictures and by the viewer; the quantities are counted apart
@@ -223,8 +247,7 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
     out: list[tuple[str, ...]] = []
     for i, (s, path) in enumerate(zip(parts, _paths(sorter), strict=True)):
         kind, v2 = s.kind, re.fullmatch(r"(C\d)_(\w+)", s.kind)
-        ids = tuple(s.stock)
-        if v2:
+        if v2 and not unit_row(kind):
             channel, what = v2.groups()
             ids = (("v2_nema17",) if what == "nema17" else ("v2_c1_2020_legs",) if (channel, what) == ("C1", "leg")
                    else (f"v2_{channel.lower()}", *(("v2_leds",) if what == "camera_ring" else ())))
@@ -233,11 +256,8 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
             ids = (place.format(cfg.bottom_bin_angle),) if place else ()
             if not place:
                 boards[kind].append((s.volume, i))
-        elif not ids:
-            kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(kind, kind))
-            if kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
-                raise ValueError(f"not in the bill of materials: {kind}")
-            ids = (kind,)
+        else:
+            ids = own_row(s)
         out.append(ids)
     for key, found in boards.items():
         for (_, i), (_, name) in zip(sorted(found), sorted(slots[key]), strict=True):
@@ -276,20 +296,26 @@ def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, 
     return rows, totals, {f.label for faces in sheets.values() for f in faces}
 
 
-def _electronics(steppers: int, servos: int) -> list[dict]:
-    """Not modelled, so listed by hand; the counts that follow from the machine are passed in."""
+def unit_row(kind: str) -> str | None:
+    """The row of a solid of an electronic unit, or of a camera, but not of the ring that holds it."""
+    return next((row for row, name in ROWS.items() if re.match(rf"{name}_(?!ring|mast)", kind)), None)
+
+
+def unit_count(kinds: Counter, row: str) -> int:
+    return sum(n for k, n in kinds.items() if re.fullmatch(f"{ROWS[row]}_{BODY}", k))
+
+
+def _electronics(kinds: Counter) -> list[dict]:
+    """Counted on the model, and after them what it does not contain."""
+    servos = sum(n for k, n in kinds.items() if re.fullmatch(r"servo_\d+", k))
+    rows = [_row(ELECTRONICS, key, name, qty, eur, note=note.format(servos=servos)) for key, (name, eur, note) in UNITS.items()
+            if (qty := unit_count(kinds, key))]
     items = (
-        ("board", "5-axis stepper control board", 1, 18.0, "the choice of board is still open"),
-        ("tmc2209", "TMC2209 stepper driver", steppers, 2.5, "one per motor"),
-        ("pca9685", "PCA9685 servo board", 1, 3.0, f"for {servos} servos"),
-        ("psu", "Certified 24 V 120 W external power supply", 1, 30.0, "do not save here"),
-        ("mains", "Mains lead", 1, 3.0, ""),
-        ("buck", "24 V to 5 V converter, 5 A", 1, 3.5, "servos and logic"),
-        ("usb", "USB hub and cables", 1, 9.0, ""),
+        ("mains", "Mains lead", 1, 3.0, "IEC C13 plug, for the inlet of the power supply"),
         ("wire", "Wire, connectors and sleeves", 1, 10.0, ""),
         ("guard", "Clear guard with interlock switch", 1, 18.0, "before anybody else uses the machine"),
     )
-    return [_row(ELECTRONICS, f"e_{key}", name, qty, eur, note=note) for key, name, qty, eur, note in items]
+    return rows + [_row(ELECTRONICS, f"e_{key}", name, qty, eur, note=note) for key, name, qty, eur, note in items]
 
 
 def _v2_rows(kinds: Counter) -> list[dict]:
@@ -320,19 +346,34 @@ def _v2_rows(kinds: Counter) -> list[dict]:
                          0.228 * EUR_2020_PER_M, spec="ext-2020-c1 (0.68 m total)",
                          note="V2 C1 stand uses commercial 2020 legs; optional M5×16 + T-nut pinning"))
     motors = sum(n for k, n in kinds.items() if re.fullmatch(r"C\d_nema17", k))
-    cameras = sum(n for k, n in kinds.items() if k.endswith("_camera_ring"))
+    rings = sum(n for k, n in kinds.items() if k.endswith("_camera_ring"))
     return rows + [
         _row(V2, "v2_nema17", "NEMA 17 stepper", motors, 9.0, note="one per channel"),
         _row(V2, "v2_bearings", "Channel bearings and small hardware", len(channels), 3.0, "set",
              note="see the V2 bill of materials for the exact parts"),
-        _row(V2, "v2_camera", "USB camera module", cameras, 8.5, note="C2, C3 and C4"),
-        _row(V2, "v2_leds", "24 V LED ring", cameras, 2.5, note="cut from a strip")]
+        _row(V2, "v2_camera", "USB camera module", unit_count(kinds, "v2_camera"), 8.5, note="OV9732 class, 38 × 38 mm; C2, C3 and C4"),
+        _row(V2, "v2_leds", "24 V LED ring", rings, 2.5, note="cut from a strip")]
+
+
+def _hardware_rows(parts: list, kinds: Counter) -> list[dict]:
+    """Screws, nuts and washers, and everything in `BOUGHT`."""
+    rows = []
+    for code, qty in sorted(fasteners(parts).items()):
+        _, _, thread, kind, length = STOCK_CODE.fullmatch(code).groups()
+        rows.append(_row(FASTENERS, code, f"{thread.upper()}{f' × {length}' if length else ''} {HEADS[kind]}", qty,
+                         EUR_FASTENER[kind][{"m5": 1, "m8": 2}.get(thread, 0)], spec=code,
+                         note="cuts its own thread in the holder" if thread == "m2" else ""))
+    for kind, (name, category, eur, note) in BOUGHT.items():
+        qty = sum(n for k, n in kinds.items() if k == kind or re.fullmatch(kind + r"_\d+", k) and kind == "servo")
+        if qty and kind not in SECOND_HALF:
+            rows.append(_row(category, kind, name, qty, eur, note=note))
+    return rows
 
 
 def variant_bom(cfg: SorterConfig) -> dict:
     """Rows and totals for one configuration."""
     sorter = build_sorter(cfg)
-    parts = list(leaves(sorter))
+    parts = [s for s in leaves(sorter) if not is_reference(s)]
     kinds, sample = Counter(s.kind for s in parts), {s.kind: s for s in own_leaves(sorter)}
     laser, laser_totals, laser_kinds = _laser_rows(cfg, sorter)
     rows = []
@@ -364,31 +405,20 @@ def variant_bom(cfg: SorterConfig) -> dict:
                          note=f"No support: {ON_THE_BED[kind]}" + (f". {PETG[kind]}" if kind in PETG else ""), grams_each=round(grams, 1),
                          size_mm=size, fits_235x235=fits, filament=plastic))
 
-    for code, qty in sorted(fasteners(parts).items()):
-        _, _, thread, kind, length = STOCK_CODE.fullmatch(code).groups()
-        rows.append(_row(FASTENERS, code, f"{thread.upper()}{f' × {length}' if length else ''} {HEADS[kind]}", qty,
-                         EUR_FASTENER[kind][{"m5": 1, "m8": 2}.get(thread, 0)], spec=code,
-                         note="cuts its own thread in the holder" if thread == "m2" else ""))
+    rows += _hardware_rows(parts, kinds)
     bought = {re.sub(r"_\d+$", "", k) if k.startswith("servo_") else k for k in kinds}
-    for kind, (name, category, eur, note) in BOUGHT.items():
-        qty = sum(n for k, n in kinds.items() if k == kind or re.fullmatch(kind + r"_\d+", k) and kind == "servo")
-        if qty and kind not in SECOND_HALF:
-            rows.append(_row(category, kind, name, qty, eur, note=note))
-
     v2 = {k for k in kinds if re.match(r"C\d_", k)}
-    counted = {s.kind for s in parts if s.stock} | set(BOARDS) | laser_kinds | set(printed) | set(BOUGHT) | v2
+    counted = {s.kind for s in parts if s.stock} | set(BOARDS) | laser_kinds | set(printed) | set(BOUGHT) | v2 | {k for k in kinds if unit_row(k)}
     if lost := bought - counted:
         raise ValueError(f"not in the bill of materials: {sorted(lost)}")
     rows += _v2_rows(kinds)
-    steppers = sum(n for k, n in kinds.items() if k.endswith("nema17"))
-    servos = sum(n for k, n in kinds.items() if re.fullmatch(r"servo_\d+", k))
-    rows += _electronics(steppers, servos)
+    rows += _electronics(kinds)
     rows += [_row(CONSUMABLES, "c_tape", "PTFE or UHMW-PE tape, 0.13–0.25 mm × 25 mm", 2, 1.5, "m",
                   note="inside of the chute sides and cheeks, next to the flaps"),
              _row(CONSUMABLES, "c_glue", "Wood glue", 1, 3.0,
                   note="tabs of the bins and mouths, deck ribs, locating rings, and the two 6 mm corner plates over each caster"),
              _row(CONSUMABLES, "c_ties", "Nylon zip ties 2.5 × 100 mm (pack of 100)", 1, 2.0, "pack",
-                  note="wires at the chute, power supply and USB hub on the electronics plate; join two or three round the power supply"),
+                  note="wires at the chute; power supply, USB hub and converter on the electronics plate; join two or three round the power supply"),
              _row(CONSUMABLES, "c_threadlocker", "Medium blue threadlocker (Loctite 243-type)", 1, 3.0,
                   note="grub screws of pulley, pinion, cranks and collars, and the motor bolts. Not on nylon locknuts, and keep it off the prints"),
              _row(CONSUMABLES, "c_cyanoacrylate", "Cyanoacrylate adhesive (small tube)", 1, 2.0,
@@ -506,11 +536,39 @@ def comparison(variants: dict[str, dict]) -> list[dict]:
             for name, v in variants.items()]
 
 
+# Host, controller, drivers and servos, and what to know before choosing it
+ELECTRONICS_NOTES = {
+    "laptop_5axis": ("Your own laptop, open on the feeder plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
+                     "The parts list counts this one. Nothing to buy for the host and the easiest to debug, but the laptop has to stay with the machine. "
+                     "It stands 9 cm over the front edge of the plate: put a rubber mat under it."),
+    "opi_5axis": ("Orange Pi 5 on the plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
+                  "Runs without a laptop. One 5 A converter is tight for the host, up to 4 A, and two MG995 servos: measure it, or give the host its own."),
+    "minipc_5axis": ("N100 or NUC class mini-PC on VESA 100", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
+                     "The same x86 software as on a laptop. It brings its own power brick, which is not modelled: one more plug."),
+    "opi_dual_pico": ("Orange Pi 5 on the plate", "2 × BTT SKR Pico on USB", "8 × TMC2209 on board, five in use; servos on the pins of the boards",
+                      "Fewest loose modules and three spare axes, but two boards to keep in step. The converter is as tight as with the other Orange Pi."),
+}
+
+
+def electronics_eur(name: str) -> float:
+    """Of everything in the bill of materials that belongs to one choice of electronics, screws included."""
+    parts = [s for s in leaves(electronics_alone(name)) if not is_reference(s)]
+    kinds = Counter(s.kind for s in parts)
+    return sum(r["total_eur"] for r in [*_hardware_rows(parts, kinds), *_electronics(kinds)])
+
+
+def electronics_configs() -> list[dict]:
+    """The choices for the same plate, and what each costs more than the one in the parts list."""
+    eur = {name: electronics_eur(name) for name in ELECTRONICS_NOTES}
+    return [{"id": name, "name": ELECTRONICS_CONFIGS[name], "delta_eur": round(eur[name] - eur[SorterConfig.electronics], 2),
+             **dict(zip(("host", "controller", "drivers", "note"), notes, strict=True))} for name, notes in ELECTRONICS_NOTES.items()]
+
+
 def full_bom(boms: dict[str, dict]) -> dict:
     """Both machines, their comparison and the step to three upper levels, from `variant_bom` of every entry in CONFIGS."""
     variants = {name: boms[name] for name in PRESETS}
     return {"version": version("tinysorter-cad"), "baseline": "2+1", "estimate": ESTIMATE,
-            "print_g_per_hour": GRAMS_PER_HOUR, "comparison": comparison(variants),
+            "print_g_per_hour": GRAMS_PER_HOUR, "comparison": comparison(variants), "electronics_configs": electronics_configs(),
             "c1_plywood_hopper": C1_PLYWOOD_HOPPER, "variants": variants, "delta_3plus1": _delta(boms["c1_c4"], boms["3+1"])}
 
 

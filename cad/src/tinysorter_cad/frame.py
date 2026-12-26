@@ -15,6 +15,7 @@ from .core import (
 )
 from .chute import plate_holes
 from .drum import BEARING_FIT, CAP_BOSS, MAGNET_PROUD, SUSAN_SPLIT, bearing_z, magnet_top
+from .electronics import ELECTRONICS, TIES, plate_holes as electronics_holes
 from .feeder import plate_bolts
 from .panels import NEMA17_BOLTS, nema17
 from .params import CROSS_BEAM, SorterConfig
@@ -134,28 +135,17 @@ def _casters(cfg: SorterConfig) -> list:
 
 # Electronics and wires ----------------------------------------------------------------
 
-ELECTRONICS = (396.0, 296.0)  # width and height of the mounting plate
 ELECTRONICS_SCREWS = [(10.0, 30.0), (10.0, 215.0), (60.0, 287.0), (220.0, 287.0), (380.0, 287.0)]  # two in the post, three in the top beam
 WIRE_SLOT = (-275.0, -210.0, 22.0, 65.0)  # in the feeder plate: x, y, width and length. A USB-A plug passes
 
 
 def electronics_plate_sketch() -> Face:
-    """Seen from the drum, from the lower corner at the post: a mini-PC on VESA 75 or 100 or, in the same place, a
-    Raspberry Pi 5 or an Orange Pi 5; a control board; and slots for zip ties round the power supply, a USB hub and wires."""
+    """Seen from the drum, from the lower corner at the post. One plate for every host and controller of `electronics.py`: holes for
+    their boards, and slots for zip ties round the power supply, the USB hub, the converter and the wires."""
     wide, high = ELECTRONICS
     notch = [(0, 0), (wide, 0), (wide, high), (24, high), (24, high - 54), (0, high - 54)]  # round a corner bracket
-    cuts = [Pos(x, y) * Circle(2.75) for x, y in ELECTRONICS_SCREWS]
-
-    def holes(x, y, radius, *halves):
-        cuts.extend(Pos(x + sx * a, y + sy * b) * Circle(radius) for (a, b), sx, sy in product(halves, (-1, 1), (-1, 1)))
-
-    holes(96, 185, 2.25, (37.5, 37.5), (50, 50))  # VESA, M4
-    holes(96, 185, 1.6, (29, 24.5), (47, 28))  # Raspberry Pi 5, Orange Pi 5
-    holes(300, 195, 1.6, (29, 24.5), (38, 24.5))  # SKR Pico and other boards of the size of a Raspberry Pi
-    ties = [(x, y) for x in (80, 160) for y in (16, 94)]  # power supply, up to 75 mm wide
-    ties += [(x, y) for x in (270, 340) for y in (29, 81)]  # USB hub
-    ties += [(x, y + d) for x in (205, 380) for y in (130, 190, 250) for d in (-5, 5)]  # wires
-    return (rounded(polygon(notch), 4, *notch) - [*cuts, *(Pos(x, y) * Rectangle(*TIE) for x, y in ties)]).face()
+    cuts = [Pos(x, y) * Circle(r) for x, y, r in [*((*p, 2.75) for p in ELECTRONICS_SCREWS), *electronics_holes()]]
+    return (rounded(polygon(notch), 4, *notch) - [*cuts, *(Pos(x, y) * Rectangle(*TIE) for x, y in TIES)]).face()
 
 
 def _electronics(cfg: SorterConfig) -> list:
@@ -264,6 +254,7 @@ def build_frame(cfg: SorterConfig) -> Compound:
         group("electronics", _electronics(cfg)),
         group("cable_clips", _cable_clips(cfg))])
     RigidJoint("drive", frame, Location((0, 0, 0)))
+    RigidJoint("electronics", frame, Location((0, 0, 0)))
     RigidJoint("chute", frame, Location((cfg.chute_x, 0, 0)))
     RigidJoint("feeder", frame, Location((cfg.chute_x, 0, cfg.feeder_plate_top)))
     return frame

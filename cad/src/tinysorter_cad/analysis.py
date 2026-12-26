@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
 
-from build123d import Compound, GeomType, Location, Plane, Pos, Shape, Solid, Vector, Vertex
+from build123d import BoundBox, Compound, GeomType, Location, Plane, Pos, Shape, Solid, Vector, Vertex
 from nanocct.Bnd import Bnd_OBB
 from nanocct.BRepBndLib import BRepBndLib
 from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt
@@ -17,7 +17,7 @@ from .bins import (
 )
 from .channels import V2_CHANNELS, build_channel, channel_center, exit_angle, laser_stands, travel
 from .chute import hood_throat, open_flap_face
-from .core import MATERIALS, box, cyl, leaves, tube
+from .core import MATERIALS, box, cyl, is_reference, leaves, tube
 from .drum import build_drum, deck_sides, hub, top_collar
 from .export import laser_sheets
 from .feeder import kits, plate_bolts, tilted_frame
@@ -155,7 +155,12 @@ def solid_props(solid: Shape, density: float) -> MassProps:
 
 
 def mass_props(node: Compound) -> MassProps:
-    return sum((solid_props(s, MATERIALS[s.mat].density) for s in leaves(node)), MassProps())
+    return sum((solid_props(s, MATERIALS[s.mat].density) for s in leaves(node) if not is_reference(s)), MassProps())
+
+
+def envelope(sorter: Compound) -> BoundBox:
+    """Of the machine itself, without the laptop that is only drawn for its size."""
+    return Compound([s for s in leaves(sorter) if not is_reference(s)]).bounding_box()
 
 
 def loads(cfg: SorterConfig) -> dict[str, list[MassProps]]:
@@ -692,7 +697,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         case = tipping(cfg, machine + turned, push)
         if worst is None or case["edge_margin_mm"] < worst["edge_margin_mm"]:
             worst = case | {"column_direction_deg": 15 * k}
-    bb = sorter.bounding_box()
+    bb = envelope(sorter)
     spec = upper_spec(cfg, 45)
     sheets = laser_sheets(cfg)
     printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))

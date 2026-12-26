@@ -12,6 +12,8 @@ GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face
 UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
 BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
 FEEDERS = {"c1_c4": "V2 C1–C4", "stave_helical": "Stave helix (removable cap)"}
+ELECTRONICS_CONFIGS = {"none": "None", "laptop_5axis": "Laptop + 5-axis", "opi_5axis": "Orange Pi 5 + 5-axis",
+                       "minipc_5axis": "Mini-PC + 5-axis", "opi_dual_pico": "OPi 5 + 2× SKR Pico"}  # what is on `electronics_plate`
 CROSS_BEAM = 70.0  # y of the two beams under the base board
 MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
 
@@ -19,6 +21,7 @@ MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end st
 @dataclass(frozen=True)
 class SorterConfig:
     feeder: str = "c1_c4"  # one of FEEDERS
+    electronics: str = "laptop_5axis"  # one of ELECTRONICS_CONFIGS
 
     # Sheet and fits
     ply: float = 3.0
@@ -162,6 +165,8 @@ class SorterConfig:
     def __post_init__(self):
         if self.feeder not in FEEDERS:
             raise ValueError(f"unknown feeder {self.feeder!r}")
+        if self.electronics not in ELECTRONICS_CONFIGS:
+            raise ValueError(f"unknown electronics {self.electronics!r}")
         for angle in self.upper_bin_angles:
             if angle not in UPPER_BIN_ANGLES:
                 raise ValueError(f"upper bin angle {angle} not in {UPPER_BIN_ANGLES}")

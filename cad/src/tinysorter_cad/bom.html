@@ -43,6 +43,8 @@
   #matrix tr:last-child > * { border-bottom: 0; }
   #matrix button { min-height: 0; padding: 2px 6px; font-weight: 600; }
   #matrix .best { font-weight: 700; color: #14606b; }
+  #hosts { border: 0; font-size: 14px; } #hosts thead th { font-size: 13px; color: #55636f; } #hosts th, #hosts td { min-width: 110px; } #hosts td:last-child { min-width: 260px; }
+  #hosts tr:last-child > * { border-bottom: 0; } #hosts .hint { color: #14606b; }
   #matrix .hint { white-space: pre; font-weight: 400; color: #55636f; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 10px; margin: 12px 0; }
   .cards section { background: #fff; border: 1px solid #d5dbe1; border-radius: 8px; padding: 10px 12px; }
@@ -74,7 +76,7 @@
     #parts tr { display: grid; grid-template-columns: 32px 1fr auto; border-bottom: 1px solid #e3e8ec; padding: 7px 9px; }
     #parts tr.group { grid-template-columns: 1fr auto auto; column-gap: 8px; background: #f7f9fa; }
     #parts th, #parts td { border: 0; padding: 0 4px 0 0; }
-    .wide::before { content: "Swipe the table to see both →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
+    .wide::before { content: "Swipe the table to see all of it →"; position: sticky; left: 0; padding: 4px 6px; font-size: 12px; color: #55636f; }
     #matrix { font-size: 13px; } #matrix th, #matrix td { padding: 6px; } #matrix th:first-child { min-width: 92px; }
     .unit { display: none; } #parts [data-label]::before { content: attr(data-label) " "; font-size: 12px; color: #55636f; }
     .qty { grid-column: 3; grid-row: 1; } .order { grid-column: 3; grid-row: 2; } .sum { grid-column: 3; grid-row: 3; } .ordersum { grid-column: 3; grid-row: 4; }
@@ -92,6 +94,10 @@
   <div class="wide" tabindex="0" role="region" aria-label="Comparison of both feeders"><table id="matrix"></table></div>
   <div class="cards" id="verdicts"></div>
   <p class="note" id="hopper"></p>
+  <h2 id="electronics">Electronics configurations [E]</h2>
+  <p class="note" id="electronicsNote"></p>
+  <div class="wide" tabindex="0" role="region" aria-label="Electronics configurations"><table id="hosts">
+    <thead><tr><th>Configuration</th><th>Host</th><th>Controller</th><th>Drivers and servos</th><th class="num">EUR [E]</th><th>Notes</th></tr></thead><tbody id="hostRows"></tbody></table></div>
 </main>
 <header id="list"><div>
   <div class="bar top"><h2>Bill of materials</h2></div>
@@ -284,7 +290,7 @@ for (const name of Object.keys(BOM.variants)) {
   const b = add($("variants"), "button", "", BOM.variants[name].short);
   b.type = "button"; b.value = name; b.onclick = () => choose(name);
 }
-function choose(name) { variant = name; fillCategories(); render(); }
+function choose(name) { variant = name; fillCategories(); hosts(); render(); }
 
 // Comparison: one column per feeder, the best figure of a row in bold
 const list = o => Object.entries(o).map(([k, n]) => `${n}× ${k}`).join("\n");
@@ -330,6 +336,19 @@ function compare() {
     + "Beds are 400 × 300 mm. Every new print is laid out to need no support. The cards are judgements: nothing has been built.";
   $("hopper").textContent = BOM.c1_plywood_hopper;
 }
+function hosts() {  // the links open the machine whose list is shown
+  $("hostRows").replaceChildren();
+  for (const c of BOM.electronics_configs) {
+    const tr = add($("hostRows"), "tr"), first = add(tr, "th"); first.scope = "row";
+    add(first, "span", "name", c.name);
+    const link = add(first, "a", "hint", "View in 3D"); link.href = `viewer.html?variant=${variant}&electronics=${c.id}`;
+    link.setAttribute("aria-label", "View in 3D: " + c.name);
+    for (const key of ["host", "controller", "drivers"]) add(tr, "td", "", c[key]);
+    add(tr, "td", "num", c.delta_eur ? (c.delta_eur > 0 ? "+" : "−") + eur(Math.abs(c.delta_eur)) : "baseline"); add(tr, "td", "", c.note);
+  }
+  $("electronicsNote").textContent = "All four fit the same electronics_plate_6mm.dxf, with the same power supply, hub, converter and cameras. "
+    + "The price is the difference to the first one, which the parts list below counts, screws and standoffs included.";
+}
 function fillCategories() {
   const select = $("category"), old = select.value;
   select.replaceChildren(new Option("All categories", ""));
@@ -353,7 +372,7 @@ const d = BOM.delta_3plus1;
 $("deltaNote").textContent = `${d.note} ${d.bins} bins, ${d.eur > 0 ? "+" : ""}${d.eur.toFixed(0)} € [E].`;
 for (const r of d.rows) add($("delta"), "li", "", `${r.qty > 0 ? "+" : "−"}${Math.abs(r.qty)}  ${r.name}`);
 $("estimate").textContent = BOM.estimate;
-compare(); fillCategories(); render();
+compare(); hosts(); fillCategories(); render();
 </script>
 </body>
 </html>

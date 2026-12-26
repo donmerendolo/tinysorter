@@ -37,6 +37,12 @@ MATERIALS = {
     "motor": Material((0.17, 0.18, 0.21), 5600),
     "servo": Material((0.20, 0.33, 0.62), 1600),
     "pcb": Material((0.10, 0.45, 0.25), 1900),
+    "pcb_blue": Material((0.12, 0.30, 0.58), 1900),
+    "psu": Material((0.24, 0.26, 0.30), 1560),
+    "plastic": Material((0.33, 0.38, 0.45), 1190),
+    "nylon": Material((0.93, 0.93, 0.88), 1150),
+    "copper": Material((0.76, 0.46, 0.20), 7000),  # a wound toroid
+    "laptop": Material((0.55, 0.58, 0.63), 900),  # case of a computer, with what is inside
     "chip": Material((0.08, 0.08, 0.09), 1800),
     "magnet": Material((0.80, 0.20, 0.20), 7500),
     "belt": Material((0.10, 0.10, 0.10), 1200),
@@ -88,6 +94,11 @@ def group(label: str, children) -> Compound:
 
 # Bought or bonded units that nobody takes apart: one leaf in the viewer, whatever is inside
 MODULES = frozenset({"as5600_module"})
+
+
+def is_reference(solid: Shape) -> bool:
+    """Drawn for its size only, like the figure of 1.60 m: not bought, not weighed and not part of the machine's envelope."""
+    return solid.kind.startswith("laptop_ref")
 
 
 def leaves(node: Shape, parent: Location | None = None) -> Iterator[Shape]:

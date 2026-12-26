@@ -16,7 +16,8 @@ from math import cos, dist, hypot, radians, sin, sqrt
 from build123d import Compound, Face, Plane, Pos, Vector
 
 from .analysis import PRINT_ORIENTATION
-from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, leaves, locknut, nut, own_leaves, part, profile_2020, t_nut, washer
+from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, is_reference, leaves, locknut, nut, own_leaves, part, profile_2020, t_nut, washer
+from .electronics import PSU, ROWS, plate_face
 from .export import ANGULAR, TOLERANCE, laser_sheets
 from .feeder import kits, tilted_frame
 from .params import SorterConfig
@@ -354,26 +355,9 @@ def _icon(body: str) -> str:
     return f'<g class="icon" transform="scale(5)">{body}</g>'
 
 
-_PCB = '<rect x="{0}" y="{1}" width="{2}" height="{3}" rx="3" fill="#cfe5d6"/>'
-_PINS = '<path d="{}" stroke-dasharray="2 3"/>'
 ICONS = {name: _icon(body) for name, body in {
-    "e_board": _PCB.format(10, 20, 76, 56) + '<rect x="38" y="38" width="20" height="20" fill="#5c6b78"/>'
-        '<path d="M16 27h9v8h-9zM30 27h9v8h-9zM44 27h9v8h-9zM58 27h9v8h-9zM72 27h9v8h-9z" fill="#fff"/>'
-        + _PINS.format("M16 68h64M16 63h64"),
-    "e_tmc2209": _PCB.format(28, 14, 40, 68) + '<path d="M36 32h24v30H36z" fill="#8a97a3"/><path d="M41 32v30M46 32v30M51 32v30M56 32v30"/>'
-        + _PINS.format("M32 18v60M64 18v60"),
-    "e_pca9685": _PCB.format(8, 26, 80, 44) + '<rect x="40" y="34" width="16" height="12" fill="#5c6b78"/>'
-        '<rect x="14" y="32" width="14" height="10" fill="#fff"/>' + _PINS.format("M16 54h64M16 59h64M16 64h64"),
-    "e_psu": '<path d="M12 34h50v30H12z" fill="#cdd5dc"/><path d="M12 34l8-8h50l-8 8zM62 34l8-8v30l-8 8z" fill="#e6eaee"/>'
-        '<path d="M70 44c14 0 0 26 16 26M12 50H4" fill="none"/><path d="M40 38l-9 12h7l-3 10 10-13h-7z" fill="#f2b61c"/>'
-        '<path d="M84 66h6v8h-6z" fill="#5c6b78"/>',
     "e_mains": '<path d="M30 34h26v24l-6 8H36l-6-8z" fill="#5c6b78"/><path d="M36 34V20M50 34V20" stroke-width="4"/>'
         '<path d="M43 66c0 22 34 14 34-6s8-20 14-20" fill="none" stroke-width="3"/>',
-    "e_buck": _PCB.format(12, 28, 72, 40) + '<circle cx="48" cy="48" r="13" fill="#e0a15a"/><circle cx="48" cy="48" r="6" fill="#cfe5d6"/>'
-        '<circle cx="24" cy="48" r="6" fill="#8a97a3"/><circle cx="72" cy="48" r="6" fill="#8a97a3"/>'
-        '<path d="M16 34h5M16 62h5M75 34h5M75 62h5"/>',
-    "e_usb": '<rect x="10" y="36" width="60" height="26" rx="5" fill="#cdd5dc"/><path d="M17 45h9v7h-9zM31 45h9v7h-9zM45 45h9v7h-9z" fill="#5c6b78"/>'
-        '<path d="M70 49c16 0 2 24 18 24" fill="none" stroke-width="3"/><path d="M62 41h2"/>',
     "e_wire": '<g fill="none" stroke-width="3"><path d="M8 30c30 0 30 34 62 34" stroke="#b3261e"/><path d="M8 40c30 0 30 32 62 32" stroke="#1d2733"/>'
         '<path d="M8 50c30 0 30 30 62 30" stroke="#14606b"/></g><path d="M70 58h16v28H70z" fill="#fff"/><path d="M80 64h6M80 72h6M80 80h6"/>',
     "e_guard": '<path d="M14 30l34-14 34 14v38L48 84 14 68z" fill="#d5ebf2"/><path d="M14 30l34 14 34-14M48 44v40" fill="none"/>'
@@ -387,8 +371,6 @@ ICONS = {name: _icon(body) for name, body in {
         '<path d="M74 60c6 9 8 12 8 16a8 8 0 0 1-16 0c0-4 2-7 8-16z" fill="#3c78d8"/>',
     "c_cyanoacrylate": '<path d="M26 40h34l-3 46H29z" fill="#f3f5f7"/><path d="M36 40l4-14h6l4 14z" fill="#f2b61c"/><path d="M43 26V12" stroke-width="3"/>'
         '<path d="M27 54h32l-1 18H28z" fill="#f2b61c"/><path d="M76 40c5 8 7 11 7 14a7 7 0 0 1-14 0c0-3 2-6 7-14z" fill="#d5ebf2"/>',
-    "v2_camera": _PCB.format(20, 20, 56, 56) + '<circle cx="48" cy="48" r="19" fill="#5c6b78"/><circle cx="48" cy="48" r="11" fill="#1d2733"/>'
-        '<circle cx="44" cy="44" r="3" fill="#fff"/><path d="M26 26h1M69 26h1M26 70h1M69 70h1" stroke-width="4"/>',
     "v2_bearings": '<circle cx="36" cy="42" r="26" fill="#cdd5dc"/><circle cx="36" cy="42" r="18" fill="#fff"/><circle cx="36" cy="42" r="10" fill="#cdd5dc"/>'
         '<circle cx="36" cy="42" r="5" fill="#fff"/><path d="M36 28h.1M36 56h.1M22 42h.1M50 42h.1M26 32h.1M46 52h.1M46 32h.1M26 52h.1" stroke-width="6"/>'
         '<path d="M66 54h16v8H66zM70 62h8v24h-8z" fill="#8a97a3"/>',
@@ -400,7 +382,8 @@ UNITS = {
     "caster_frame": r"caster_(frame|wheel)",  # one of the four, see `part_picture`
     "lazy_susan_lower": r"lazy_susan_lower|turntable_upper",
     "as5600_pcb": r"as5600_pcb|as5600_chip",
-    **{f"v2_c{n}": rf"C{n}_(?!nema17|leg).*" + (rf"|C{n}_leg" if n != 1 else "") for n in range(1, 5)},
+    **{f"v2_c{n}": rf"C{n}_(?!nema17|leg|camera_(pcb|lens)).*" + (rf"|C{n}_leg" if n != 1 else "") for n in range(1, 5)},
+    **{row: rf"{name}_(?!ring|mast).*" for row, name in ROWS.items()},
 }
 
 
@@ -417,14 +400,19 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
     if STOCK_CODE.fullmatch(key):
         return (_bar(row["length_mm"]) if key.startswith("2020_") else picture([_fastener(key)], View(PART_TILT))), ""
     if key in UNITS:
-        up = (0, 0, -1) if key == "as5600_pcb" else (0, 0, 1)  # its chip points down
+        # chip and lenses point down, and boards on the electronics plate away from it
+        up = (0, 0, -1) if key in ("as5600_pcb", "v2_camera") else (1, 0, 0) if key in ROWS else (0, 0, 1)
         unit = [s for s in parts if re.fullmatch(UNITS[key], s.kind)]
         if key == "caster_frame":  # frame and wheel stand next to each other in the tree
             unit = unit[:2]
+        elif key in ROWS:
+            unit = unit[:len(unit) // row["qty"]]
         return picture(unit, View(PART_TILT, up)), ""
     if not own:
         raise ValueError(f"no picture for {key}: neither modelled nor drawn")
     up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, -1 if key == "drum_nema17" else 1)))  # its shaft points down
+    if key == "pcb_standoff":
+        up = Vector(1, 0, 0)
     if key == "drive_pinion":  # lies in the frame of the cartridge
         place = kits(cfg)[cfg.feeder].place
         up = (place * Pos(up)).position - place.position
@@ -436,26 +424,22 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
 # Where it goes --------------------------------------------------------------------
 
 def _zones(cfg: SorterConfig, parts: list) -> dict[str, list]:
-    """Roughly where the things go that the model does not have. The electronics bay is 200 x 120 mm."""
+    """Roughly where the things go that the model does not have."""
     def zone(*bounds):
         return part(box(*bounds), "zone", "print")
 
     def like(pattern):
         return [s for s in parts if re.fullmatch(pattern, s.kind)]
 
-    half, z = 330, cfg.base_top
-    bay = zone(-half, -half + 200, -half - 25, -half, z + 30, z + 150)
+    half, face = 330, plate_face(cfg)
+    x, y, z = face.from_local_coords((PSU[0] - 83.5, PSU[1], 17.5))  # the inlet of the power supply
     guard = zone(-half - 20, half + 20, -half - 20, half + 20, 0, cfg.feeder_plate_top)
-    psu = zone(-60, 110, -half - 100, -half - 30, 0, 40)  # on the table, outside of the guard
-    lead = zone(110, half, -half - 70, -half - 60, 0, 10)
-    loom = zone(-half - 5, -half + 15, -half - 25, -half - 5, z + 150, cfg.feeder_plate_top)
-    rotors, rings = like(r"C\d_rotor"), like(r"C\d_camera_ring")
-    return {**dict.fromkeys(("e_board", "e_tmc2209", "e_pca9685", "e_buck", "e_usb"), [bay]),
-            "e_psu": [psu], "e_mains": [psu, lead], "e_wire": [bay, loom], "e_guard": [guard],
+    plug, lead = zone(x - 10, x + 10, y - 50, y, z - 14, z + 14), zone(x - 4, x + 4, y - 58, y - 50, 0, z + 4)  # out past the post and down
+    return {"e_mains": [plug, lead], "e_wire": like("electronics_plate|cable_clip_2020"), "e_guard": [guard],
             "c_tape": like("hood_cheek_(left|right)|chute_upper_side_(left|right)"),
             "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|caster_plate_(upper|lower)"),
             "c_ties": like("chute_upper_side_left|chute_bracket|electronics_plate"), "c_cyanoacrylate": like("magnet_cap"),
-            "c_threadlocker": like("pulley_20t|crank_arm|rod_collar|drum_nema17|drive_pinion"), "v2_bearings": rotors, "v2_camera": rings,
+            "c_threadlocker": like("pulley_20t|crank_arm|rod_collar|drum_nema17|drive_pinion"), "v2_bearings": like(r"C\d_rotor"),
             **{tool: like(kind) for tool, (kind, _) in LOOSE.items()}}
 
 
@@ -491,7 +475,7 @@ def ghost(parts: list[Placed]) -> dict:
     items, order = paint_order([f for p in parts for f in p.facets], 200, spots=())
     paths = [[int(tone), d] for tone, d, _ in _outlines(items, _whole, order)]
     xs, ys = zip(*(_whole(p) for f in items for t in f.corners for p in t))
-    pad = 110  # room for rings, guard and, below, the power supply
+    pad = 110  # room for rings, guard and mains lead
     side = max(max(xs) - min(xs), max(ys) - min(ys)) + 2 * pad
     return {"box": [round((min(xs) + max(xs) - side) / 2), round((min(ys) + max(ys) - side) / 2) + 50, side], "paths": paths}
 
@@ -568,7 +552,7 @@ def visuals(cfg: SorterConfig, sorter: Compound, rows: list[dict], row_ids: list
             where = "the two shims stay in the machine; the four gauges are loose tools"
         out[key] = {"part": image, "where": locator([stands.get(id(s)) or placed(s) for s in solids], not marked[key]), "count": len(marked[key]),
                     "remarks": [remark, where]}
-    return {"ghost": ghost(list(stands.values())), "rows": out}
+    return {"ghost": ghost([stands[id(s)] for s in parts if not is_reference(s)]), "rows": out}
 
 
 def media(machines: dict[str, dict]) -> dict:
