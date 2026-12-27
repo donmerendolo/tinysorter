@@ -1,0 +1,98 @@
+# ADR 0003 · Desktop compact architecture (2-stage feeder, coaxial PG5 drive, graded levels)
+
+- **Status:** `Proposed` *(defines the desktop redesign for CAD `v0.18`, which will model and compare both `desktop_2lvl` (`24` bins) and `desktop_3lvl` (`36` bins) side-by-side before physical prototyping)*
+- **Date:** 2026-12-27
+- **Decider:** project owner
+- **Supersedes:** [ADR 0002](0002-inverted-drum-architecture.md) on form factor, bin levels, feeder stage count, drum drive train, bearings, homing sensors, bin construction, `1×15` beam handling, and Phase-1 electronics scope *(retains ADR 0002's inverted-drum kinematics, zero moving-on-moving rule, untouched V2 C-channel STLs, certified external PSU rule, zero heat-set inserts, zero tapped aluminum, no helical threads in CAD, and non-commercial audience/licensing scope)*
+- **Evidence:** [Sorter V2 audit](../research/01-sorter-v2-audit.md), [inverted drum analysis](../research/03-inverted-drum-architecture-and-cost.md), [real part distributions](../research/04-part-distributions-and-bin-sizing.md), direct STL slicing of unmodified V2 `stator`/`rotor-faceted`/`rotor-finned` meshes `[C]`, and Sorter V2 lab docs (`c-channel-singulation`, `variants`, `usb`, `camera_modes.py`) `[F]`
+
+## Summary
+
+We propose shrinking `tinysorter` from a floor-standing **`682 × 660 × 1,095 mm` (`493 L`)** wheeled cabinet (`v0.17`) into a true **desktop machine (`~455–465 × 395 mm`, `~583–698 mm` tall, `~105–128 L`)** by keeping only what is necessary to sort real robotics LEGO reliably in Phase 1:
+
+1. **Remove the `Ø600` bottom ring:** use a uniform `Ø380 mm` cylinder of flat-cut, folded corrugated cardboard bins (`5–6×` lower inertia, zero `bottom_deck`/`deck_ribs`/`locators`).
+2. **Drop from `3–4` V2 C-channels to `2` (`C3 + C4`):** feed `C3` from a **single-piece, support-free 3D-printed mini helical barrel (`Ø150–160 × 180–190 mm`)** sitting inside the free front-left quadrant of the `454 × 390 mm` top plate. Total motors drop to **`4`**, fitting on **a single `BTT SKR Pico`** running V2's RP2040 firmware natively.
+3. **Replace the GT2 belt drive with a top coaxial `NEMA 17 PG5` (`5:1` planetary) + flexible coupler:** mounted isostatically over **`2 × 6204-ZZ` (or `6204-2RS`) bearings** (`20 × 47 × 14 mm`, stocked at Motedis EU) with **one optical slotted homing sensor** (no `AS5600`, no belt, no tensioner, no `152 g` corner bracket, no `Ø35 mm` bearings).
+4. **Grade bin widths by part length (`≤ 40 mm` small level vs `41–120 mm` / `65–120 mm` wide top entry):** fit **`24` (`desktop_2lvl`) or `36` (`desktop_3lvl`)** bins on `Ø380 mm` while accommodating straight Technic beams up to **`1×15` (`119 × 8 × 7 mm`)** and long axles (`6L–12L`) without touching V2's C-channel STLs.
+5. **Defer Phase-2 polish until bench prototypes validate the mechanics:** no laser-cut wood PCB enclosures, bolted laptop shelf, `5` selectable CAD electronics configurations, Neutrik panel USB port, PSU cradle, swivel casters, or `8` bolted tie saddles in Phase-1 CAD.
+
+## Context
+
+- **Why `v0.17` outgrew its name:** `v0.17` reached `682 × 660 × 1,095 mm`, `30` DXFs, and `874` fasteners (`685` in `c1_c4` + `189` added by the `12`-sheet birch `stave_helical`). Most of that size, part count, and iteration overhead came from solving Phase-2 polish before validating the core machine.
+- **Why `2` C-channels (`C3 + C4`) are justified `[F]`:** V2's `lab/c-channel-singulation` documents that inter-stage `80 mm` drops do the separation and notes *"3 in series (2 likely sufficient; 3 is safety margin)"*. In `lab/variants.md` (*Belt feeder*), two V2 builders already feed a metered belt directly into `C3 → C4` (removing `C1` and `C2`), reporting `~4 PPM` with fewer double feeds than bulk-dumping into `C1`.
+- **Why `1×15` beams (`119 × 8 × 7 mm`) do not require modifying V2 C-channel STLs `[C]`:** In the aggregated robotics dataset ([document 04](../research/04-part-distributions-and-bin-sizing.md)), `98.3%` (`295/300`) of pieces `> 80 mm` are thin straight `8 × 8 mm` beams and axles (`22%` of bulk volume) rather than spheres. Direct slicing of unmodified V2 STL meshes (`stator-323b2d1f94a5.stl`, `rotor-faceted-9885150edbe4.stl`, `rotor-finned-b8986ea64a9d.stl`) shows:
+  - Against the `r = 117.0 mm` stator inner wall, a tangential `1×15` beam requires `24.3 mm` of radial groove (`r_mid_inner = 92.7 mm`). The faceted rotor cone leaves `26.6–35.0 mm` clear at `z = 6–9 mm` (`21.4–24.0 mm` right at `z = 3 mm`).
+  - `C4`'s `5` fins sit `72°` apart (`127 mm` chord at `r = 108 mm`), while a `1×15` beam spans `61.1°`, fitting between adjacent fins.
+  - At the `41–44°` (`81.9–87.7 mm` chord) exit window, a tangential beam can exit nose-first (`8 mm` wide). Only the `80 mm` inter-channel drop (`119 > 80 mm`) and the `C3` `output-guide` require physical validation (and `C3`'s stand height is ours to raise to `100 mm` without altering any V2 STL).
+- **Why `40 mm` is the natural split `[C]`:** Across the aggregated robotics dataset, **`86.3%` of pieces (`69%` of part refs, `57%` of volume)** are `≤ 40 mm` (`79.9%` SPIKE Prime, `86.5%` FLL Challenge, `89.0%` Technic, `87.6%` System). Raising the small-part cutoff from `40` to `48 mm` adds only `+0.7%` of pieces in the robotics sample.
+- **Why `1:1` direct drive fails inertia ratio while `5:1 PG5` solves it `[C]`:** On a `Ø380 mm` cardboard drum (`I = 0.068 kg·m²` in use and `0.104 kg·m²` brim-full on 2 levels; `0.093` and `0.142 kg·m²` on 3 levels), a raw `1:1` NEMA 17 (`J_m ≈ 6×10⁻⁶ kg·m²`) yields an `11,359:1–23,665:1` load-to-rotor inertia ratio (`f_n ≈ 2.0–2.9 Hz`) and a coarse `6.0 mm` full-step rim move (`1.8°`). A coaxial `5:1` planetary NEMA 17 (`PG5`) reduces reflected inertia `25×` (`454:1–947:1`), multiplies torque `5×` (`~1.8–2.0 N·m`, `> 8×` margin at `180° / 3 s` including `~0.04 N·m` bearing drag), and sharpens full-step rim resolution to `1.2 mm` (`0.36°`) at roughly the same hardware cost as belt + pulley + tensioner.
+- **Camera check `[F]`:** V2 jumped from `720p` (`OV9732`) straight to `4K` (`IMX415`) with no documented `1080p` test (`lab/usb.md`, `camera_modes.py`), even though the software lists `1920×1080` and `2560×1440`. Testing a `1080p`/`2K` module on `C4` for ~50–150 Technic shapes is a high-leverage check before committing to `4K`.
+
+## Proposed decision
+
+### Two presets to model and compare in CAD `v0.18`
+
+Both presets share the same `Ø380 mm` drum, `2020` footprint, `C3 + C4` layout, mini helical feeder, coaxial `NEMA 17 PG5` drive, `2 × 6204` bearings, `1 × SKR Pico` electronics, and folded cardboard bins:
+
+| Parameter | `desktop_2lvl` (`24` bins) | `desktop_3lvl` (`36` bins) |
+|---|---|---|
+| Footprint (`X × Y`) | `~455 × 395 mm` | `~465 × 395 mm` |
+| Feeder plate height | `~295 mm` | `~395–410 mm` |
+| Mini-helical loading height | `~430 mm` | `~530–545 mm` |
+| `C3` stator rim / lamp top | `~444` / `~583 mm` | `~544–559` / `~683–698 mm` |
+| Bounding volume | `~105 L` | `~125–128 L` |
+| Level 1 (top, wide direct entry) | `8 × 45°` · `41–120 mm` (`90 mm` tall, `1.01 L` @ `75 mm`) | `8 × 45°` · `65–120 mm` (`85–90 mm` tall, `1.01 L` @ `75 mm`) |
+| Level 2 (middle, `70 mm` chute) | — | `12 × 30°` · `41–64 mm` (`75–80 mm` tall, `0.63 L` @ `75 mm`) |
+| Bottom level (no flap, fail-safe) | `16 × 22.5°` · `≤ 40 mm` (`85 mm` tall, `0.47 L` @ `70 mm`) | `16 × 22.5°` · `≤ 40 mm` (`75–80 mm` tall, `0.47 L` @ `70 mm`) |
+| Chute path below top diverter | Straight `50 × 50 mm` | Stepped `70 → 50 mm` |
+| Fixed servos | `1` (native `SKR Pico` pin) | `2` (`PCA9685` or 2nd PWM pin) |
+| Separate bins for beams & axles | Groups some long axles | All `1×7–1×15` beams & `6L–12L` axles separated |
+| Drum inertia (in use / brim-full) | `0.068` / `0.104 kg·m²` | `0.093` / `0.142 kg·m²` |
+
+### Subsystems
+
+| Subsystem | Decision |
+|---|---|
+| **Drum & bins** | Uniform `Ø380 mm` (`r_in = 42 mm`, `142 mm` usable radial depth), flat `3 mm` birch or plywood shelves (zero `22°` slant, zero hooks). Folded `1.5–3 mm` corrugated cardboard bins (`139 mm` mouth on `45°`, `92 mm` on `30°`, `68 mm` on `22.5°`), laser half-cut scored or knife-scored, hot-glued corners, supported flat on the shelves. |
+| **Top diverter & stepped chute** | One smooth, support-free **FDM transition funnel/diverter** directly under `C4` (avoiding plywood tab-slot snags). The wide top diverter (`1` fixed servo) sends `Level 1` pieces (`1×11/13/15` beams and long parts) straight into the `139 × 142 mm` top bins at `~40°` with **zero vertical shaft**. Only smaller pieces drop into the narrow lower vertical shaft (`50 × 50 mm` in `desktop_2lvl`; stepped `70 → 50 mm` with a second short flap/servo in `desktop_3lvl`). The lowest level always has no flap (power-off fail-safe). |
+| **Feeder** | Untouched V2 **`C3 + C4`** (`200.5 mm` center distance, `117.1 mm` `C4`-to-drop, `~215°` `C4` travel, laser-cut `C3` stand adjustable from `80` to `100 mm` drop without editing V2 STLs) fed by a **single-piece, support-free 3D-printed mini helical barrel** (`Ø150–160 × 180–190 mm`, `~1.4–1.7 L` usable tumble capacity, `~220–250 g` PLA, `45°` internal helix + integrated outer gear, fits `220 × 220 mm` bed) sitting inside the free front-left quadrant of the `454 × 390 mm` top plate (zero overhang). |
+| **Drive & bearings** | Top coaxial **`NEMA 17 PG5`** (`5:1` planetary, `42 × 42 mm`) + **flexible jaw/Oldham coupler** nestled inside the `Ø84 mm` top core / `80 mm` gap beneath `C3` (`0 mm` added height; motor leads exit right beside `C3`/`C4`). Isostatic shaft support on **`2 × 6204-ZZ` (or `6204-2RS`, `20 × 47 × 14 mm`, Motedis EU)**: bottom fixed axial + radial (`~50 mm` base stack: `10 mm` rubber feet + `20 mm` extrusion + `6 mm` board + `14 mm` bearing), top floating axial + fixed radial; flexible coupler transmits torque only. **One slotted optical homing sensor** (no `AS5600`). |
+| **Frame** | Straight-cut 90° `2020` aluminum extrusion (`~5–6 m`, zero tapped holes) on `10 mm` rubber feet (`caster` kits dropped for desktop use). |
+| **Phase-1 electronics** | **`1 × BTT SKR Pico`** (4 axes: mini-helical, `C3`, `C4`, drum `PG5`; native V2 RP2040 firmware; `1` native servo pin, `PCA9685` or 2nd PWM pin for `desktop_3lvl`), `2` USB cameras (`C3` `720p` OV9732 + `C4` `1080p`/`2K` vs `4K` pending test `B4`), `2` PWM-dimmed `24 V` LED rings, `24 → 6 V` servo buck, certified external **`24 V 120 W` PSU** (non-negotiable, `psu_cuts == 0`), existing laptop on the desk beside the machine. Transparent safety guard + interlock remains mandatory before classroom or minor use. |
+| **Deferred to Phase 2** | Laser-cut wood PCB enclosures, bolted laptop shelf, `5` selectable CAD electronics configurations, Neutrik D-type panel USB port, `6 mm` birch PSU cradle, swivel casters, `8` bolted tie saddles, glued birch bin sets. |
+| **Cost reporting** | Headline build-cost totals remain omitted from `README.md` until a physical prototype is built and real vendor quotes, shipping, and laser-cutting costs are verified. `bom.py` unit and pack estimates will be re-audited during `v0.18`. |
+
+### Retained non-negotiable engineering rules
+
+1. Zero cables, sensors, or actuators rotate; continuous 360° drum rotation with no hard stop.
+2. Untouched V2 C-channel STLs (only `C3` and `C4` used).
+3. Certified external `24 V 120 W` PSU stays unmodified (`psu_cuts == 0`).
+4. Zero heat-set inserts, zero tapped or drilled aluminum, zero helical threads modeled in CAD, zero laser-cut PVC, `0 mm²` FDM overhang, `mp_context="spawn"`.
+5. Power-off fail-safe: falling pieces always reach the lowest level.
+
+## Mandatory bench tests before full build
+
+| Test | Question | Pass threshold |
+|---:|---|---|
+| **B1** | Do `1×11 / 1×13 / 1×15` beams (`87–119 × 8 × 7 mm`) and `10–12L` axles pass untouched V2 `C3 → C4` cleanly at `80 mm` drop? | `≥ 19/20` traversals without jamming (if tail hangs during drop, raise `C3` stand to `100 mm` and re-test) |
+| **B2** | Does the single-piece 3D-printed `Ø155 × 185 mm` mini helical meter mixed robotics parts (incl. `1×15`) smoothly into `C3`? | Steady dribble into `C3` without bridging or stalling |
+| **B3** | Do folded cardboard bins (`45°`, `30°`, `22.5°`) + FDM stepped chute (`50 mm` / `70 mm`) catch drops without bouncing out or snagging? | `≥ 19/20` hits in target bin across all levels |
+| **B4** | Does a `1080p`/`2K` module on `C4` match `4K` on ~50–150 Technic parts (`≥ 50%` black + Light Bluish Gray)? | `≥ 95%` classification accuracy |
+| **B5** | Does coaxial `NEMA 17 PG5` + flexible coupler on `2 × 6204-ZZ` index a weighted `Ø380 mm` drum (`5–7 kg`) cleanly? | `180°` in `2.5–3.0 s`, zero missed steps, `< 0.3 s` settling, `±3 mm` rim alignment |
+
+## Accepted risks
+
+| Risk | Why we accept it | Warning sign and mitigation |
+|---|---|---|
+| More double feeds with `2` C-channels (`C3 + C4`) vs `3` | Two V2 builders already run `C3 + C4` with metered input; double feeds route to review instead of jamming | High double-feed rate in `B2`: slow the mini-helical rotation or add a lower baffle/lip |
+| `1×15` tail catches `C3` rim during `80 mm` drop | `119 mm > 80 mm`, though tangential exit clears the bore | Fails `B1`: raise the laser-cut `C3` stand from `80` to `100 mm` (no V2 STL change) |
+| `PG5` planetary backlash (`≤ 1°` ≈ `3.3 mm` at `Ø380`) | Small compared to bin-mouth margins (`50 mm` chute in `68 mm` mouth) | Alignment drift in `B5`: approach bins from one consistent direction on the final step |
+| `PG5` gearbox noise or axial shaft binding | Keeps torque margin `> 8×` and removes belt/tensioner hardware | Binding or noise in `B5`: use a true Oldham/jaw coupler and verify only the bottom `6204` is axially captured |
+| Corrugated cardboard wear over time | Fast, cheap, flat-cut replacement; proven in V2 | Sagging walls after repeated emptying: thicker `3 mm` double-wall flute or switch worn bays to birch |
+| `1080p` camera misses subtle printed tiles or tiny pins | Robotics Technic collections rely on shape + color across ~50–150 refs, not 70k BrickLink tiles | Fails `B4`: upgrade only `C4` to `IMX415 4K` (same lamp mount) |
+
+## Conditions to move to `Accepted`
+
+1. CAD `v0.18` generates, checks, and renders both `desktop_2lvl` and `desktop_3lvl` presets cleanly (`bom.py` re-audited with realistic unit/pack pricing).
+2. Owner picks one preset (`desktop_2lvl` or `desktop_3lvl`) for the first physical build.
+3. Results of bench tests **B1–B5** are recorded in a prototyping report / devlog.

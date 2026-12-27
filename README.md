@@ -45,7 +45,8 @@ Headline build-cost estimates are intentionally omitted until a physical prototy
 | Topic | Document |
 |---|---|
 | CAD model, DXFs, 3D viewer & pytest commands | [`cad/README.md`](cad/README.md) |
-| Architecture decisions & open questions | [ADR 0002 · Inverted drum architecture](docs/adr/0002-inverted-drum-architecture.md) |
+| Active architecture proposal (`v0.18` desktop redesign) | [ADR 0003 · Desktop compact architecture](docs/adr/0003-desktop-compact-architecture.md) |
+| Previous architecture (`v0.17`, superseded by ADR 0003) | [ADR 0002 · Inverted drum architecture](docs/adr/0002-inverted-drum-architecture.md) |
 | Bench tests, kerf calibration & cut list | [Prototyping 01](docs/prototyping/01-v06-bench-tests-and-first-cuts.md) |
 | Physics, sourcing & cost deep-dive | [03 · Architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
 | Real LEGO piece sizes & color contrast | [04 · Part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
