@@ -13,9 +13,9 @@ from build123d import Axis, Compound, Cone, Face, Location, Plane, Pos, RigidJoi
 from .bins import grow
 from .channels import build_channel, channel_center, channel_names, laser_stands, stand
 from .core import MID, MIN, group, part
-from .panels import Kit, disc, oblong, outline, pack
-from .params import SorterConfig
-from .short_helical import SUBPLATE_BOLTS, short_helical, table_sieve, tube_frame
+from .panels import TAB, Kit, disc, facing_y, oblong, outline, pack
+from .params import SorterConfig, polar
+from .short_helical import BACKLASH, SUBPLATE_BOLTS, TEETH, gear, short_helical, table_sieve, tube_frame
 
 
 def kits(cfg: SorterConfig) -> dict[str, Kit]:
@@ -100,6 +100,25 @@ def _template_sheet(cfg: SorterConfig) -> list[Face]:
         face.label = name
         out.append(face)
     return out
+
+
+def calibration_coupon(cfg: SorterConfig, t: float) -> dict[str, Face]:
+    """Tools to cut before anything else, from the same sheet and with the same settings: a strip and a tab that plugs into it. The joint is made
+    by `Kit.join`, like those of the machine: a slot with `dry_fit`, a hole of 3.2 mm and a captured M3 nut; beside it is a hole for an M5.
+    In 3 mm the strip has a slot with `joint_fit` too. In 6 mm there are six teeth of the hoop, to roll on the printed pinion."""
+    kit = Kit(cfg)
+    strip = kit.board("calibration_strip", t, Plane.XY, [(0, 0), (92, 0), (92, 24), (0, 24)])
+    tab = kit.board("calibration_tab", t, facing_y(12 + t / 2), [(2, t), (48, t), (48, t + 24), (2, t + 24)])
+    kit.join(strip, tab, (2, 12, t), (48, 12, t), tabs=(12,), screws=(33,))
+    strip.drill((82, 12, 0), 2.75)
+    if t == cfg.ply:
+        a, b = TAB / 2 + cfg.joint_fit, t / 2 + cfg.joint_fit
+        strip.cut([(62 - a, 12 - b, 0), (62 + a, 12 - b, 0), (62 + a, 12 + b, 0), (62 - a, 12 + b, 0)])
+        return {b.name: b.sketch for b in kit.boards}
+    pitch, teeth = 360 / TEETH, 6
+    wedge = outline([(*polar(r, s * pitch * teeth / 2), 0) for r, s in ((88, -1), (115, -1), (115, 1), (88, 1))])
+    sector = gear(TEETH, BACKLASH, 0.9).rotate(Axis.Z, pitch / 2) & wedge  # cut in the middle of two gaps
+    return {b.name: b.sketch for b in kit.boards} | {"calibration_gear_sector": sector.face().rotate(Axis.Z, 90)}
 
 
 # Laser files of the parts that stay on the feeder plate, by the name of a unit or a board

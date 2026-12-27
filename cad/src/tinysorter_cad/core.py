@@ -72,7 +72,7 @@ def part(shape: Shape, label: str, material: str, stock: tuple[str, ...] = ()) -
 
 # <size>_<kind>[_<length in mm>], as in m3_csk_12, m5_tnut or 2020_620. A fastener is also labelled
 # with its code, so that the viewer and the STEP file say which one goes where. A penny washer is a wide one.
-STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[2358])_(csk|cap|button|grub|nut|locknut|tnut|washer|penny)(?:_(\d+))?")
+STOCK_CODE = re.compile(r"(2020)_(\d+(?:\.\d+)?)|(m[358])_(csk|cap|button|grub|nut|locknut|tnut|washer|penny)(?:_(\d+))?")
 
 
 def child(node: Compound, *path: str) -> Compound:
@@ -94,11 +94,12 @@ def group(label: str, children) -> Compound:
 
 
 # Products that are bought whole and that nobody takes apart, and the row of each in the bill of materials. One of them is one
-# leaf of the viewer and one piece to count, to draw and to focus on, however many solids and colours it is made of. Its
-# screws are not part of it. Both halves of the turntable stay parts of their own, because one of them turns.
+# leaf of the viewer and one piece to count, to draw and to focus on, however many solids and colours it is made of. The
+# screws that mount it are not part of it; the set screw or the centre screw in its bag is.
 MODULES = {
     "caster": "caster", "as5600_module": "as5600_module", "power_supply": "e_psu", "usb_hub": "e_usb", "usb_panel_port": "e_usb_panel",
     "fan_4010_24v": "e_fan", "buck_24v_5v": "e_buck", "buck_servo_6v": "e_buck_servo", "mainboard_5axis": "e_board", "tmc2209": "e_tmc2209",
+    "crank_arm": "crank_arm", "rod_collar": "rod_collar", "servo_horn": "servo_horn", "power_switch": "e_switch_fuse",
     "pca9685": "e_pca9685", "skr_pico": "e_skr_pico", "orange_pi_5": "e_opi5", "mini_pc": "e_minipc",
     "C2_camera": "v2_camera", "C3_camera": "v2_camera", "C4_camera": "v2_camera"}
 
@@ -254,10 +255,11 @@ def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
 # heat-set inserts: every screw ends in a nut, a T-nut or tapped metal.
 # Each size is built once, along +Z from the origin, and only placed after that.
 
-LENGTHS = {3: (3, 5, 6, 8, 10, 12, 16, 20, 25, 30, 35), 8: (20, 25, 30, 35, 40, 50), 5: (8, 10, 12, 14, 16, 20, 25, 30, 40, 50)}
+# Lengths in the drawer: few on purpose, so that every bag is used in many places. All M8 axles take the longest one that any of them needs
+LENGTHS = {3: (8, 10, 12, 16, 20, 30, 35), 5: (8, 12, 16, 25, 50), 8: (40,)}
 NUT_HEIGHT = {3: 2.4, 5: 4.0, 8: 6.5}
 LOCKNUT_HEIGHT = {3: 4.0, 5: 5.0}  # with its nylon ring
-WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0), 8: (8.0, 1.6)}, "penny": {3: (4.5, 0.8)}}  # radius and thickness: DIN 125 and DIN 9021
+WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0), 8: (8.0, 1.6)}, "penny": {3: (4.5, 0.8), 5: (7.5, 1.2)}}  # radius and thickness: DIN 125 and DIN 9021
 
 
 def screw_length(grip: float, d: int = 3, washers: int = 0) -> int:
@@ -322,6 +324,12 @@ def cap_screw(at, toward, length: int, d: int = 3) -> Solid:
     return part(_toward(_socket_head(length, d), at, toward), code, "steel", (code,))
 
 
+def button_screw(at, toward, length: int, d: int = 5) -> Solid:
+    """Button-head screw: head standing on the surface at `at`, shank along `toward`."""
+    code = f"m{d}_button_{length}"
+    return part(_toward(cyl(d / 2, -0.01, length) + cyl(0.95 * d, -0.55 * d, 0), at, toward), code, "steel", (code,))
+
+
 def washer(at, toward, d: int = 3, kind: str = "washer") -> Solid:
     """Flat washer that lies on the surface at `at`, on the side of `toward`."""
     radius, height = WASHER[kind][d]
@@ -341,10 +349,12 @@ def bolted(at, toward, length: int, d: int = 3, grip: float | None = None, flush
     return out
 
 
-def t_slot_bolt(centre, toward, along, seat: float, head: str = "button") -> list:
-    """`t_slot_screw` with a button or cap head on a washer, which lies on wood or print `seat` mm from the centre line."""
-    return [t_slot_screw(centre, toward, along, seat + WASHER["washer"][5][1], head),
-            washer(Vector(*centre) + Vector(*toward) * seat, toward, 5)]
+def t_slot_bolt(centre, toward, along, seat: float, head: str = "button", washers: int = 1) -> list:
+    """`t_slot_screw` with a button or cap head on a washer, which lies on wood or print `seat` mm from the centre line. A second
+    washer takes up a millimetre where a stock length would touch the floor of the slot."""
+    high = WASHER["washer"][5][1]
+    return [t_slot_screw(centre, toward, along, seat + washers * high, head),
+            *(washer(Vector(*centre) + Vector(*toward) * (seat + k * high), toward, 5) for k in range(washers))]
 
 
 def grub_screw(at, toward, length: int, d: int = 3) -> Solid:

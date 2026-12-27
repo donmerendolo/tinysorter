@@ -16,7 +16,7 @@ from build123d import (
 
 from .bins import CORNER, Panel
 from .core import (
-    TIE, bed, bolted, box, cap_screw, countersink, cyl, ease, group, grub_screw, locknut,
+    TIE, bed, bolted, box, cap_screw, countersink, cyl, ease, group, locknut, module,
     part, polygon, prism, rounded, screw_length, t_slot_bolt, tube,
 )
 from .params import SorterConfig
@@ -269,7 +269,7 @@ def _arm(cfg: SorterConfig, hub: tuple[float, float, float], bore: float, label:
     bar = _along((0, 0), way, 0, r, -3, 3) + _disc(3.5, pin.X, pin.Z)
     arm = _solid(bar, y + ARM[0], y + ARM[1]) + _y_cyl(hub[0], 0, 0, y + hub[1], y + hub[2])
     arm -= _y_cyl(bore, 0, 0, y, y + 30) + _y_cyl(1.55, pin.X, pin.Z, y, y + 30)
-    return (part(arm, label, material), cap_screw((pin.X, y + ROD[1], pin.Z), -Y, 12),
+    return (part(arm, f"{label}_lever", material), cap_screw((pin.X, y + ROD[1], pin.Z), -Y, 12),
             locknut((pin.X, y + ARM[0], pin.Z), -Y))
 
 
@@ -324,6 +324,10 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     crank, *joint = _arm(cfg, (5, 4, 17), bore + 0.05, "crank_arm", "aluminium")
     grub = Plane(origin=(0, outer + CRANK_GRUB, 0), z_dir=(-1, 0, 0))
     crank -= grub * cyl(1.5, 0.5, 6)
+    def set_screw(name, at, way):
+        """M3 x 3, sold with the piece that it is in, so it is no row of its own."""
+        return part(Plane(origin=at, z_dir=way) * cyl(1.5, 0, 3), f"{name}_screw", "steel")
+
     # A 3 x 9 x 5 mm shaft collar; it turns inside the open slot of the cheek
     ring = _y_cyl(4.5, 0, 0, -outer - 6, -outer - 1.2) - _y_cyl(bore + 0.05, 0, 0, -90, 0)
     under = Plane(origin=(0, -outer - 3.6, 0), z_dir=(0, 0, -1))
@@ -331,9 +335,8 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     flap = group(f"flap_{level}", [
         part(body, "flap_panel", "print_flap"), part(_d_shaft(bore, D_FLAT, shaft, shaft + SHAFT), "pivot_shaft", "steel"),
         part(_y_cyl(bore, 0, 0, pin - PIN, pin), "pivot_pin", "steel"),
-        part(crank, "crank_arm", "aluminium"), *joint,
-        grub_screw((-D_FLAT, outer + CRANK_GRUB, 0), (-1, 0, 0), 3), part(ring, "rod_collar", "steel"),
-        grub_screw((0, -outer - 3.6, -bore - 0.05), (0, 0, -1), 3)])
+        module("crank_arm", [part(crank, "crank_arm_lever", "aluminium"), set_screw("crank_arm", (-D_FLAT, outer + CRANK_GRUB, 0), (-1, 0, 0))]), *joint,
+        module("rod_collar", [part(ring, "rod_collar_ring", "steel"), set_screw("rod_collar", (0, -outer - 3.6, -bore - 0.05), (0, 0, -1))])])
     RigidJoint("hinge", flap, Location(Plane(origin=(0, 0, 0), x_dir=(0, 0, 1), z_dir=(0, 1, 0))))
     return flap
 
@@ -374,8 +377,9 @@ def _linkage(cfg: SorterConfig, level: int) -> Compound:
             hardware += _csk_and_nut(at, Y, flange + 2.5 - at.Y)
         post = ease(post.solids()[0], bed(post, Axis.Y))
         standoffs.append(part(post, "servo_standoff", "print"))
-    horn = group("horn", [*_arm(cfg, (6, *ARM), 1.55, "servo_horn", "servo"),
-                          cap_screw((0, y + ARM[0], 0), Y, 8)])
+    lever, *joint = _arm(cfg, (6, *ARM), 1.55, "servo_horn", "servo")
+    centre = cap_screw((0, y + ARM[0], 0), Y, 8)  # M3 x 8 from the bag of the servo
+    horn = group("horn", [module("servo_horn", [lever, part(centre, "servo_horn_screw", "steel")]), *joint])
     length = cfg.servo_offset
     rod = _y_cyl(3.5, 0, 0, y + ROD[0], y + ROD[1]) + _y_cyl(3.5, length, 0, y + ROD[0], y + ROD[1])
     rod += Plane(origin=(0, y + sum(ROD) / 2, 0), z_dir=(1, 0, 0)) * cyl(1.25, 0, length)

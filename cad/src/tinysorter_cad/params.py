@@ -113,10 +113,11 @@ class SorterConfig:
     feet: float = 68.0  # 56 mm casters and the two 6 mm corner plates over them; 22 with 10 mm rubber feet instead
     frame_half: float = 320.0  # centre line of the posts
     feeder_plate_thickness: float = 9.0
-    bearing_id: float = 35.0  # 6807
+    bearing_id: float = 35.0  # 6807, one at either end of the shaft
     bearing_od: float = 47.0
     bearing_width: float = 7.0
-    lazy_susan_diameter: float = 200.0
+    thrust_od: float = 52.0  # 51107, with the same bore as the 6807: it carries the drum
+    thrust_height: float = 12.0
     wheel_teeth: int = 188
     pulley_teeth: int = 20
     belt_width: float = 10.0
@@ -236,18 +237,19 @@ class SorterConfig:
         """For the bins of the bottom ring: -15 with 30 deg bins."""
         return -GRID_ORIGIN_DEG - self.bottom_bin_angle / 2
 
-    # base stack: casters and corner plates, extrusion, 6 mm board, 10 mm turntable, wheel (belt + 9 mm)
+    # base stack: casters and corner plates, extrusion, 6 mm board, 10 mm for the foot of the bottom bearings, wheel (belt + 9 mm)
     @property
     def base_top(self) -> float:
         return self.feet + self.ext
 
     @property
-    def turntable_z(self) -> float:
+    def board_top(self) -> float:
+        """Top of the base board, on which the thrust bearing lies."""
         return self.base_top + 6.0
 
     @property
     def wheel_z(self) -> float:
-        return self.turntable_z + 10.0
+        return self.board_top + 10.0
 
     @property
     def wheel_top(self) -> float:

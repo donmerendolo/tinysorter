@@ -228,7 +228,8 @@ def _barrel(kit: Kit, f: Plane) -> None:
     def bolt(k, z, way, *through):
         spot = f.from_local_coords(Vector(*polar(RING_BOLTS[0], 270 - 360 / SIDES * k + RING_BOLTS[1]), z))
         grip = sum(b.t for b in through)
-        kit.bolt(spot, f.z_dir * way, screw_length(grip, washers=1), grip=grip, through=through, flush=True)
+        flush = way > 0  # those behind, under the cap and the thrust rollers. Nothing rolls over the face of the track
+        kit.bolt(spot, f.z_dir * way, screw_length(grip, washers=1 if flush else 2), grip=grip, through=through, flush=flush)
 
     hoop = kit.board("cartridge_gear_hoop", T, _square(f, HOOP_Z), gear(TEETH, BACKLASH, 0.9).cut(bore))
     flange = kit.board("cartridge_flange", T, _square(f, HOOP_Z + T), bayonet(HOOP))

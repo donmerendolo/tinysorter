@@ -34,7 +34,7 @@ CATEGORIES = ("2020 extrusion", "Sawn boards", "Laser-cut sheets", "Printed part
 EXTRUSION, SAWN, LASER, PRINTED, FASTENERS, MOTION, FEEDER, V2, ELECTRONICS, CONSUMABLES = CATEGORIES
 TITLES = {"c1_c4": "V2 bulk feeder C1, then C2–C4 on V2's own legs",
           "stave_helical": "Short lift-off cartridge of birch staves with a removable cap, then V2 C2–C4 on birch stands"}
-TOOLS = ("hub_assembly_gauge", "table_sieve", "drill_template")
+TOOLS = ("hub_assembly_gauge", "table_sieve", "drill_template", "calibration")
 GRAMS_PER_HOUR = 14.0  # net, preparation and slow outer walls included: an assumption
 BED_MM = 235.0
 SHARED = ("feeder_stands", "feeder_subplate", "table_sieve")
@@ -63,9 +63,10 @@ ESTIMATE = ("All prices are rough estimates [E] in EUR, VAT included, for generi
 
 EUR_2020_PER_M = 4.9
 EUR_FASTENER = {"cap": (0.05, 0.10, 0.35), "csk": (0.05, 0.10), "button": (0.05, 0.09), "grub": (0.04, 0.08),
-                "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.08), "tnut": (0.08, 0.12), "washer": (0.01, 0.02, 0.05), "penny": (0.02,)}  # up to M3, M5, M8
+                "nut": (0.02, 0.04, 0.10), "locknut": (0.04, 0.08), "tnut": (0.08, 0.12), "washer": (0.01, 0.02, 0.05), "penny": (0.02, 0.04)}  # up to M3, M5, M8
 EUR_BOARD_PER_M2 = {6: 18.0, 9: 13.0, 12: 17.0}  # by thickness, with offcuts
 EUR_NEST = {3: 1.2, 6: 2.0}  # birch, 400 x 300 mm by thickness, cutting not included
+EUR_OFFCUT = 0.5  # a calibration coupon, up to 100 x 100 mm
 EUR_FILAMENT_PER_KG = {"PLA": 12.0, "PETG": 14.0}
 
 # Small hardware is ordered with a fifth to spare, in the next pack that shops sell
@@ -75,8 +76,9 @@ SPARED = {"flanged_bushing", "bearing_608", "axle_shim", "pcb_standoff"}  # and 
 HEAT = "motor heat or clamp load: PETG, ABS or ASA, not PLA"
 PETG = {  # printed parts that must not creep, and why
     "motor_bracket": HEAT, "tensioner_slide": HEAT, "cable_clip_2020": "its legs snap into the slot, and its arms bend a little as wires go in", "bearing_housing": HEAT, "as5600_holder": HEAT,
-    "top_collar": HEAT, "magnet_cap": HEAT,
-    "drive_wheel_188t": "belt and clamp load; opaque, for the optical sensor",
+    "top_collar": HEAT, "bottom_bearing_housing": "pull of the belt and clamp load", "bottom_collar": "carries the whole drum",
+    "magnet_cap": f"{HEAT}. Its M3 grub screw and nut preferably of brass or nylon: steel beside the magnet bends the field that the encoder reads",
+    "drive_wheel_188t": "belt and clamp load, and the journal of the bottom bearings; opaque, for the optical sensor",
     "flap_panel": "its thin D-shaped socket carries the torque of the servo and must not creep",
     "drive_pinion": "teeth and set screw: PETG, 100 % solid",
 }
@@ -87,6 +89,7 @@ ON_THE_BED = {
     "cable_clip_2020": "on its side, so that legs and arms flex along the layers",
     "bearing_housing": "as it hangs, slab on the bed", "as5600_holder": "upside down, flat top on the bed",
     "top_collar": "upright", "magnet_cap": "upside down, wide end up", "drive_wheel_188t": "flange with the flag on the bed",
+    "bottom_bearing_housing": "as it stands, foot on the bed", "bottom_collar": "flat, either way up",
     "shaft_coupler": "upright, flange on the bed", "shaft_collar": "either way up", "hub_spacer": "standing on end",
     "chute_flange_left": "on end, its L on the bed", "chute_flange_right": "on end, its L on the bed",
     "chute_bracket": "on the face that lies on the chute wall", "flap_panel": "standing on its free edge, with a brim",
@@ -99,7 +102,8 @@ BOUGHT = {
     "corner_bracket": ("2020 corner bracket, 25 mm legs", FASTENERS, 0.45, "aluminium, for slot 6"),
     "pcb_standoff": ("Nylon standoff M3, 8 mm", FASTENERS, 0.08, "clear bore: an M3 × 20 screw goes through plate, standoff and board"),
     "cable_tie_saddle": ("Nylon zip-tie saddle, screw mount, 15 × 10 × 7 mm", FASTENERS, 0.08,
-                         "each with one M3 × 16 countersunk screw through the feeder plate: four under it, for the encoder and the servo converter, and four on top, on the way of the feeder wires to the wire slot"),
+                         "each with one M3 × 16 screw through the feeder plate: four under it, countersunk from above, for the encoder and the servo converter, and four on top, "
+                         "socket heads from below, on the way of the feeder wires to the wire slot"),
     "caster": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0,
                      "56 mm high, 42 × 42 mm plate, holes 32 × 32 mm; the pedal locks wheel and swivel. For a tabletop build, bolt a "
                      "10 mm rubber foot to the middle hole of the same corner plates instead: the machine is then 46 mm lower"),
@@ -107,17 +111,17 @@ BOUGHT = {
     "roller_nema17": ("NEMA 17 stepper, 0.4 N·m", FEEDER, 9.0, "24 mm shaft Ø5; turns the cartridge through the printed pinion"),
     "gt2_belt": ("Closed belt 960-2GT-10", MOTION, 7.0, "480 teeth, 10 mm wide; 950-2GT-10 also fits"),
     "pulley_20t": ("GT2 pulley 20T, 10 mm belt, Ø5 bore", MOTION, 2.5, "with its own set screws"),
-    "bearing_6807": ("Bearing 6807, 35 × 47 × 7 mm", MOTION, 5.0, ""),
-    "lazy_susan_lower": ("Turntable (Lazy Susan) 200 mm, 10 mm high", MOTION, 15.0,
-                         "aluminium; drill four Ø5.5 holes in each ring, countersink the lower ones"),
+    "bearing_6807": ("Radial bearing 6807-2RS, 35 × 47 × 7 mm", MOTION, 5.0, "one at the head of the shaft, one in the drive wheel beside the belt; neither carries weight"),
+    "bearing_51107": ("Thrust ball bearing 51107, 35 × 52 × 12 mm", MOTION, 3.5,
+                      "carries the whole drum, rated 20 kN. The race with the Ø35 bore goes on top, the one with Ø37 on the base board; grease it"),
     "as5600_module": ("AS5600 magnetic encoder board, 23 × 23 mm", MOTION, 2.5, ""),
     "encoder_magnet": ("Magnet Ø8 × 2.5 mm, diametrically magnetised", MOTION, 1.0, "not an axial one"),
     "index_sensor": ("Slotted optical sensor, 4 mm slot, with ears", MOTION, 1.5, ""),
     "servo": ("Servo MG995", MOTION, 4.5, "metal gears"),
-    "servo_horn": ("Servo horn, pin at 16 mm", MOTION, 1.0, "aluminium, 25T, drilled Ø3"),
-    "crank_arm": ("Crank arm for Ø3 rod, pin at 16 mm", MOTION, 1.5, "aluminium, tapped M3 for its grub screw"),
+    "servo_horn": ("Servo horn, pin at 16 mm", MOTION, 1.0, "aluminium, 25T, drilled Ø3. Its M3 × 8 centre screw comes in the bag of the servo"),
+    "crank_arm": ("Crank arm for Ø3 rod, pin at 16 mm", MOTION, 1.5, "aluminium, tapped M3, sold with its M3 × 3 grub screw"),
     "pushrod": ("RC pushrod, 45 mm between eyes", MOTION, 1.5, "Ø3 eyes, for the 16 mm levers"),
-    "rod_collar": ("Shaft collar 3 × 9 × 5 mm", MOTION, 0.6, "tapped M3 for its grub screw; keeps the dowel pin from moving in, and pulls it out"),
+    "rod_collar": ("Shaft collar 3 × 9 × 5 mm", MOTION, 0.6, "sold with its M3 × 3 grub screw; keeps the dowel pin from moving in, and pulls it out"),
     "pivot_shaft": ("Stainless D-shaft Ø3 × 40 mm, flat over its full length", MOTION, 0.6, "2.5 mm over the flat, as sold: nothing to cut or file. Servo side of a flap"),
     "pivot_pin": ("Stainless dowel pin Ø3 × 20 mm", MOTION, 0.15, "free side of a flap, a light press fit in the print"),
     "flanged_bushing": ("Flanged bushing 3 × 7 mm, or 683ZZ bearing", MOTION, 0.5, ""),
@@ -125,15 +129,20 @@ BOUGHT = {
     "axle_shim": ("Shim ring 8 × 12 × 1 mm", FEEDER, 0.1, "touches only the inner ring of the bearing"),
     "friction_tire": ("Rubber ring 42 × 50 × 8 mm", FEEDER, 0.8, "stretched on its birch core"),
 }
-# In the box with another kind, but no module: this half turns with the drum
-SECOND_HALF = {"turntable_upper": "lazy_susan_lower"}
+MAGNETIC = "in magnet_cap preferably brass or nylon, not magnetic: steel beside the encoder magnet adds angular error"
+FASTENER_NOTES = {"m3_grub_8": f"One in drive_pinion, of steel. The one {MAGNETIC}", "m3_nut": f"The one {MAGNETIC}. So too the two on the AS5600 board",
+                  "m3_csk_10": "The two on the AS5600 board preferably brass or nylon as well",
+                  "m8_cap_40": "one length for all five axles; on the rear idlers it stands 14 mm out of its nut, in free air",
+                  "m5_penny": "over the Ø9.5 holes of the base board, in which the bottom bearing housing finds its centre"}
 BOARDS = ("feeder_plate", "base_board")
 # Electronic units, by row: (name, EUR, note). `core.MODULES` says which module is in which row
 UNITS = {
-    "e_board": ("5-axis stepper control board", 18.0, "SKR 3, MKS TinyBee or Gen-L class: up to 110 × 85 mm with M3 holes 102 × 76 mm apart. Check yours before you cut the plate"),
-    "e_skr_pico": ("BTT SKR Pico, 4 axes, TMC2209 on board", 30.0, "56 × 85 mm; its own servo and PWM pins take the place of the PCA9685"),
+    "e_board": ("5-axis stepper control board", 18.0, "SKR 3, MKS TinyBee or Gen-L class: up to 110 × 85 mm with M3 holes 102 × 76 mm apart. Buy it first, and measure its holes and its USB, SD and terminal edges before "
+                "you cut electronics_plate_6mm.dxf. These boards need custom firmware: only the SKR Pico runs that of Sorter V2 as it is. Most have servo PWM pins, which can make the PCA9685 optional"),
+    "e_skr_pico": ("BTT SKR Pico, 4 axes, TMC2209 on board", 30.0, "56 × 85 mm. Two of them inherit the RP2040 firmware of Sorter V2 directly, for steppers and outputs. That firmware drives servos through a PCA9685 on I²C: "
+                   "add one for 3 €, or change it to use the servo pins of the board"),
     "e_tmc2209": ("TMC2209 stepper driver", 2.5, "one per motor"),
-    "e_pca9685": ("PCA9685 servo board", 3.0, "for {servos} servos"),
+    "e_pca9685": ("PCA9685 servo board", 3.0, "for {servos} servos. Optional once your final board is chosen, if it has two free servo PWM pins"),
     "e_opi5": ("Orange Pi 5, 8 GB", 195.0, "100 × 62 mm, M3 holes 94 × 56 mm apart; add a memory card"),
     "e_minipc": ("Mini-PC, N100 or NUC class", 240.0, "115 × 115 × 42 mm; its VESA plate, M4 screws and power brick come with it"),
     "e_psu": ("Certified 24 V 120 W external power supply", 30.0, "do not save here. Mean Well GST120A24 class, 167 × 67 × 35 mm, with an IEC C14 inlet"),
@@ -141,10 +150,17 @@ UNITS = {
     "e_buck_servo": ("24 V to 6 V converter, 5 A (servos)", 3.5,
                      "for {servos} servos alone, so that their peaks never reach the logic. On the chute post, up to 62 × 36 mm; set it to 6 V before you connect a servo"),
     "e_fan": ("Axial fan 40 × 40 × 10 mm, 24 V", 2.5, "under the lid of the controller box, blowing on the stepper drivers; straight from the 24 V supply. Leave its lead 150 mm of slack, so that the lid can be laid aside"),
-    "e_usb": ("USB hub and cables", 9.0, "4 ports, up to 95 × 42 mm. Its lead goes to the back of the panel port with a laptop, and straight to an Orange Pi 5 or a mini-PC. Camera leads of 1.5 to 2.0 m, down through the wire slot"),
-    "e_usb_panel": ("Panel-mount D-type USB coupler (USB-C or USB-B)", 4.0,
-                    "Standard Neutrik D-type cutout (Ø24 mm, 2 × M3 at 19 × 24 mm): choose USB-C or USB-B female-to-female (or USB-A female rear if your hub "
-                    "has a fixed USB-A male pigtail). In standalone SBC / Mini-PC builds, the same cutout accepts an RJ45 Ethernet coupler."),
+    "e_switch_fuse": ("24 V rocker switch KCD1, and inline 2 A fuse", 4.0,
+                      "The master switch, in the +24 V lead between DIN adapter and lever connectors, in a cutout of 19.2 × 13 mm beside the panel USB port. Take one rated 6 A or more at 24 V DC. Its clips are "
+                      "made for thin panels: in 6 mm birch add a drop of hot glue from behind. The fuse holder (blade or 5 × 20 mm, 2 A slow-blow, not modelled) feeds the accessories alone: fan and both converters. "
+                      "Pull the mains plug before you work on the wires"),
+    "e_usb": ("USB 2.0 hub, 4 ports, with 5 V input, and cables", 11.0,
+              "Feed its 5 V input from the 24 to 5 V converter right above it, so that three cameras and the controller never pull the port of the host down; take one that does not feed back into the host. "
+              "Set the cameras to MJPEG, not YUYV: only then do three share the bandwidth of USB 2.0. Up to 95 × 42 mm. Its lead goes to the back of the panel port with a laptop, and straight to an Orange Pi 5 or a mini-PC. Camera leads of 1.5 to 2.0 m, down through the wire slot"),
+    "e_usb_panel": ("Panel-mount D-type USB coupler, USB-B recommended", 4.0,
+                    "Standard Neutrik D-type cutout (Ø24 mm, 2 × M3 at 19 × 24 mm). Take USB-B outside: square, sturdy, within the USB standard and only one way round; inside, USB-A female if your hub "
+                    "has a fixed USB-A lead. Many passive USB-C female-to-female couplers connect in one orientation only: turned by 180° the plug fits and nothing works. "
+                    "USB-C, RJ45 Ethernet and HDMI couplers fit the same cutout."),
 }
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw",
          "nut": "hexagon nut", "locknut": "locknut, nylon ring", "tnut": "T-nut for 2020 slot",
@@ -192,7 +208,7 @@ def fasteners(parts: Iterable) -> Counter:
 
 
 def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[str, int]:
-    """How often each DXF has to be cut for this machine. Gauge, sieve and drill template are tools: once."""
+    """How often each DXF has to be cut for this machine. Gauge, sieve, drill template and calibration coupons are tools: once."""
     names, kinds = list(_nodes(sorter)), Counter(s.kind for s in leaves(sorter))
 
     def nodes(pattern):
@@ -211,7 +227,8 @@ def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[
             "caster_plates_6mm": 1, "electronics_plate_6mm": 1, **dict.fromkeys(electronics_sheets(cfg), 1),
             "bottom_deck_locators_3mm": shared("bottom_deck_locators_3mm", "locator_inner"),
             "deck_ribs_6mm": shared("deck_ribs_6mm", "deck_rib"), "bottom_deck_6mm": kinds["bottom_deck"],
-            "hub_rings_3mm": kinds["hub_ledge"], **dict.fromkeys(feeder_sheets(cfg), 1)}
+            "hub_rings_3mm": kinds["hub_ledge"], **dict.fromkeys(feeder_sheets(cfg), 1),
+            "calibration_3mm": 1, "calibration_6mm": 1}
 
 
 def _paths(node: Compound, path: str = "") -> Iterable[str]:
@@ -236,7 +253,7 @@ def own_row(piece: Piece) -> tuple[str, ...]:
     s, = piece.solids
     if s.stock or is_reference(s):
         return tuple(s.stock)
-    kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(s.kind, s.kind))
+    kind = re.sub(r"^servo_\d+$", "servo", s.kind)
     if not (row := sheet_of(kind)) and kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
         raise ValueError(f"not in the bill of materials: {kind}")
     return (row or kind,)
@@ -290,14 +307,16 @@ def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, 
         size = _sheet_mm(faces)
         fits = size[0] <= 400 and size[1] <= 300
         area = sum(f.area for f in faces) / 1e6
-        gross = 0.12 if fits else ceil(size[0] / 100) * ceil(size[1] / 100) / 100
+        offcut = name.startswith("calibration")
+        gross = ceil(size[0] / 100) * ceil(size[1] / 100) / 100 if offcut or not fits else 0.12
         net[t] += area * qty
-        nests[t] += qty if fits else 0
+        nests[t] += qty if fits and not offcut else 0
         larger[t] += 0 if fits else qty
         rows.append(_row(
-            LASER, name, f"{name}.dxf", qty, EUR_NEST[t] * gross / 0.12, "×",
+            LASER, name, f"{name}.dxf", qty, EUR_OFFCUT if offcut else EUR_NEST[t] * gross / 0.12, "×",
             _sheet_spec(faces, t),
             ("a tool, not a part of the machine; " if name.startswith(TOOLS) else "")
+            + ("cut it first, from the sheet and with the settings of the machine; " if offcut else "")
             + ("fits 400 × 300 mm" if fits else "needs a larger bed, or a router"),
             file=f"{name}.dxf", sheet_mm=[round(v, 1) for v in size], thickness_mm=t, fits_400x300=fits,
             net_m2=round(area * qty, 4), gross_m2=round(gross * qty, 4)))
@@ -327,11 +346,14 @@ def _electronics(kinds: Counter) -> list[dict]:
          "right-angle plug for the inlet of the power supply: it is within 31 mm of the end of the supply, so the lead runs down inside the frame"),
         ("din4_adapter", "Power DIN 4-pin female to screw terminals", 1, 3.0,
          "KPPX-4P / R7B, for the plug of the GST120A24: the certified supply and its lead stay whole. Check the two pins of +24 V and the two of GND with a meter first"),
-        ("wago_24v", "Lever connectors, 5-way, WAGO 221-415", 2, 1.0,
-         "one for +24 V and one for GND: from the adapter to mainboard, fan, 5 V converter, servo converter and the three LED rings"),
-        ("wire", "Wire, connectors and sleeves", 1, 10.0,
-         "16–18 AWG for 24 V to the mainboard, and for 5 V to an Orange Pi 5. Motor leads of 1.5 m for C4, drum and C1. 0.48 m to the AS5600: "
-         "SDA and SCL each twisted with GND, and 2.2 kΩ pull-ups. 24 V and PWM to the servo converter run under the feeder plate, at most 1.35 m"),
+        ("wago_24v", "Lever connectors, 5-way, WAGO 221-415", 4, 1.0,
+         "two bridged for +24 V and two for GND, so 8 free ports on either rail: adapter, mainboard, fan, 5 V converter, servo converter, and spares for the interlock. On the + side the 2 A fuse is the bridge: "
+         "switch and mainboard before it, fan and converters after it. Never the LED rings: they go to a PWM output of the mainboard"),
+        ("wire", "Wire, ferrules, connectors and sleeves", 1, 14.0,
+         "16–18 AWG for 24 V to the mainboard, with bootlace ferrules (punteras) on every strand in a 24 V or 5 V screw terminal; a kit of JST-XH and Dupont connectors, and heat-shrink. "
+         "18 AWG USB-C power pigtail for an Orange Pi 5. The leads on an OV9732 are only 30–50 cm: order it with 2 m. Motor leads of 1.5 m for C4, drum and C1; if a NEMA 17 only buzzes, swap its two middle wires, "
+         "with the power off. 0.48 m to the AS5600: SDA and SCL each twisted with GND. Feed it from the logic voltage of your board: 5 V on I²C kills 3.3 V pins. Many modules have 10 kΩ pull-ups: "
+         "look before you add 2.2 kΩ. 24 V and PWM to the servo converter run under the feeder plate, at most 1.35 m"),
         ("guard", "Clear guard with interlock switch", 1, 18.0, "before anybody else uses the machine"),
     )
     return rows + [_row(ELECTRONICS, f"e_{key}", name, qty, eur, note=note) for key, name, qty, eur, note in items]
@@ -371,7 +393,8 @@ def _v2_rows(kinds: Counter) -> list[dict]:
         _row(V2, "v2_bearings", "Channel bearings and small hardware", len(channels), 3.0, "set",
              note="see the V2 bill of materials for the exact parts"),
         _row(V2, "v2_camera", "USB camera module", module_count(kinds, "v2_camera"), 8.5, note="OV9732 class, 38 × 38 mm; C2, C3 and C4. USB leads of 1.5 to 2.0 m"),
-        _row(V2, "v2_leds", "24 V LED ring", rings, 2.5, note="cut from a strip")]
+        _row(V2, "v2_leds", "24 V LED ring", rings, 2.5, note="cut from a strip. Wire all three to a PWM MOSFET output of the mainboard (HB, HE0 or FAN), "
+             "to dim and switch them by software. Never straight to the 24 V connectors: always at full power they soften PLA and blind the cameras")]
 
 
 def _hardware_rows(parts: list, kinds: Counter) -> list[dict]:
@@ -381,7 +404,7 @@ def _hardware_rows(parts: list, kinds: Counter) -> list[dict]:
         _, _, thread, kind, length = STOCK_CODE.fullmatch(code).groups()
         rows.append(_row(FASTENERS, code, f"{thread.upper()}{f' × {length}' if length else ''} {HEADS[kind]}", qty,
                          EUR_FASTENER[kind][{"m5": 1, "m8": 2}.get(thread, 0)], spec=code,
-                         note="cuts its own thread in the holder" if thread == "m2" else ""))
+                         note=FASTENER_NOTES.get(code, "")))
     for kind, (name, category, eur, note) in BOUGHT.items():
         qty = sum(n for k, n in kinds.items() if k == kind or re.fullmatch(kind + r"_\d+", k) and kind == "servo")
         if qty:
@@ -432,7 +455,7 @@ def variant_bom(cfg: SorterConfig) -> dict:
     rows += _hardware_rows(parts, kinds)
     bought = {re.sub(r"_\d+$", "", k) if k.startswith("servo_") else k for k in kinds}
     v2 = {k for k in kinds if re.match(r"C\d_", k)}
-    counted = {s.kind for s in parts if s.stock} | set(BOARDS) | laser_kinds | set(printed) | set(BOUGHT) | set(SECOND_HALF) | v2 | set(MODULES)
+    counted = {s.kind for s in parts if s.stock} | set(BOARDS) | laser_kinds | set(printed) | set(BOUGHT) | v2 | set(MODULES)
     if lost := bought - counted:
         raise ValueError(f"not in the bill of materials: {sorted(lost)}")
     rows += _v2_rows(kinds)
@@ -469,7 +492,7 @@ PACKS = (
     ("5 × NEMA 17, EU warehouse", r"(v2|roller|drum)_nema17", 20.0, "All five steppers of the machine: four in the feeder and one on the drum"),
     ("5-axis printer mainboard with 5 × TMC2209", r"e_board|e_tmc2209", 26.0,
      "SKR or MKS class, 24–28 €. Check that it has free PWM pins for the servos; the PCA9685 stays in the list until then"),
-    ("3 × OV9732 USB camera with cables, and a plain hub", r"v2_camera|e_usb", 24.0,
+    ("3 × OV9732 USB camera with cables, and a hub with a 5 V input", r"v2_camera|e_usb", 26.0,
      "18–20 € for the cameras. V2 has a 4K IMX415 over C4, so an OV9732 there waits for physical test P5"),
     ("Poplar plywood 3 mm in full sheets of 1220 × 2440 mm", POPLAR, 12.0,
      "For bins, hoods and chute walls. Ask the shop to saw it to 400 × 300 mm. Measure the thickness before cutting the slots"),
@@ -478,7 +501,7 @@ PACKS = (
     ("Birch plywood 6 mm in full sheets", r".*_6mm", 55.0, "For deck, ribs, stands, sub-plate, yokes, hoops and laptop shelf. Pays from the third machine on"),
     ("2020 corner kit, 40 pcs (or 2 × 20): brackets, T-nuts and M5 × 8 screws, and 50 more T-nuts", r"corner_bracket|m5_tnut|m5_button_8", 23.0,
      "The frame takes 32, so 8 are spare, with two T-nuts and two screws each. Boards, drive, drum and casters take the other T-nuts"),
-    ("M3 assortment of screws, nuts and washers", r"m3_(?!grub|locknut|penny).*", 9.0, "Check the lengths against the list, above all M3 × 16, × 20 and × 30"),
+    ("M3 assortment of screws, nuts and washers", r"m3_(?!grub|locknut|penny).*", 9.0, "Check the lengths against the list, above all M3 × 16, × 20, × 30 and × 35"),
     ("10 × bearing 608", r"bearing_608", 3.0, "Only for several machines: one needs five"),
 )
 # Further cuts, each with what it costs otherwise: (name, EUR saved, adult-only prototype, note)
@@ -486,7 +509,7 @@ FURTHER = (
     ("Bins of 3 mm corrugated cardboard", 11.0, False, "Same DXF with wider slots; leaves one sheet of poplar. They wear out"),
     ("Optional advanced cut: 2020 corners screwed into tapped M5 bores, no brackets", 7.0, False,
      "Needs an M5 tap and drilled access holes; the list as it stands needs no tapping at all. The frame is then only as square as the saw cuts"),
-    ("USB hub from the drawer", 5.0, False, "The camera set brings its own cables"),
+    ("USB hub from the drawer", 5.0, False, "Only one with a 5 V input. The camera set brings its own cables"),
     ("No guard and interlock yet", 18.0, True, "Bench tests by an adult alone. NEVER leave the guard out in a classroom"),
 )
 
@@ -563,14 +586,14 @@ def comparison(variants: dict[str, dict]) -> list[dict]:
 # Host, controller, drivers and servos, and what to know before choosing it
 ELECTRONICS_NOTES = {
     "laptop_5axis": ("Your own laptop, open on a shelf over the feeder plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
-                     "The parts list counts this one. Nothing to buy for the host and the easiest to debug, but the laptop has to stay with the machine. "
+                     "The parts list counts this one. The mainboard needs custom firmware. Nothing to buy for the host and the easiest to debug, but the laptop has to stay with the machine. "
                      "Its shelf is bolted to the plate and carries the whole base, with a lip in front so that it cannot slide off."),
     "opi_5axis": ("Orange Pi 5 on the plate", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
                   "Runs without a laptop, under a vented cover of its own. The 5 A converter feeds the host, up to 4 A, and the logic; the servos have their own of 6 V."),
     "minipc_5axis": ("N100 or NUC class mini-PC on VESA 100", "One 5-axis mainboard", "5 × plug-in TMC2209; servos on a PCA9685",
                      "The same x86 software as on a laptop. It brings its own power brick, which is not modelled: one more plug."),
     "opi_dual_pico": ("Orange Pi 5 on the plate", "2 × BTT SKR Pico on USB", "8 × TMC2209 on board, five in use; servos on the pins of the boards",
-                      "Fewest loose modules and three spare axes, but two boards to keep in step. Cover and converters are those of the other Orange Pi."),
+                      "The only choice that runs the RP2040 firmware of Sorter V2 as it is, but for the servos: that firmware wants a PCA9685 for them. Three spare axes, and two boards to keep in step. Cover and converters are those of the other Orange Pi."),
 }
 
 

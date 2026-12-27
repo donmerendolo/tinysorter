@@ -225,7 +225,7 @@ PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
     "cable_clip_2020": (0, 0, 1),
     "motor_bracket": (0, 0, -1), "tensioner_slide": (0, 0, -1), "bearing_housing": (0, 0, 1),
     "as5600_holder": (0, 0, -1), "top_collar": (0, 0, 1), "magnet_cap": (0, 0, -1),
-    "drive_wheel_188t": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1), "hub_spacer": (0, 0, 1),
+    "drive_wheel_188t": (0, 0, 1), "bottom_bearing_housing": (0, 0, 1), "bottom_collar": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1), "hub_spacer": (0, 0, 1),
     "chute_flange_left": (1, 0, 0), "chute_flange_right": (1, 0, 0), "chute_bracket": (1, 0, 0),
     "flap_panel": (0, 0, -1), "servo_standoff": (0, 1, 0),
     "drive_pinion": short.PINION_UP,
@@ -701,7 +701,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
     spec = upper_spec(cfg, 45)
     sheets = laser_sheets(cfg)
     printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))
-               if s.label in ("bearing_housing", "motor_bracket", "tensioner_slide", "top_collar", "magnet_cap", "shaft_coupler")}
+               if s.label in ("bearing_housing", "motor_bracket", "tensioner_slide", "top_collar", "magnet_cap", "shaft_coupler", "bottom_bearing_housing")}
     fdm = fdm_parts(sorter)
 
     def margins(inertia):

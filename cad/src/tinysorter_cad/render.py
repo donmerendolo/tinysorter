@@ -23,8 +23,8 @@ from .bins import bin_solids, payload, upper_spec
 from .channels import channel_center, laser_stands
 from .chute import D_FLAT, hinge, hood_roof, hood_throat, hood_visor, joint_z, tie_heights
 from .core import MATERIALS, STOCK_CODE, box, child, cyl, is_reference, leaves, part
-from .drum import RIM_REACH, WHEEL_RIM, assembly_gauges, bearing_z, deck_sides, hub, magnet_top
-from .electronics import BOARD, BOX, BUCK, COIL, FAN, HOST, HUB, PICOS, PORT, PSU, SERVO_BOLTS, SERVO_BUCK, SERVOS, SHELF, SHELF_BOLTS, plate_face
+from .drum import RIM_REACH, WHEEL_RIM, assembly_gauges, bearing_z, bottom_bearing_z, deck_sides, hub, magnet_top, thrust_z
+from .electronics import BOARD, BOX, BUCK, COIL, FAN, HOST, HUB, PICOS, PORT, SWITCH, PSU, SERVO_BOLTS, SERVO_BUCK, SERVOS, SHELF, SHELF_BOLTS, plate_face
 from .export import edge_segments, laser_sheets
 from .feeder import KEYS_AT, drill_template, plate_bolts
 from .frame import CLIP_AXIS, CLIP_BORE, CLIP_GAP, CLIP_WALL, DECK_SADDLES, HOLDER_SCREWS, SADDLES, WIRE_SLOT, _plan, beside, bracket_z, tensioner_axis, wire_routes
@@ -415,9 +415,10 @@ def detail_cartridge(path: Path) -> Path:
     cfg = PRESETS["stave_helical"]
     sorter = build_sorter(cfg, 0.0)
     drive = {n.label: n for n in sub(sorter, "shaft_and_drive").children}
-    return sheet("Close-ups: closed end, gear and track, baffles, drum motor, guard, casters, electronics and sensor holder  (mm)", [
+    return sheet("Close-ups: cartridge, gear, drum motor, casters, sensor holder, bottom bearings and coupons  (mm)", [
         *_rear_tiles(cfg), *_gear_tiles(cfg), *_baffle_tiles(cfg), ("The only print of the feeder, on the bed", _printed_tile(cfg)),
-        *_motor_tiles(cfg, sorter, drive), *_corner_tiles(cfg, sorter, drive), *_holder_tiles(cfg, drive)], path)
+        *_motor_tiles(cfg, sorter, drive), *_corner_tiles(cfg, sorter, drive), *_holder_tiles(cfg, drive, sub(sorter, "drum")), *_bottom_tiles(cfg, sorter, drive),
+        _sheet_tile(cfg, "calibration_3mm", "DXF, calibration coupon of 3 mm", (100, 100)), _sheet_tile(cfg, "calibration_6mm", "DXF, calibration coupon of 6 mm", (100, 100))], path)
 
 
 def detail_feeder(path: Path) -> Path:
@@ -497,7 +498,7 @@ def detail_feeder(path: Path) -> Path:
     v = View((*way[2], z), -60, 28, 62)
     near = box(way[2][0] - 26, way[2][0] + 26, way[2][1] - 20, way[2][1] + 20, z - 20, z + 20)
     g = shoot(_cut([*plate, *deck], near), [v])[0]
-    callout(g, v, (*way[2], z + 7), "M3 \u00d7 16 from below, flush,\nwasher and nut on the saddle", (330, 90))
+    callout(g, v, (*way[2], z + 7), "M3 \u00d7 16 from below,\nwasher and nut on the saddle", (330, 90))
     return sheet("On the feeder plate: drill template, sub-plate, stands, wires and the room for V2's C1  (mm)", [
         ("Drill template on the feeder plate, from above", a), ("How the template finds the chute opening", b),
         ("The bulk feeder comes off with its sub-plate", c), ("C2 to C4 where both feeders have them, and the room for V2's C1", d),
@@ -627,7 +628,7 @@ def detail_bin(path: Path) -> Path:
     low += [s for s in leaves(sub(sorter, "drum")) if s.label in ("magnet_cap", "encoder_magnet", "top_collar")]
     low += [part((shaft_whole(sorter) & box(-20, 20, -20, 20, zb - 30, zb + 40)), "shaft_2020", "aluminium")]
     up = [s.moved(Location((0, 0, 48))) for n in ("as5600_holder", "as5600_module") for s in leaves(drive[n])]
-    up += [s.moved(Location((0, 0, 48))) for s in leaves(drive["head_screws"]) if s.label.startswith(("m3_nut", "m2"))]
+    up += [s.moved(Location((0, 0, 48))) for s in leaves(drive["head_screws"]) if s.label.startswith("m3_nut")]
     v8 = View((0, 0, zb + 34), -40, 28, 175)
     x = shoot(low + up, [v8])[0]
     callout(x, v8, (30, -16, zb + 66), "holder: spigot, four M3 screws from below,\nnuts captive in its roof", (820, 930))
@@ -714,7 +715,7 @@ def _motor_tiles(cfg: SorterConfig, sorter, drive):
     callout(c, v3, at(centre + 21.2, 12, face - 1.5), "3 mm birch shim", (180, 250))
 
     # cut on the belt axis: the belt between wheel, ribs and bracket
-    drum = [s for s in leaves(sub(sorter, "drum")) if s.label.startswith(("drive_wheel", "deck_rib", "bottom_deck", "turntable"))]
+    drum = [s for s in leaves(sub(sorter, "drum")) if s.label.startswith(("drive_wheel", "deck_rib", "bottom_deck", "bottom_collar"))]
     v4 = View(at(330, 0, foot + 56), 135, 0, 150, (1200, 1000))
     air = shoot(_cut(base + motor + outside + drum, beside(20, 470, -130, 0, foot - 5, foot + 150)), [v4])[0]
     belt_low, belt_top = cfg.belt_z
@@ -761,7 +762,7 @@ def _corner_tiles(cfg: SorterConfig, sorter, drive):
     return [("Belt guard over the drum motor's belt", a), ("Caster under its two bolted corner plates", b), ("Electronics plate, seen from the drum", c)]
 
 
-def _holder_tiles(cfg: SorterConfig, drive):
+def _holder_tiles(cfg: SorterConfig, drive, drum):
     """The holder of the AS5600: from above, from below, and cut through two of its screws."""
     parts = [s for n in ("as5600_holder", "as5600_module", "head_screws") for s in leaves(drive[n]) if "t_slot" not in s.label and s.kind != "m5_washer"]
     housing = [s for n in ("bearing_housing", "bearing_6807") for s in leaves(drive[n])]
@@ -770,7 +771,7 @@ def _holder_tiles(cfg: SorterConfig, drive):
     a = shoot(parts, [v])[0]
     x, y = HOLDER_SCREWS[2]
     callout(a, v, (x, y, top), "M3 nut captive in the roof", (960, 900))
-    callout(a, v, (8.75, 8.75, top + 2), "M2 \u00d7 6 screws hold the board", (900, 90))
+    callout(a, v, (8.75, 8.75, top + 4), "M3 \u00d7 10 from below hold the board", (900, 90))
     callout(a, v, (-25, -20, top), "closed roof, 3 mm", (230, 90))
     v = View((0, 0, top - 6), -52, -48, 92)
     b = shoot([s for s in parts if "csk" not in s.label], [v])[0]
@@ -779,8 +780,41 @@ def _holder_tiles(cfg: SorterConfig, drive):
     v = View((0, y, top - 12), -90, 0, 82)
     c = shoot(_cut(parts + housing, box(-60, 60, y, 60, top - 60, top + 10)), [v])[0]
     callout(c, v, (x, y, top - 1), "nut on a 45\u00b0 seat,\nunder the top", (1010, 90))
-    callout(c, v, (-x, y, top - 25), "M3 \u00d7 30 from below", (230, 930))
-    return [("AS5600 holder from above", a), ("AS5600 holder from below", b), ("Cut through two screws of the holder", c)]
+    callout(c, v, (-x, y, top - 25), "M3 \u00d7 35 from below", (230, 930))
+    turned = [s.moved(Location((0, 0, 0), (0, 0, -45))) for s in [*parts, *housing, *(s for s in leaves(drum) if s.kind in ("magnet_cap", "encoder_magnet"))]]
+    v = View((0, 0, top - 3), -90, 0, 38)
+    d = shoot(_cut(turned, box(-60, 60, 0, 60, top - 30, top + 10)), [v])[0]
+    callout(d, v, (12.4, 0, top + 2.8), "M3 \u00d7 10, washer and nut", (960, 90))
+    callout(d, v, (12.4, 0, top - 2.5), "head flush with the ceiling,\n1 mm over the magnet cap", (900, 930))
+    callout(d, v, (0, 0, top - 4), "magnet", (250, 930))
+    return [("AS5600 holder from above", a), ("AS5600 holder from below", b), ("Cut through two screws of the holder", c),
+            ("Cut through the two screws of the AS5600 board", d)]
+
+
+def _bottom_tiles(cfg: SorterConfig, sorter, drive):
+    """The two bearings under the drive wheel: cut on the axis of the drum, across the corner of the foot, and apart."""
+    still = [*leaves(drive["bottom_bearings"]), *(s for s in leaves(drive["base_bolts"]) if s.kind.startswith("m5")),
+             next(s for s in leaves(sub(sorter, "frame")) if s.kind == "base_board")]
+    square = Location((0, 0, 0), (0, 0, -cfg.upper_index_deg))  # the drum as it stands at 0 deg
+    turning = [s.moved(square) for s in leaves(sub(sorter, "drum")) if s.kind in ("drive_wheel_188t", "bottom_collar")]
+    shaft = part(shaft_whole(sorter).moved(square) & box(-20, 20, -20, 20, 0, cfg.deck_top - 2), "shaft_2020", "aluminium")
+    top, low = thrust_z(cfg), bottom_bearing_z(cfg)
+    v = View((0, 0, 110), -90, 0, 80)
+    a = shoot(_cut([*still, *turning, shaft], box(-70, 70, 0, 80, 80, 140)), [v])[0]
+    callout(a, v, (-22, 0, top - 2), "51107, carries the drum:\nupper race turns, lower one stands", (260, 860))
+    callout(a, v, (20.5, 0, low + 4), "6807-2RS, beside the belt:\npull of the belt only", (960, 860))
+    callout(a, v, (18.5, 0, top + 0.6), "bottom_collar, 1.2 mm: on the inner ring only", (780, 950))
+    callout(a, v, (-15, 0, 112), "journal, one with the wheel", (260, 70))
+    callout(a, v, (29, 0, 106), "bottom_bearing_housing", (980, 70))
+    turned = [s.moved(Location((0, 0, 0), (0, 0, -45))) for s in [*still, *turning, shaft]]
+    v = View((30, 0, 104), -90, 0, 62)
+    b = shoot(_cut(turned, box(-20, 85, 0, 80, 80, 140)), [v])[0]
+    callout(b, v, (45.25, 0, 90), "M5 \u00d7 16 from below, nut held in the foot", (860, 930))
+    callout(b, v, (49.2, 0, 91), "\u00d89.5 hole in the board under a wide washer:\n2 mm each way to centre on the drum", (900, 60))
+    lift = {"drive_wheel_188t": 95, "bottom_collar": 32, "bearing_6807": 48, "bottom_bearing_housing": 18, "bearing_51107": 0}
+    v = View((0, 0, 162), -60, 22, 185)
+    c = shoot([s.moved(Location((0, 0, lift[s.kind]))) for s in _cut([*still, *turning], box(-120, 120, 0, 120, 60, 140)) if s.kind in lift], [v])[0]
+    return [("Bottom bearings, cut on the axis of the drum", a), ("The same across a corner of the foot", b), ("Apart: bearing, housing, collar, bearing, wheel", c)]
 
 
 def shaft_whole(sorter):
@@ -935,7 +969,7 @@ def detail_chute(path: Path) -> Path:
     # The closed flap with its pivots pulled out, and a cut through the socket of the D-shaft
     xc, zc1 = cfg.chute_x + hinge(cfg, 1)[0], hinge(cfg, 1)[1]
     flap = parts["flap_1"]
-    pulled = [s.moved(Pos(0, {"pivot_shaft": 45, "pivot_pin": -26, "rod_collar": -26, "crank_arm": 10}.get(s.kind, 0), 0))
+    pulled = [s.moved(Pos(0, next((d for k, d in (("pivot_shaft", 45), ("pivot_pin", -26), ("rod_collar", -26), ("crank_arm", 10)) if s.kind.startswith(k)), 0), 0))
               for s in flap if not STOCK_CODE.fullmatch(s.kind)]
     v15 = View((xc, 8, zc1 + 34), 208, 14, 165)
     s6 = shoot(pulled, [v15])[0]
@@ -1066,9 +1100,10 @@ def detail_electronics(path: Path) -> Path:
 
     v = View(at(PORT[0], PORT[1] + 25, -6), 205, 18, 230)
     hub = [s for s in units if not s.kind.startswith("m3")] + [s for s in leaves(electronics) if s.kind.startswith(("usb_panel", "laptop"))]
-    p = shoot([*hub, *(s for s in units if s.kind == "m3_csk_16"), *(s for s in leaves(frame) if s.kind in ("post", "top_beam", "electronics_plate", "feeder_plate"))], [v])[0]
-    callout(p, v, at(*PORT, -9), "usb_panel_port: USB-C, flush screws,\nin a standard D-type cutout", (330, 900))
-    tiles.append(("Panel USB port under the laptop, from outside the machine", p))
+    p = shoot([*hub, *(s for s in units if re.fullmatch("m3_(csk|cap)_16", s.kind)), *(s for s in leaves(frame) if s.kind in ("post", "top_beam", "electronics_plate", "feeder_plate"))], [v])[0]
+    callout(p, v, at(*PORT, -9), "usb_panel_port, drawn with USB-C;\nUSB-B is the safer choice", (330, 900))
+    callout(p, v, at(*SWITCH, -9), "24 V master switch, KCD1", (900, 160))
+    tiles.append(("Panel USB port and 24 V switch under the laptop, from outside the machine", p))
 
     laptop = [s for s in leaves(electronics) if is_reference(s)]
     boards = [s for s in leaves(frame) if s.kind in ("feeder_plate", "electronics_plate")]
@@ -1119,14 +1154,14 @@ def _cover_tiles(cfg: SorterConfig, at, middle, on_the_plate) -> list:
     a = shoot(plate + on_the_plate(node), [v])[0]
     (u, w), us = FAN, BOX[0]
     callout(a, v, at(u, w, 50), "4010 fan, 24 V, blows\non the drivers", (1010, 90))
-    callout(a, v, at(us[0] + 4.7, 98, 50), "4 \u00d7 M3 \u00d7 12, flush,\nopen each lid from the front", (420, 945))
+    callout(a, v, at(us[0] + 4.7, 98, 50), "4 \u00d7 M3 \u00d7 12 on washers\nopen each lid from the front", (420, 945))
     callout(a, v, at(232, 125, 50), "vents 4 mm wide", (960, 960))
     callout(a, v, at(HOST[0], HOST[1] + 10, 33), "opi_cover", (290, 130))
     callout(a, v, at(154, 185, 12), "Ethernet and USB", (300, 700))
 
     names = ("controller_box", "opi_cover")
     lids = [s for n in names for s in leaves(child(node, n)) if s.kind.endswith("_lid") or s.kind.startswith("fan")]
-    screws = [s for n in names for s in leaves(child(node, n)) if s.kind == "m3_csk_12"]
+    screws = [s for n in names for s in leaves(child(node, n)) if s.kind == "m3_cap_12"]
     walls = [s for n in names for s in leaves(child(node, n)) if s.kind.startswith(names) and not s.kind.endswith("_lid") or s.kind == "m3_nut" and s.center().X < at(0, 0, 45)[0]]
     v = View(at(215, 165, 50), 40, 24, 430)
     b = shoot([*plate, *on_the_plate(node, False), *walls, *(s.moved(Pos(110, 0, 0)) for s in lids), *(s.moved(Pos(150, 0, 0)) for s in screws)], [v])[0]
@@ -1201,7 +1236,7 @@ def _supply_tile(cfg: SorterConfig, at):
     callout(image, v, at(PSU[0], 17.5, 32), "psu_cradle, 6 mm birch, no glue", (420, 960))
     callout(image, v, at(x - 20, y - 24, 5), "coil of the 24 V lead,\ntwo zip ties", (770, 880))
     callout(image, v, at(HUB[0] + 33, -5, 9), "35 mm and more\nfor USB plugs", (1080, 900))
-    callout(image, v, at(145, 110, 0), "ties for the DIN adapter\nand two WAGO 221-415", (560, 120))
+    callout(image, v, at(145, 110, 0), "ties for the DIN adapter\nand four WAGO 221-415", (560, 120))
     return image
 
 

@@ -16,7 +16,7 @@ from math import cos, dist, hypot, radians, sin, sqrt
 from build123d import Compound, Face, Location, Plane, Pos, Vector
 
 from .analysis import PRINT_ORIENTATION
-from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, is_reference, locknut, nut, own_pieces, part, pieces, profile_2020, t_nut, washer
+from .core import MATERIALS, STOCK_CODE, box, button_screw, cap_screw, csk_screw, cyl, grub_screw, is_reference, locknut, nut, own_pieces, part, pieces, profile_2020, t_nut, washer
 from .electronics import PSU, plate_face
 from .export import ANGULAR, TOLERANCE, laser_sheets
 from .feeder import kits, tilted_frame
@@ -29,7 +29,9 @@ TINY, SMALL = 45, 110  # mm across: an instance gets a dot, a cluster gets rings
 NOT_MODELLED, ZONE = "not in 3D CAD", "approx. zone (not modeled)"
 # Loose tools are not in the machine: the part that each is used on, and a remark
 LOOSE = {"table_sieve_3mm": ("cartridge_gear_hoop", "loose tool, used on the cartridge"),
-         "drill_template_3mm": ("feeder_plate", "loose tool, laid on the feeder plate")}
+         "drill_template_3mm": ("feeder_plate", "loose tool, laid on the feeder plate"),
+         "calibration_3mm": ("chute_upper_side_left", "loose tool, cut first: fits of every 3 mm sheet"),
+         "calibration_6mm": ("bottom_deck", "loose tool, cut first: fits of every 6 mm sheet, and the teeth of the cartridge")}
 
 Point = tuple[float, float, float]
 
@@ -328,8 +330,6 @@ def _fastener(code: str):
     """The fastener on its own, head up. The model has a T-slot screw and its nut as one solid."""
     _, _, thread, kind, length = STOCK_CODE.fullmatch(code).groups()
     d, length, down = int(thread[1]), int(length or 0), ((0, 0, 0), (0, 0, -1))
-    if kind == "button":
-        return part(cyl(d / 2, -length, 0.01) + cyl(0.95 * d, 0, 0.55 * d), code, "steel")
     if kind == "tnut":
         return part(t_nut() - cyl(d / 2, 0, 10), code, "steel")
     if kind == "nut":
@@ -338,7 +338,7 @@ def _fastener(code: str):
         return washer((0, 0, 0), (0, 0, 1), d, kind)
     if kind == "locknut":
         return locknut((0, 0, 0), (0, 0, 1), d)
-    return {"csk": csk_screw, "cap": cap_screw, "grub": grub_screw}[kind](*down, length, d)
+    return {"csk": csk_screw, "cap": cap_screw, "button": button_screw, "grub": grub_screw}[kind](*down, length, d)
 
 
 def _bar(length: float) -> str:
@@ -384,13 +384,12 @@ ICONS = {name: _icon(body) for name, body in {
 
 # Rows that are more than one piece of the tree, by the kinds of their solids: patterns for `re.fullmatch`
 UNITS = {
-    "lazy_susan_lower": r"lazy_susan_lower|turntable_upper",
     **{f"v2_c{n}": rf"C{n}_(?!nema17|leg|camera_(pcb|lens)).*" + (rf"|C{n}_leg" if n != 1 else "") for n in range(1, 5)},
 }
 # Which side of a piece is up in its picture, where it is not +z: chips and lenses point down, and so do motor and saddle.
 # Whatever else is on the electronics plate faces the drum, and the panel port the other way
 UP = {**dict.fromkeys(("as5600_module", "v2_camera", "drum_nema17", "cable_tie_saddle"), (0, 0, -1)), "pcb_standoff": (1, 0, 0),
-      "e_buck_servo": (0, 1, 0), "e_usb_panel": (-1, 0, 0)}
+      "e_buck_servo": (0, 1, 0), "e_usb_panel": (-1, 0, 0), "e_switch_fuse": (-1, 0, 0)}
 
 
 def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[str, str]:
@@ -438,11 +437,11 @@ def _zones(cfg: SorterConfig, parts: list) -> dict[str, list]:
     guard = zone(-half - 20, half + 20, -half - 20, half + 20, 0, cfg.feeder_plate_top)
     plug, lead = zone(x - 10, x + 10, y - 28, y, z - 14, z + 14), zone(x - 4, x + 4, y - 24, y - 16, 0, z - 14)  # a right-angle plug, and down inside the frame
     return {"e_mains": [plug, lead], "e_wire": like("electronics_plate|cable_clip_2020|cable_tie_saddle"), "e_guard": [guard],
-            "e_din4_adapter": [on_plate(180, 110, 45, 14, 14)], "e_wago_24v": [on_plate(110, 100, 30, 9, 19), on_plate(110, 111, 30, 9, 19)],
+            "e_din4_adapter": [on_plate(180, 110, 45, 14, 14)], "e_wago_24v": [on_plate(u, v, 30, 9, 19) for u in (100, 132) for v in (100, 111)],
             "c_tape": like("hood_cheek_(left|right)|chute_upper_side_(left|right)"),
             "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|laptop_lip"),
             "c_ties": like("chute_upper_side_left|chute_bracket|electronics_plate|cable_tie_saddle|servo_buck_mount"), "c_cyanoacrylate": like("magnet_cap"),
-            "c_threadlocker": like("pulley_20t|crank_arm|rod_collar|drum_nema17|drive_pinion"), "v2_bearings": like(r"C\d_rotor"),
+            "c_threadlocker": like("pulley_20t|crank_arm_.*|rod_collar_.*|drum_nema17|drive_pinion"), "v2_bearings": like(r"C\d_rotor"),
             **{tool: like(kind) for tool, (kind, _) in LOOSE.items()}}
 
 
@@ -554,7 +553,7 @@ def visuals(cfg: SorterConfig, sorter: Compound, rows: list[dict], row_ids: list
             raise ValueError(f"no place in the machine for {key}")
         where = "" if marked[key] else LOOSE.get(key, ("", ZONE))[1]
         if key == "hub_assembly_gauge_3mm":
-            where = "the two shims stay in the machine; the four gauges are loose tools"
+            where = "the three shims stay in the machine; the four gauges are loose tools"
         out[key] = {"part": image, "where": locator([stands.get(id(s)) or placed(s) for s in solids], not marked[key]), "count": len(marked[key]),
                     "remarks": [remark, where]}
     return {"ghost": ghost([stands[id(s)] for s in parts if not is_reference(s)]), "rows": out}

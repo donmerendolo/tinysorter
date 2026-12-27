@@ -249,7 +249,7 @@ class Kit:
     def axle(self, board: Board, at, outward, nuts: int = 0, shims: int = 1) -> float:
         """M8 bolt square through a board, which carries a 608 beside it: `at` is on that face. With `nuts` one of them
         clamps the bolt to the board, any other only fills, and the bolt ends in one more nut behind the bearing; without,
-        its head is there. A flat washer lies under the head and every nut that clamps, and a shim ring keeps it off the
+        its head is there. All bolts are of one length, so that of a short stack stands further out of its last nut. A flat washer lies under the head and every nut that clamps, and a shim ring keeps it off the
         shield of the bearing. Returns how far from the board the bearing starts."""
         at, outward, flat = Vector(*at), Vector(*outward).normalized(), WASHER["washer"][8][1]
         high, back = NUT_HEIGHT[8], at - outward * board.t

@@ -27,7 +27,7 @@ from build123d import (
 
 from .bins import grow
 from .channels import channel_center
-from .core import bolted, box, child, countersink, csk_screw, cyl, group, locknut, module, part, t_slot_bolt, tube, washer
+from .core import bolted, box, child, countersink, csk_screw, cyl, group, locknut, module, part, prism, t_slot_bolt, tube, washer
 from .panels import TAB, Board, Kit, facing_x, facing_y, oblong, outline, pack
 from .params import SorterConfig
 
@@ -46,6 +46,8 @@ TIES += [(186.0, v + d) for v in BOX_WAYS["left"] for d in (-5, 5)]  # wires on 
 TIES += [(COIL[0], COIL[1] + s * COIL_R + d) for s in (-1, 1) for d in (-5, 5)]
 TIES += [(u, 110.0 + d) for u in (110.0, 180.0) for d in (-10, 10)]  # lever connectors and adapter of the 24 V, which are not modelled
 PORT, PORT_BORE, PORT_SCREWS = (180.0, 218.0), 12.0, (9.5, 12.0)  # Neutrik D-type cutout: middle, radius, and from there to its two M3 screws
+# Master switch beside it: middle and size of the cutout for a rocker of the KCD1 type, under the hand from outside and clear of covers and beam behind and above
+SWITCH, SWITCH_CUT = (176.0, 255.0), (19.2, 13.0)
 STANDOFF, PCB = 8.0, 1.6  # height of a nylon standoff, and thickness of every board
 CARRIERS = [-36.0 + 18 * i for i in range(5)]  # u of the driver sockets, from the middle of the mainboard
 
@@ -133,6 +135,15 @@ def _usb_panel_port(ply: float) -> list:
     barrel -= oval(10.4, 4.8, -ply - 1, 0) + oval(9, 3.4, back - 7, back + 1)
     barrel += oval(6.6, 0.8, front + 1.5, 0.5) + oval(6.6, 0.8, back - 7.5, back - 1)  # tongues
     return [("case", "psu", flange), ("barrel", "chip", barrel), ("shell", "steel", oval(10.4, 4.8, front + 1, 0) - oval(9, 3.4, front, 1))]
+
+
+def _power_switch(ply: float) -> list:
+    """Snap-in rocker switch KCD1 with a bezel of 21 x 15 mm on the outer face of the plate, its two tabs towards the drum."""
+    (a, b), out = (v / 2 - 0.1 for v in SWITCH_CUT), -ply - 2
+    bezel = box(-10.5, 10.5, -7.5, 7.5, out, -ply) - box(-8.5, 8.5, -5.5, 5.5, out - 1, 0)
+    rocker = prism([(-8.4, -ply), (8.4, -ply), (8.4, out - 0.5), (0, out - 1), (-8.4, out - 3.5)], Plane.XZ, 5.4, both=True)
+    tabs = [("tab", "steel", box(x - 0.4, x + 0.4, -3.1, 3.1, 8, 16)) for x in (-3.5, 3.5)]
+    return [("body", "chip", box(-a, a, -b, b, -ply, 8)), ("bezel", "chip", bezel), ("rocker", "plastic", rocker), *tabs]
 
 
 def _buck() -> list:
@@ -236,7 +247,7 @@ def _vents(board: Board, spots, a: float, b: float, along: str = "y") -> None:
 
 def _cover(kit: Kit, base: Board, name: str, x, y, high: float, at, sides, ends: dict, corner, tab=(TAB, TAB)) -> dict[str, Board]:
     """Four walls on `base`, whose face is z = 0, and a lid; x and y are the outside of the lid. Nothing is glued: the walls stand
-    with tabs in closed slots of base, lid and one another, `LIP` inside the edge. Countersunk screws, at the places `at` along the
+    with tabs in closed slots of base, lid and one another, `LIP` inside the edge. Socket-head screws on washers, at the places `at` along the
     left and right wall, hold these to the base from behind and the lid to them from the front. The other two walls are locked
     between them, with the lid off too. `sides` and `ends` are the places of the tabs at base and lid, `tab` their
     lengths, and `corner` the height and length of those between walls."""
@@ -248,7 +259,7 @@ def _cover(kit: Kit, base: Board, name: str, x, y, high: float, at, sides, ends:
     b = {k: kit.board(f"{name}_{k}", t, *v) for k, v in walls.items()}
     for other, z in ((base, 0), (b["lid"], inner)):
         for k, sx in (("left", a0 + t / 2), ("right", a1 - t / 2)):
-            kit.join(other, b[k], (sx, y0, z), (sx, y1, z), tabs=[v - y0 for v in sides], screws=[v - y0 for v in at], flush=True, tab=tab[0])
+            kit.join(other, b[k], (sx, y0, z), (sx, y1, z), tabs=[v - y0 for v in sides], screws=[v - y0 for v in at], tab=tab[0])
         for k, ey in (("bottom", b0 + t / 2), ("top", b1 - t / 2)):
             kit.join(other, b[k], (x0, ey, z), (x1, ey, z), tabs=[u - x0 for u in ends[k]], tab=tab[1])
     for k, ey in (("bottom", b0 + t / 2), ("top", b1 - t / 2)):
@@ -287,7 +298,7 @@ def controller_box(cfg: SorterConfig) -> Kit:
         for middle in spots:
             _notch(b[wall], middle, 12, WAY)
     for sx, sy in product((-FAN_BOLT, FAN_BOLT), (-FAN_BOLT, FAN_BOLT)):
-        kit.bolt((u + sx, v + sy, 50), (0, 0, -1), 16, grip=WALL + 10, through=[b["lid"]], flush=True)
+        kit.bolt((u + sx, v + sy, 50), (0, 0, -1), 20, grip=WALL + 10, through=[b["lid"]])
     for what, mat, s in _fan():
         kit.add(part(Pos(u, v, 50 - WALL - 10) * s, f"fan_4010_24v_{what}", mat))
     return kit
@@ -319,13 +330,13 @@ def psu_cradle(cfg: SorterConfig) -> Kit:
     kit.join(kit.plate, ledge, (u - half, rest - t / 2, 0), (u + half, rest - t / 2, 0), tabs=[half + d for d in (-60, 0, 60)])
     for name, at in (("left", u - half - t), ("right", u + half)):
         cheek = kit.board(f"psu_cradle_{name}", t, facing_x(at), [(low, 0, 1), (high, 0, 1), (high, CRADLE, 6), (low, CRADLE, 6)])
-        kit.join(kit.plate, cheek, (at + t / 2, low, 0), (at + t / 2, high, 0), tabs=[28 - low], screws=[8.5 - low], flush=True, tab=10)
+        kit.join(kit.plate, cheek, (at + t / 2, low, 0), (at + t / 2, high, 0), tabs=[28 - low], screws=[8.5 - low], tab=10)
         kit.join(cheek, ledge, (at + t / 2, rest - t / 2, 0), (at + t / 2, rest - t / 2, CRADLE), tabs=(20,))
     return kit
 
 
 def on_the_plate(cfg: SorterConfig) -> list[Board]:
-    """Everything that is cut or sunk in the electronics plate for covers and cradle, whichever electronics are chosen."""
+    """Everything that is cut in the electronics plate for covers and cradle, whichever electronics are chosen."""
     return [make(cfg).plate for make in (controller_box, opi_cover, psu_cradle)]
 
 
@@ -445,7 +456,7 @@ def build_electronics(cfg: SorterConfig) -> Compound | None:
         return group(f"{name}_mount", [unit(name, spot, solids), group("fasteners", hardware)])
 
     nodes = [unit("power_supply", PSU, _power_supply()), unit("usb_hub", HUB, _usb_hub()), unit("buck_24v_5v", BUCK, _buck()),
-             group("cameras", [_camera(cfg, name) for name in ("C2", "C3", "C4")])]
+             unit("power_switch", SWITCH, _power_switch(ply)), group("cameras", [_camera(cfg, name) for name in ("C2", "C3", "C4")])]
     if cfg.electronics == "opi_dual_pico":
         for i, spot in enumerate(PICOS, start=1):
             nodes.append(mounted("skr_pico", spot, _skr_pico()))

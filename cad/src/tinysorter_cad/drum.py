@@ -5,7 +5,7 @@ from math import cos, pi, radians, sin, tan
 
 from build123d import (
     Align, Axis, Circle, Compound, Cone, Face, GeomType, Location, Plane, Pos, Rectangle,
-    RigidJoint, Rot, extrude,
+    RigidJoint, Rot, extrude, revolve,
 )
 
 from .bins import (
@@ -13,15 +13,16 @@ from .bins import (
     upper_spec,
 )
 from .core import (
-    SHAFT_BORE, bed, bolted, box, countersink, csk_screw, cyl, ease, extrusion, group, grub_screw, nut,
+    SHAFT_BORE, bed, bolted, box, cyl, ease, extrusion, group, grub_screw, nut,
     nut_pocket, part, polygon, rounded, screw_length, shaft_bore, t_slot_bolt, tube,
 )
 from .params import CROSS_BEAM, GRID_ORIGIN_DEG, SLOT_DEG, SorterConfig, polar
 
 
 def shaft_z(cfg: SorterConfig) -> tuple[float, float]:
-    """Bottom and top of the rotating 2020 shaft. 8 mm above the bearing carry the magnet cap."""
-    return cfg.wheel_z + 3, bearing_z(cfg) + cfg.bearing_width + 8
+    """Bottom and top of the rotating 2020 shaft. It ends 5 mm over the base board, inside the thrust bearing; 8 mm above
+    the top bearing carry the magnet cap."""
+    return cfg.board_top + 5, bearing_z(cfg) + cfg.bearing_width + 8
 
 
 def bearing_z(cfg: SorterConfig) -> float:
@@ -103,18 +104,43 @@ def _magnet_cap(cfg: SorterConfig) -> list:
     held = nut((seat, 0, zg), (-1, 0, 0)).rotate(Axis((0, 0, zg), (1, 0, 0)), 90)
     return [part(cap, "magnet_cap", "print"),
             part(cyl(r, seat_z, face), "encoder_magnet", "magnet"),
-            grub_screw((4.5, 0, zg), (1, 0, 0), 12), part(held, "m3_nut", "steel", ("m3_nut",))]
+            grub_screw((4.5, 0, zg), (1, 0, 0), 8), part(held, "m3_nut", "steel", ("m3_nut",))]
 
 
-SUSAN_SPLIT = 78.0  # the fixed ring of the turntable lies within this radius, the turning one covers it
+COLLAR_HIGH, COLLAR_R = 1.2, 19.4  # of the ring between the two bottom bearings: it touches only the inner ring of the 6807
+RACE_CHAMFER = 0.3  # at the bore of a 6807, on which the 45 deg shoulder of the wheel sits
+POCKET, POCKET_ROOF = 34.0, 38.8  # radius of the hollow of the wheel, and that of its outer 45 deg roof if it came down to the bed: 2 mm outside the housing
+PAD = (25.4, 0.9)  # radius and height of the step round the hub, inside the ribs: it thickens the roof under it
 WHEEL_HUB = 11.5  # height of the clamped hub on top of the drive wheel, between the ribs
 WHEEL_RIM, RIM_REACH = 1.7, 1.7  # of the upper flange: height of its edge, and how far it covers the belt
 FLAG = 2.0  # thickness of the index flag, which lies on the print bed with the wheel
 
 
-def _wheel_bolts() -> list:
-    """x and y of the bolts between wheel and turntable, under the belt and outside the fixed ring."""
-    return [polar(86, 45 + 90 * k) for k in range(4)]
+def thrust_z(cfg: SorterConfig) -> float:
+    """Top of the thrust bearing: its turning race, which carries the drum."""
+    return cfg.board_top + cfg.thrust_height
+
+
+def bottom_bearing_z(cfg: SorterConfig) -> float:
+    """Underside of the lower 6807, on the ring that keeps its outer race off the turning washer."""
+    return thrust_z(cfg) + COLLAR_HIGH
+
+
+def _bottom_collar(cfg: SorterConfig):
+    """Ring round the journal of the wheel, between the thrust bearing and the inner ring of the 6807. The weight of the drum goes
+    from the wheel through that inner ring and this one into the turning washer, and past everything that stands still."""
+    return part(tube(COLLAR_R, cfg.bearing_id / 2 + 0.05, thrust_z(cfg), bottom_bearing_z(cfg)), "bottom_collar", "print")
+
+
+def _wheel_hollow(cfg: SorterConfig):
+    """Cutter for the room round the bottom bearings: a ring whose roof is a 45 deg gable. Its inner slope is the shoulder that sits
+    on the inner ring of the 6807, and what it leaves in the middle is the journal, which stands on the print bed."""
+    r, zw = cfg.bearing_id / 2 - BEARING_FIT, cfg.wheel_z
+    shoulder = bottom_bearing_z(cfg) + cfg.bearing_width - cfg.bearing_id / 2 - RACE_CHAMFER  # height of its slope at the axis
+    outer = zw + POCKET_ROOF
+    ridge = (outer - shoulder) / 2
+    outline = polygon([(r, zw - 1), (POCKET, zw - 1), (POCKET, outer - POCKET), (ridge, outer - ridge), (r, shoulder + r)], Plane.XZ)
+    return revolve(outline, Axis.Z)
 
 
 def coupler_bolts(cfg: SorterConfig) -> list:
@@ -123,8 +149,8 @@ def coupler_bolts(cfg: SorterConfig) -> list:
 
 
 def _drive_wheel(cfg: SorterConfig):
-    """Belt wheel, index flag and clamped hub in one print, flange down. The upper flange is a 45 deg
-    cone, so nothing needs support. Print it in an opaque colour, for the optical sensor."""
+    """Belt wheel, index flag, clamped hub and the journal of the bottom bearings in one print, flange down. The upper flange is a
+    45 deg cone and the hollow round the bearings has a gable, so nothing needs support. Print it in an opaque colour, for the optical sensor."""
     zw, zt, pitch_r = cfg.wheel_z, cfg.wheel_top, cfg.wheel_teeth / pi
     tip, corner = cfg.index_flag_radius, (95**2 - 4**2) ** 0.5
     foot = (Circle(95) + polygon([(-4, 90), (4, 90), (4, tip), (-4, tip)])).face()
@@ -133,50 +159,47 @@ def _drive_wheel(cfg: SorterConfig):
     base = ease(base, bed(base))
     wheel = Pos(0, 0, zw) * base + cyl(95, zw + 1, zw + 3) + cyl(pitch_r, zw + 3, zt)
     wheel += Pos(0, 0, zt - WHEEL_RIM - RIM_REACH) * Cone(pitch_r, pitch_r + RIM_REACH, RIM_REACH, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    wheel += cyl(pitch_r + RIM_REACH, zt - WHEEL_RIM, zt) + cyl(HUB, zt, zt + WHEEL_HUB)
-    wheel = wheel.fillet(2.5, _root(wheel, HUB, zt)) - shaft_bore(zw - 1, zt + 20)
-    wheel -= _flats(zt, zt + 20)
+    step = zt + PAD[1]
+    wheel += cyl(pitch_r + RIM_REACH, zt - WHEEL_RIM, zt) + cyl(PAD[0], zt - 1, step) + cyl(HUB, zt, zt + WHEEL_HUB)
+    wheel = wheel.fillet(2.5, _root(wheel, HUB, step)) - _wheel_hollow(cfg)
+    journal = cfg.bearing_id / 2 - BEARING_FIT
+    wheel = wheel.chamfer(0.6, None, _root(wheel, journal, zw)) - shaft_bore(zw - 1, zt + 20)
+    wheel -= _flats(step, zt + 20)
     for hole in _clamp(zt + 6)[1]:
         wheel -= hole
-    for x, y in _wheel_bolts():
-        wheel -= countersink((x, y, zw + 3), (0, 0, -1), 5, 5)
     return part(wheel, "drive_wheel_188t", "print")
 
 
-COUPLER = 25.0  # radius
+COUPLER, COUPLER_FLANGE = 25.0, 7.0  # radius, and thickness of its flange: with it M5 x 25 screws end 1 mm over the drive wheel, which turns with them
 
 
 def _coupler(cfg: SorterConfig):
     """Bolted to the deck and clamped to the shaft: it turns the bottom ring and holds it down."""
     zd = cfg.deck_top
-    body = cyl(45, zd, zd + 5) + cyl(COUPLER, zd + 5, zd + 45)
-    body = body.fillet(3, _root(body, COUPLER, zd + 5))
+    top = zd + COUPLER_FLANGE
+    body = cyl(45, zd, top) + cyl(COUPLER, top, zd + 45)
+    body = body.fillet(3, _root(body, COUPLER, top))
     body = ease(body.solids()[0], bed(body)) - shaft_bore(zd - 1, zd + 46)
     for way, hole in zip((1, -1), _clamp(zd + 30)[1]):
         body -= hole + box(*sorted((way * CLAMP, way * 30)), -30, 30, zd + 24.5, zd + 46)  # and a flat
     for x, y in coupler_bolts(cfg):
-        body -= cyl(2.7, zd - 1, zd + 6, x, y)
+        body -= cyl(2.7, zd - 1, top + 1, x, y)
     return part(body, "shaft_coupler", "print")
 
 
 def _rotor(cfg: SorterConfig) -> Compound:
     z0, z1 = shaft_z(cfg)
-    zw, zd, down = cfg.wheel_z, cfg.deck_top, (0, 0, -1)
-    susan = tube(cfg.lazy_susan_diameter / 2, 60, zw - 4.5, zw)
-    bolts = []
-    for x, y in _wheel_bolts():
-        susan -= cyl(2.7, zw - 5, zw + 1, x, y)
-        bolts += [csk_screw((x, y, zw + 3), down, 12, 5), nut((x, y, zw - 4.5), down, 5)]
+    zd, down, bolts = cfg.deck_top, (0, 0, -1), []
     for x, y in coupler_bolts(cfg):
-        grip = 5 + cfg.bottom_deck_thickness
-        bolts += bolted((x, y, zd + 5), down, screw_length(grip, 5, 2), 5, grip)
+        grip = COUPLER_FLANGE + cfg.bottom_deck_thickness
+        bolts += bolted((x, y, zd + COUPLER_FLANGE), down, screw_length(grip, 5, 2), 5, grip)
     clamps = [s for z in (cfg.wheel_top + 6, zd + 30, _collar_clamp_z(cfg)) for s in _clamp(z)[0]]
     return group("shaft_rotor", [
         extrusion((0, 0, z0), "z", z1 - z0, "shaft_2020"),
         top_collar(cfg),
         *_magnet_cap(cfg),
         _drive_wheel(cfg),
-        part(susan, "turntable_upper", "aluminium"),
+        _bottom_collar(cfg),
         _coupler(cfg),
         group("rotor_screws", [*clamps, *bolts]),
     ])

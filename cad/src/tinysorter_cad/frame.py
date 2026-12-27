@@ -10,12 +10,12 @@ from build123d import (
 )
 
 from .core import (
-    MID, MIN, TIE, WASHER, bed, bolted, box, cap_screw, countersink, csk_screw, cyl, ease, extrusion, group, locknut, module, nut, nut_pocket,
+    MID, MIN, TIE, WASHER, bed, bolted, box, button_screw, cap_screw, countersink, csk_screw, cyl, ease, extrusion, group, locknut, module, nut, nut_pocket,
     part, polygon, prism, rounded, screw_bore, screw_length, t_slot_bolt, t_slot_screw, tube, upright, washer,
 )
 from .chute import plate_holes
-from .drum import BEARING_FIT, CAP_BOSS, MAGNET_PROUD, SUSAN_SPLIT, bearing_z, magnet_top
-from .electronics import BOX_WAYS, ELECTRONICS, SERVO_BUCK, SHELF_BOLTS, TIES, on_the_plate, plate_face, plate_holes as electronics_holes, psu_cradle
+from .drum import BEARING_FIT, CAP_BOSS, MAGNET_PROUD, RACE_CHAMFER, bearing_z, bottom_bearing_z, magnet_top, thrust_z
+from .electronics import BOX_WAYS, ELECTRONICS, SERVO_BUCK, SHELF_BOLTS, SWITCH, SWITCH_CUT, TIES, on_the_plate, plate_face, plate_holes as electronics_holes, psu_cradle
 from .feeder import plate_bolts
 from .panels import NEMA17_BOLTS, nema17
 from .params import CROSS_BEAM, SorterConfig, polar
@@ -139,17 +139,16 @@ def electronics_plate_sketch() -> Face:
     wide, high = ELECTRONICS
     notch = [(0, 0), (wide, 0), (wide, high), (24, high), (24, high - 54), (0, high - 54)]  # round a corner bracket
     cuts = [Pos(x, y) * Circle(r) for x, y, r in [*((*p, 2.75) for p in ELECTRONICS_SCREWS), *electronics_holes()]]
+    cuts.append(Pos(*SWITCH) * Rectangle(*SWITCH_CUT))
     cuts += [c for board in on_the_plate(SorterConfig()) for c in board.cuts]
     return (rounded(polygon(notch), 4, *notch) - [*cuts, *(Pos(x, y) * Rectangle(*TIE) for x, y in TIES)]).face()
 
 
 def _electronics(cfg: SorterConfig) -> list:
     """The plate hangs inside the frame on the -X side, on the faces of a post and of the top beam, with the cradle of the power
-    supply, which every choice of electronics needs. The screws of cradle and covers are sunk into its back by hand."""
+    supply, which every choice of electronics needs. The heads of the screws of cradle and covers stand on its back, in free air."""
     half, low, face = cfg.frame_half, cfg.under_plate - 1 - ELECTRONICS[1], plate_face(cfg)
     plate = extrude(face * electronics_plate_sketch(), amount=-cfg.deck_ply)
-    for sink in (s for board in on_the_plate(cfg) for s in board.sinks):
-        plate -= sink.moved(face.location)
     out = [part(plate, "electronics_plate", "ply"), *psu_cradle(cfg).parts()]
     for y, z in ELECTRONICS_SCREWS:
         along = (0, 0, 1) if y < cfg.ext else (0, 1, 0)
@@ -214,15 +213,16 @@ def _saddle_screws() -> list[tuple[float, float]]:
 
 def _cable_saddles(cfg: SorterConfig) -> list:
     """Bought nylon saddles, 15 x 10 x 7 mm, screwed under the feeder plate where no profile runs, and on top of it along the way to the
-    wire slot. A zip tie goes through the arch. Every screw is flush in the other face of the plate."""
+    wire slot. A zip tie goes through the arch. Screws from above are flush in the plate; those of the saddles on top have their heads below it,
+    where nothing slides."""
     body = box(-7.5, 7.5, -5, 5, 0, SADDLE_TAB) + box(1.2, 7.5, -5, 5, 0, 7) - box(2.6, 6.1, -6, 6, 2.2, 5)
     body = Pos(SADDLE_SCREW, 0, 0) * body - cyl(1.6, -1, 8)
     seats = [Plane(origin=(*at, cfg.under_plate), x_dir=(1, 0, 0), z_dir=(0, 0, -1)) for at in _saddle_screws()]
     seats += [Plane(origin=(x, y, cfg.feeder_plate_top), x_dir=(*polar(1, turn), 0), z_dir=(0, 0, 1)) for x, y, turn in DECK_SADDLES]
     out = []
-    for seat in seats:
+    for i, seat in enumerate(seats):
         out += [part(seat * body, "cable_tie_saddle", "nylon"), *bolted(seat.from_local_coords((0, 0, -cfg.feeder_plate_thickness)), seat.z_dir, 16,
-                                                                       grip=cfg.feeder_plate_thickness + SADDLE_TAB, flush=True)]
+                                                                       grip=cfg.feeder_plate_thickness + SADDLE_TAB, flush=i < len(SADDLES))]
     return out
 
 
@@ -246,18 +246,22 @@ def wire_routes(cfg: SorterConfig) -> dict[str, tuple[list, tuple]]:
 
 
 def _board_screws(cfg: SorterConfig) -> list:
-    """x and y of the four screws that hold the base board, outside the sweep of the turntable."""
+    """x and y of the four screws that hold the base board, outside the sweep of the wheel."""
     return [(sx * 105, sy * CROSS_BEAM) for sx in (-1, 1) for sy in (-1, 1)]
 
 
 def _plate_screws(cfg: SorterConfig) -> list:
-    """x and y of the eight screws of the feeder plate, two in each top beam."""
-    return [p for a in (-200, 200) for b in (-cfg.frame_half, cfg.frame_half) for p in ((a, b), (b, a))]
+    """x and y of the eight screws of the feeder plate, two in each top beam: their heads stand 6 mm or more from all that is on it."""
+    return [p for a in (-210, 210) for b in (-cfg.frame_half, cfg.frame_half) for p in ((a, b), (b, a))]
 
 
-def _susan_bolts() -> list:
-    """x and y of the four bolts of the lower turntable ring; their nuts pass between the cross beams."""
-    return [(sx * 56, sy * 40) for sx in (-1, 1) for sy in (-1, 1)]
+FOOT, FOOT_BOLT = 41.0, 32.0  # half the side of the foot of the bottom housing, and x and y of its bolts, between the cross beams
+FOOT_PLAY = 4.75  # radius of the holes for them in the base board: 2 mm and more each way for an M5
+FOOT_NUT, FOOT_HIGH = 3.5, 7.5  # height of their captured nuts and of the top of the foot over the board
+
+
+def _foot_bolts() -> list:
+    return [(sx * FOOT_BOLT, sy * FOOT_BOLT) for sx in (-1, 1) for sy in (-1, 1)]
 
 
 SENSOR_BOLTS = [(-17.5, 110.0), (17.5, 110.0)]
@@ -278,7 +282,7 @@ def build_frame(cfg: SorterConfig) -> Compound:
             beams.append(extrusion((-span / 2, s * half, z), "x", span, name))
             beams.append(extrusion((s * half, -span / 2, z), "y", span, name))
         base.append(extrusion((-span / 2, s * CROSS_BEAM, low), "x", span, "base_cross_beam"))
-    board = box(-BOARD, BOARD, -BOARD, BOARD, cfg.base_top, cfg.turntable_z)
+    board = box(-BOARD, BOARD, -BOARD, BOARD, cfg.base_top, cfg.board_top)
     plate = box(-half - 10, half + 32, -half - 10, half + 10, under_plate, top_z)
     hole = cfg.chute_opening / 2
     plate -= box(cfg.chute_x - hole, cfg.chute_x + hole, -hole, hole, under_plate - 1, top_z + 1)
@@ -291,21 +295,22 @@ def build_frame(cfg: SorterConfig) -> Compound:
     for x, y in _saddle_screws():
         plate -= countersink((x, y, top_z), (0, 0, -1), depth=10)
     for x, y, _ in DECK_SADDLES:
-        plate -= countersink((x, y, under_plate), (0, 0, 1), depth=10)
+        plate -= cyl(1.6, under_plate - 1, top_z + 1, x, y)
     x, y, wide, long = WIRE_SLOT
     plate -= Pos(x, y, under_plate - 1) * Rot(0, 0, 90) * extrude(SlotOverall(long, wide), amount=top_z - under_plate + 2)
-    for x, y in _susan_bolts():
-        board -= cyl(2.7, cfg.base_top - 1, cfg.turntable_z + 1, x, y)
+    for x, y in _foot_bolts():
+        board -= cyl(FOOT_PLAY, cfg.base_top - 1, cfg.board_top + 1, x, y)
     for x, y in SENSOR_BOLTS:
-        board -= cyl(1.6, cfg.base_top - 1, cfg.turntable_z + 1, x, y)
+        board -= cyl(1.6, cfg.base_top - 1, cfg.board_top + 1, x, y)
     screws = []
     for x, y in _board_screws(cfg):
-        board -= countersink((x, y, cfg.turntable_z), (0, 0, -1), 5, 7)
-        screws.append(t_slot_screw((x, y, low), (0, 0, 1), (1, 0, 0), cfg.turntable_z - low, "csk"))
+        board -= cyl(2.75, cfg.base_top - 1, cfg.board_top + 1, x, y)
+        screws += t_slot_bolt((x, y, low), (0, 0, 1), (1, 0, 0), cfg.board_top - low)
     for x, y in _plate_screws(cfg):
-        plate -= countersink((x, y, top_z), (0, 0, -1), 5, 10)
+        plate -= cyl(2.75, under_plate - 1, top_z + 1, x, y)
         along = (0, 1, 0) if abs(x) == half else (1, 0, 0)
-        screws.append(t_slot_screw((x, y, high), (0, 0, 1), along, top_z - high, "csk"))
+        # M5 x 16 through 9 mm alone would stand 1.3 mm into the floor of the slot, sunk or not: a second washer keeps it 0.7 mm off
+        screws += t_slot_bolt((x, y, high), (0, 0, 1), along, top_z - high, washers=2)
 
     corners = _corners(cfg)
     frame = group("frame", [
@@ -582,12 +587,10 @@ def _housing_low(cfg: SorterConfig) -> float:
 
 
 def bearing_shim_sketch() -> Face:
-    """Laser-cut 3 mm spacer between the bearing housing and the gantry beam, like the one of the motor. It is the
-    place to correct the height of the bearing, with paper or a second one."""
-    shape = RectangleRounded(24, 2 * EAR_END, 3)
-    for s in (-1, 1):
-        shape -= Pos(0, s * EAR_SCREW) * Circle(2.75)
-    return shape.face()
+    """Laser-cut 3 mm spacer between one column of the bearing housing and the gantry beam, like the one of the motor. It is the
+    place to correct the height of the bearing, with paper or a second one. There are two, one on each column: between them the screws
+    of the AS5600 board pass under the beam as the holder is lifted off."""
+    return (Pos(0, EAR_END - 11) * RectangleRounded(24, 22, 3) - Pos(0, EAR_SCREW) * Circle(2.75)).face()
 
 
 CHIP_POCKET = 5.5  # radius of the hole for the chip, into which the magnet stands from below
@@ -627,7 +630,8 @@ def _sensor_head(cfg: SorterConfig) -> list:
     """AS5600 board, chip down, in a holder that centres itself on the bearing housing. A round
     spigot fixes x and y, the seat fixes the height, so nothing needs measuring. The sensor reads
     the absolute drum angle at power-on and 0.09 deg steps while turning. But for the pocket of the chip the roof
-    is closed, and 3 mm thick. The nuts of the holder are captive in it, 0.2 mm under its top."""
+    is closed, and 3 mm thick. The nuts of the holder are captive in it, 0.2 mm under its top. The board is held by two M3 screws
+    from below, flush with the ceiling of the hollow, with washer and nut on top: under it there is no height for a nut."""
     seat, board = head_seat(cfg), _board_z(cfg)
     chip, sill = magnet_top(cfg) + cfg.magnet_gap, seat + LIFT
     # Printed upside down on its flat top. The hollow under it follows the cone of the magnet cap, 1 mm off
@@ -643,13 +647,13 @@ def _sensor_head(cfg: SorterConfig) -> list:
         level = board - 2.6
         holder -= cyl(1.6, seat, board + 1, x, y) + nut_pocket((x, y, level), (0, 0, 1), 4)
         holder -= Pos(x, y, level) * extrude(RegularPolygon(2.8, 6, major_radius=False), amount=-1.25, taper=45)
-        hardware.append(csk_screw((x, y, _housing_low(cfg) + HOLDER_HEAD), (0, 0, 1), 30))
+        hardware.append(csk_screw((x, y, _housing_low(cfg) + HOLDER_HEAD), (0, 0, 1), 35))  # as for the servos: it ends in free air beside the beam
         hardware.append(nut((x, y, level), (0, 0, 1)))
     pcb = box(-11.5, 11.5, -11.5, 11.5, board, board + 1.6)
     for x, y in BOARD_SCREWS:
-        holder -= cyl(1.02, seat, board + 1, x, y)
-        pcb -= cyl(1.1, board - 1, board + 2, x, y)
-        hardware.append(cap_screw((x, y, board + 1.6), (0, 0, -1), 6, 2))  # ends 1 mm off the cone of the magnet cap
+        holder -= screw_bore((x, y, ceiling), (0, 0, 1), 3, 12)
+        pcb -= cyl(1.6, board - 1, board + 2, x, y)
+        hardware += bolted((x, y, ceiling), (0, 0, 1), 10, grip=board + 1.6 - ceiling, flush=True)  # lifted off, they pass 1.5 mm under the beam, between both shims
     return [
         module("as5600_module", [part(pcb, "as5600_pcb", "pcb"),
                                  part(box(-2.5, 2.5, -2, 2, chip, board), "as5600_chip", "chip")]),
@@ -662,40 +666,75 @@ def _index_sensor(cfg: SorterConfig):
     """Slotted optical switch on the base board, held by two ears. The flag of the drive wheel passes
     through the middle of its 4 mm slot."""
     z, r = cfg.wheel_z + 1, cfg.index_flag_radius
-    body = box(-12.5, 12.5, 102.5, r + 9, cfg.turntable_z, z + 7)
+    body = box(-12.5, 12.5, 102.5, r + 9, cfg.board_top, z + 7)
     body -= box(-13, 13, 102, r + 3, z - 2, z + 2)
-    body += box(-22, 22, 104, 116, cfg.turntable_z, cfg.turntable_z + 3)
+    body += box(-22, 22, 104, 116, cfg.board_top, cfg.board_top + 3)
     for x, y in SENSOR_BOLTS:
-        body -= cyl(1.6, cfg.turntable_z - 1, cfg.turntable_z + 4, x, y)
+        body -= cyl(1.6, cfg.board_top - 1, cfg.board_top + 4, x, y)
     return part(body, "index_sensor", "chip")
 
 
 def _base_bolts(cfg: SorterConfig) -> list:
-    """Bolts through the base board: the fixed ring of the turntable and the index sensor."""
-    down, top, under = (0, 0, -1), cfg.turntable_z, cfg.base_top
+    """Bolts through the base board: the housing of the bottom bearings, from below, and the index sensor."""
+    down, top, under = (0, 0, -1), cfg.board_top, cfg.base_top
     out = []
-    for x, y in _susan_bolts():
-        grip = top + SUSAN - under
-        out += bolted((x, y, top + SUSAN), down, screw_length(grip, 5, 1), 5, grip, flush=True)
+    wide = WASHER["penny"][5][1]
+    for x, y in _foot_bolts():  # a key reaches them with the drum in place, and wide washers cover the large holes
+        out += [button_screw((x, y, under - wide), (0, 0, 1), 16), washer((x, y, under), down, 5, "penny"), nut((x, y, top + FOOT_NUT), (0, 0, 1), 5)]
     for x, y in SENSOR_BOLTS:
         grip = top + 3 - under
         out += bolted((x, y, top + 3), down, screw_length(grip, washers=2), grip=grip)
     return out
 
 
-SUSAN = 4.5  # thickness of either ring of the turntable, which run 1 mm apart
+def bearing_6807(cfg: SorterConfig, z: float):
+    r, bore, high = cfg.bearing_od / 2, cfg.bearing_id / 2, cfg.bearing_width
+    ring = tube(r, bore, z, z + high).solids()[0]
+    ring = ring.chamfer(RACE_CHAMFER, None, [e for e in ring.edges().filter_by(GeomType.CIRCLE) if abs(e.radius - bore) < 1e-6])
+    return part(ring, "bearing_6807", "steel")
+
+
+WASHER_HIGH = 4.0  # of either race of the thrust bearing
+
+
+def bearing_51107(cfg: SorterConfig):
+    """Thrust bearing on the base board: the lower race stands still and has a wider bore, the upper one turns with the drum."""
+    low, high, r, bore = cfg.board_top, thrust_z(cfg), cfg.thrust_od / 2, cfg.bearing_id / 2
+    return part(tube(r, bore + 1, low, low + WASHER_HIGH) + tube(r - 1.5, bore + 2, low + WASHER_HIGH, high - WASHER_HIGH)
+                + tube(r, bore, high - WASHER_HIGH, high), "bearing_51107", "steel")
+
+
+HOUSING_WALL = 4.0  # least wall of the bottom housing, round either bearing
+
+
+def _bottom_bearing_housing(cfg: SorterConfig):
+    """Holds both bottom bearings on one axis. It is open below, so the thrust bearing lies on the base board itself, and its foot is
+    bolted down only after the drum has centred it: the large holes in the board let it move 2 mm each way. Over the lower
+    race the bore is wider, clear of the turning one, and goes in at 45 deg to the seat of the 6807. That one hangs on its inner ring:
+    it takes the pull of the belt and no weight. Outside, a cone follows the roof of the hollow in the wheel. Printed as it stands."""
+    low, z6807, top = cfg.board_top, bottom_bearing_z(cfg), thrust_z(cfg)
+    lower, seat = cfg.thrust_od / 2 + BEARING_FIT, cfg.bearing_od / 2 + BEARING_FIT
+    clear, high = cfg.thrust_od / 2 + 0.5, z6807 + cfg.bearing_width - 1
+    outer, neck = clear + HOUSING_WALL + 0.1, seat + HOUSING_WALL
+    foot = Pos(0, 0, low) * extrude(RectangleRounded(2 * FOOT, 2 * FOOT, 6), amount=FOOT_HIGH)
+    foot = ease(foot.solids()[0], bed(foot.solids()[0]))
+    bend = high - (outer - neck)
+    body = foot + cyl(outer, low + 1, bend) + Pos(0, 0, bend) * Cone(outer, neck, high - bend, align=(MID, MID, MIN))
+    start = top + 0.25  # of the cone inside: 0.75 mm over the edge of the turning race
+    body -= cyl(lower, low - 1, low + WASHER_HIGH) + cyl(clear, low + WASHER_HIGH, start) + cyl(seat, start, high + 1)
+    body -= Pos(0, 0, start) * Cone(clear, seat, clear - seat, align=(MID, MID, MIN))
+    for x, y in _foot_bolts():
+        body -= cyl(2.75, low - 1, low + FOOT_HIGH + 1, x, y) + nut_pocket((x, y, low + FOOT_NUT), (0, 0, 1), 10, 5)
+    return part(body, "bottom_bearing_housing", "print")
 
 
 def build_drive(cfg: SorterConfig) -> Compound:
     """Stationary half of the drive; its revolute joint carries the drum."""
-    zb, zw, m = bearing_z(cfg), cfg.wheel_z, motor_axis(cfg)
+    zw, m = cfg.wheel_z, motor_axis(cfg)
     (belt_low, belt_top), pulley_r = cfg.belt_z, cfg.pulley_teeth / pi
     pulley = (cyl(8, belt_low - 2, belt_low - 0.6, m, m) + cyl(pulley_r, belt_low - 0.6, belt_top + 0.6, m, m)
               + cyl(8, belt_top + 0.6, belt_top + 8, m, m) - cyl(2.52, zw, belt_top + 9, m, m))
     foot = cfg.feet + cfg.ext / 2
-    susan = tube(SUSAN_SPLIT, 60, cfg.turntable_z, cfg.turntable_z + SUSAN)
-    for x, y in _susan_bolts():
-        susan -= countersink((x, y, cfg.turntable_z + SUSAN), (0, 0, -1), 5, 6)
     drive = group("shaft_and_drive", [
         *_motor(cfg),
         _motor_bracket(cfg),
@@ -705,12 +744,12 @@ def build_drive(cfg: SorterConfig) -> Compound:
         group("belt_tensioner", _tensioner(cfg)),
         part(pulley, "pulley_20t", "aluminium"),
         part(_belt(cfg, belt_low, belt_top), "gt2_belt", "belt"),
-        part(susan, "lazy_susan_lower", "aluminium"),
+        group("bottom_bearings", [bearing_51107(cfg), bearing_6807(cfg, bottom_bearing_z(cfg)), _bottom_bearing_housing(cfg)]),
         group("base_bolts", _base_bolts(cfg)),
-        part(tube(cfg.bearing_od / 2, cfg.bearing_id / 2, zb, zb + cfg.bearing_width),
-             "bearing_6807", "steel"),
+        bearing_6807(cfg, bearing_z(cfg)),
         _bearing_housing(cfg),
-        part(Pos(0, 0, cfg.under_plate - cfg.ext - SHIM) * extrude(bearing_shim_sketch(), amount=SHIM), "bearing_shim", "ply"),
+        *(part(Pos(0, 0, cfg.under_plate - cfg.ext - SHIM) * Rot(0, 0, turn) * extrude(bearing_shim_sketch(), amount=SHIM), "bearing_shim", "ply")
+          for turn in (0, 180)),
         *_sensor_head(cfg),
         _index_sensor(cfg),
     ])

@@ -25,7 +25,7 @@ from .drum import (
     assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
 )
 from .electronics import electronics_sheets, psu_cradle
-from .feeder import feeder_sheets
+from .feeder import calibration_coupon, feeder_sheets
 from .frame import bearing_shim_sketch, caster_plate_sketch, electronics_plate_sketch, motor_shim_sketch
 from .panels import pack
 from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
@@ -94,11 +94,13 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         "deck_ribs_6mm": panels(*ribs, width=398),
         "hub_rings_3mm": hub_rings,
         "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch()),
-                                         ("bearing_shim", bearing_shim_sketch()), width=398),
+                                         *[("bearing_shim", bearing_shim_sketch())] * 2, width=398),
         "caster_plates_6mm": panels(*[("caster_plate", caster_plate_sketch())] * 8, *((k, s) for k, _, _, s in psu_cradle(cfg).sketches()), width=398),
         "electronics_plate_6mm": panels(("electronics_plate", electronics_plate_sketch()), width=398),
         **electronics_sheets(cfg),
         **feeder_sheets(cfg),
+        "calibration_3mm": panels(*calibration_coupon(cfg, cfg.ply).items(), width=98),
+        "calibration_6mm": panels(*calibration_coupon(cfg, cfg.deck_ply).items(), width=98),
     }
 
 
@@ -237,7 +239,7 @@ def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
     tree.append(walk(figure, Location()))
     scene = {"name": FEEDERS[cfg.feeder], "tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
              "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg,
-             "tools": {k: v for k, v in LOOSE.items() if k in feeder_sheets(cfg)}}
+             "tools": {k: v for k, v in LOOSE.items() if k in laser_sheets(cfg)}}
     if helix:
         scene["helix"] = helix
     return scene
