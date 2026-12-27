@@ -6,7 +6,7 @@
   <img src="docs/images/tinysorter-v017.png" alt="tinysorter v0.17 parametric CAD — 2+1 inverted-drum LEGO sorter on through-bolted casters with zero-drill ISO 6807-2RS + 51107 bottom bearings, lift-off birch stave helical feeder, zero-glue front-bolted vented PCB enclosures, KCD1 master switch, PSU birch cradle, top-deck cable saddles, bolted laptop shelf and smoothed integrated belt guard" width="72%">
 </p>
 
-> **Status: parametric CAD v0.17 (pre-prototype).** Nothing has been built or physically tested yet. Browse the live [3D viewer](https://donmerendolo.github.io/tinysorter/viewer.html) (`5` selectable electronics configs + `2` feeders, `21` unified commercial modules), [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html) and [30 laser DXFs](https://donmerendolo.github.io/tinysorter/) (incl. kerf/gear calibration coupons) on GitHub Pages.
+> **Status: parametric CAD v0.17 (pre-prototype).** Nothing has been built or physically tested yet. Browse the live [3D viewer](https://donmerendolo.github.io/tinysorter/viewer.html) (`5` selectable electronics configs + `2` feeders, `21` unified commercial modules), [interactive parts list](https://donmerendolo.github.io/tinysorter/bom.html) and [30 laser DXFs](https://donmerendolo.github.io/tinysorter/) (incl. kerf/gear calibration coupons) on GitHub Pages.
 
 ## Why it exists
 
@@ -35,34 +35,10 @@ Instead of spinning an active chute carrying servos, PCBs and flexing cables ins
 | Bins | 12–18 (1 layer) / 36–54 (3 layers) | **28** (`3+1` = 36 supported) |
 | Loading height | 1.13 m (1 layer) / 1.45 m (3 layers) | **1.23 m** (`c1_c4`) / **0.83 m** seat (`stave_helical`) |
 | Computer | Dedicated Orange Pi 5 | Existing laptop, Orange Pi 5 or mini-PC (`4` modeled setups + `None`) |
-| Est. cost (all new) | 1,728–2,125 EUR (catalog) | **465–469 EUR** EU packs · **531–538 EUR** exact `[E]` |
 
-## Estimated cost (`2+1`, 28 bins, `[E]`)
+## Cost
 
-All figures come straight from the CAD-derived BOM (`laptop_5axis` baseline; ±20%, excluding printer, tools and shipping). Certified external **24 V 120 W PSU** is non-negotiable.
-
-| Scenario | `c1_c4` (V2 bulk) | `stave_helical` (birch barrel) |
-|---|---:|---:|
-| Exact count (`Used`) | **531.11 €** | **538.12 €** |
-| Small hardware in spare packs (`Order`) | 556.60 € | 574.71 € |
-| **EU packs & kits** *(recommended)* | **464.85 €** | **469.16 €** |
-| With optional non-safety cuts *(cardboard bins, etc.)* | 441.85 € | 446.16 € |
-
-*Adding a third upper level (`3+1`, 36 bins): **+32.74 €** `[E]`. Standalone host deltas vs laptop baseline: **+190.56 €** (`Orange Pi 5 + 5-axis`), **+217.06 €** (`OPi 5 + 2× SKR Pico`), **+233.04 €** (`Mini-PC + 5-axis`) `[E]`. Full item list and 3D thumbnails: [interactive BOM](https://donmerendolo.github.io/tinysorter/bom.html).*
-
-**Exact cost breakdown (`Used`, EUR `[E]`):**
-
-| Category | `c1_c4` | `stave_helical` | What's inside |
-|---|---:|---:|---|
-| Electronics | 134.00 € | 134.00 € | 5-axis board + 5× TMC2209 + PCA9685, certified 24 V 120 W PSU, DIN-4 adapter, `KCD1` switch + `2 A` fuse, 4× WAGO 221-415, 5 V + 6 V bucks, `4010` fan, `5 V`-powered USB hub, USB-B port, 3 cameras, PWM LEDs, ferrules & wire |
-| V2 channels | 126.35 € | 90.50 € | `C1–C4` vs `C2–C4` (C1 removed with lift-off barrel) |
-| Laser-cut birch sheets | 61.80 € | 80.60 € | `3 mm` & `6 mm` bins, chute, visors, deck, barrel, casters + `psu_cradle`, `-X` bay, PCB covers, laptop shelf, `calibration_3mm/6mm` coupons |
-| Motion, bearings & sensors | 70.70 € | 70.70 € | Steppers, casters, GT2 belt, `2 × 6807-2RS`, `51107` thrust bearing, `608`, AS5600, D-shafts (zero Lazy Susan) |
-| Feeder drive & hardware | — | 15.60 € | Extra bearings, shims & drive parts for `stave_helical` |
-| 2020 extrusion & sawn boards | 58.84 € | 58.84 € | `10.602 m` straight-cut 2020 (`51.95 €`) + frame boards (`6.89 €`) |
-| Fasteners, standoffs & washers | 55.91 € | 64.11 € | `29–32` SKUs (`M3/M5/M8`, zero `M2`, `90` CSKs), nuts, T-nuts, locknuts, DIN 125/9021 washers, `8` nylon standoffs, `8` tie saddles |
-| 3D prints & consumables | 23.51 € | 23.77 € | `778–796 g` PLA/PETG support-free (`10.51–10.77 €`) + tape, glue, ties, Loctite, CA (`13.00 €`) |
-| **Total exact** | **531.11 €** | **538.12 €** | Buying 5-pack NEMA 17, 3-pack cameras, full sheets & 40-pc corner kit saves **~66–69 €** |
+Headline build-cost estimates are intentionally omitted until a physical prototype is built and real vendor pricing, shipping and laser-cutting costs are verified. For the Sorter V2 catalog cost audit and early order-of-magnitude methodology, see [document 01](docs/research/01-sorter-v2-audit.md) and [document 03](docs/research/03-inverted-drum-architecture-and-cost.md).
 
 ## Where to read more
 
