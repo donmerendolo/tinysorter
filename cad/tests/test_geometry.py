@@ -13,11 +13,10 @@ import pytest
 from build123d import Compound, GeomType, Location, Pos, Rot
 
 from tinysorter_cad import analysis as an
-from tinysorter_cad import chute, export, feeder, mini_helical as mini
+from tinysorter_cad import bom, chute, export, feeder, mini_helical as mini
 from tinysorter_cad.assembly import SUBASSEMBLIES, build_sorter, sub
 from tinysorter_cad.bins import bin_centers, bin_pattern, bin_solid
 from tinysorter_cad.channels import LAMP, channel_center, travel
-from tinysorter_cad.cli import main
 from tinysorter_cad.core import PROFILE_2020, STOCK_CODE, box, leaves, pieces
 from tinysorter_cad.drum import top_bearing_z
 from tinysorter_cad.params import PRESETS, VIEW_ANGLES, SorterConfig
@@ -92,7 +91,7 @@ def test_flap_swings_free(name, level):
     chute.set_flaps(cfg, node, None)
     chute_box = node.bounding_box()
     near = (*[v - 20 for v in chute_box.min], *[v + 20 for v in chute_box.max])
-    base_near = [s for s in base_still if not an._apart((*s.bounding_box(optimal=False).min, *s.bounding_box(optimal=False).max), near)]
+    base_near = [s for s, b in an._boxes(base_still) if not an._apart(b, near)]
     still = []
     for c in node.children:
         for g in c.children if c.label == f"linkage_{level}" else [c]:
@@ -115,7 +114,7 @@ def test_flap_swings_free(name, level):
 def test_drum_turns_free(name):
     """All the parts that stand still, over the 45 deg after which the drum looks the same."""
     cfg = PRESETS[name]
-    still = [s for s in solids(cfg, "frame", "chute", "electronics", "shaft_and_drive") if s.bounding_box().min.Z < cfg.under_plate]
+    still = [s for s, b in an._boxes(solids(cfg, "frame", "chute", "electronics", "shaft_and_drive")) if b[2] < cfg.under_plate]
     bearings = [s for s in still if s.kind == "bearing_6204"]
     chute_parts = of(still, "chute_", "sill_")
     assert len(bearings) == 2
@@ -153,9 +152,8 @@ def test_bin_slides_out(name, level):
     mine = next(s for s in all_leaves if s.label == f"bin_L{level}_{bin_centers(cfg, level).index(middle) + 1}")
     mb = mine.bounding_box(optimal=False)
     z0, z1 = cfg.level_z(level) - 5, cfg.level_z(level) + cfg.wall_height(level) + 5
-    rest = [s for s in all_leaves if s.label != mine.label
-            and (sb := s.bounding_box(optimal=False)).max.Z > z0 and sb.min.Z < z1
-            and sb.max.X >= mb.min.X - 1 and sb.min.X <= mb.max.X + 1 and sb.min.Y <= mb.max.Y + 1]
+    rest = [s for s, (ax, ay, az, bx, _, bz) in an._boxes(all_leaves) if s.label != mine.label
+            and bz > z0 and az < z1 and bx >= mb.min.X - 1 and ax <= mb.max.X + 1 and ay <= mb.max.Y + 1]
     static_rest = an.StaticSet(rest)
     for out in range(0, 170, 24):
         assert static_rest.interferences([mine.moved(Location((0, -out, 0)))]) == [], out
@@ -244,8 +242,8 @@ def test_laser_sheets(cfg):
         size = Compound(children=list(faces)).bounding_box().size
         assert max(size.X, size.Y) <= 400 and min(size.X, size.Y) <= 300, name
         assert bool(folds) == name.startswith("bin_")
-        for i, a in enumerate(faces):
-            assert all(an._apart((*a.bounding_box().min, *a.bounding_box().max), (*b.bounding_box().min, *b.bounding_box().max)) for b in faces[i + 1:]), name
+        boxes = [b for _, b in an._boxes(faces)]
+        assert all(an._apart(a, b) for i, a in enumerate(boxes) for b in boxes[i + 1:]), name
     # every plywood solid of the machine is on a sheet, once, and nothing else is
     cut = sorted(f.label for name, (faces, _) in sheets.items() if name.startswith("birch") for f in faces)
     assert cut == sorted(s.kind for s in solids(cfg) if s.mat in ("ply", "board"))
@@ -361,6 +359,36 @@ def test_unsupported_catches_real_overhang():
     assert found and sum(area for _, area, _ in found) == pytest.approx(75.0, abs=0.5)
 
 
+# Bill of materials ----------------------------------------------------------------------
+
+def test_bom_counts_the_machine(cfg):
+    """Every piece in exactly one row, a T-slot screw in that of its nut as well, and every row with the right count."""
+    sorter = build_sorter(cfg, 0.0)
+    ids, parts = bom.row_ids(cfg, sorter), list(pieces(sorter))
+    assert [len(i) for i in ids] == [2 if p.kind == "t_slot_screw" else 1 for p in parts]
+    v = bom.variant_bom(cfg, sorter, ids)
+    qty, kinds = {r["id"]: r["qty"] for r in v["rows"]}, [p.kind for p in parts]
+    assert len(qty) == len(v["rows"]) and {i for some in ids for i in some} == set(qty) - set(bom.NEAR)
+    names = {"bearing_6204": 2, "bearing_608": 3, "nema17_pg5": 1, "nema17": 3, "jaw_coupler": 1, "index_sensor": 1, "e_skr_pico": 1, "e_psu": 1, "v2_camera": 2, "servo": cfg.levels - 1,
+             "bin_45deg_cardboard": 8, "bin_22p5deg_cardboard": 16, "birch_3mm_1": 1, "corner_bracket": kinds.count("corner_bracket"), "m5_tnut": kinds.count("t_slot_screw")}
+    assert {k: qty.get(k) for k in names} == names
+    assert qty.get("e_pca9685", 0) == cfg.levels - 2 and qty.get("bin_30deg_cardboard", 0) == (12 if cfg.levels == 3 else 0)
+    assert all(r["order"] >= r["qty"] > 0 and r["unit_eur"] > 0 for r in v["rows"])
+    assert v["totals"]["order_eur"] >= v["packs"]["pack_eur"] >= v["packs"]["further_eur"] > 0
+
+
+def test_bom_stops_at_an_unknown_part():
+    from tinysorter_cad.core import Piece, part
+    with pytest.raises(ValueError, match="not in the bill of materials: gadget"):
+        bom.own_row(Piece("gadget", [part(box(0, 1, 0, 1, 0, 1), "gadget", "steel")]))
+
+
+def test_power_supply_is_never_cut():
+    """Certified, bought whole, and on no list of packs or savings."""
+    assert bom.BOUGHT["e_psu"][0].startswith("Certified")
+    assert not [name for name, ids, *_ in (*bom.PACKS, *bom.FURTHER) if re.fullmatch(ids, "e_psu")]
+
+
 # Files --------------------------------------------------------------------------------
 
 def test_dxf_format(tmp_path):
@@ -456,32 +484,47 @@ def test_files(tmp_path):
         text = (tmp_path / name / "bin_45deg_cardboard.dxf").read_text()
         assert "FOLD" in text and "CUT" in text
     linked = set()
-    for page in ("index.html", "viewer.html"):
+    for page in ("index.html", "bom.html", "viewer.html"):
         html = (tmp_path / page).read_text(encoding="utf-8")
         assert version("tinysorter-cad") in html and "<!--" not in html and "*/null" not in html
         assert set(re.findall(r"https?://[^\"'\s<]+", html)) == {"https://github.com/donmerendolo/tinysorter"}
         assert not re.search(r"\bsrc\s*=|@import|\bfetch\(|<link", html)
         links = {link for link in re.findall(r'href="([^"]+)"', html) if not link.startswith("https:")}
+        inside = {link for link in links if link.startswith("#")}
+        assert all(f'id="{link[1:]}"' in html for link in inside), inside
+        links -= inside
         assert all((tmp_path / link).is_file() for link in links), links
         linked |= links
     assert linked == {p.relative_to(tmp_path).as_posix() for p in paths}
     data = {k: json.loads(v) for k, v in re.findall(r"^const (SCENES|MESHES|VIEWS) = (.+?);(?:  //.*)?$", html, re.M)}
     assert data["VIEWS"] == {k: list(v) for k, v in VIEW_ANGLES.items()}
     assert list(data["SCENES"]) == list(PRESETS) and [s["flaps"] for s in data["SCENES"].values()] == [1, 2]
+
+    raw = (tmp_path / "bom.json").read_text(encoding="utf-8")
+    listed = json.loads(raw)
+    assert "http" not in raw and len(raw) < 120_000 and list(listed["variants"]) == list(PRESETS)
+    drawn = json.loads(re.search(r"^const MEDIA = (.+?);  //", (tmp_path / "bom.html").read_text(encoding="utf-8"), re.M)[1].replace("<\\/", "</"))
+    for name, v in listed["variants"].items():
+        tags, rows = [], {r["id"]: r for r in v["rows"]}
+        walk = list(data["SCENES"][name]["tree"])
+        while walk:
+            node = walk.pop()
+            walk += node.get("c", ())
+            tags += node.get("b", ())
+        assert set(tags) == set(rows)  # so that `?focus=` finds something for every row, and nothing else
+        assert set(drawn["rows"][name]) == set(rows) and drawn["ghosts"][name]["paths"]
+        for key, (picture, place, count, *remarks) in drawn["rows"][name].items():
+            assert drawn["pictures"][picture].startswith("<") and drawn["pictures"][place].startswith("<"), key
+            assert count == (0 if key in bom.NEAR else tags.count(key)) and all(isinstance(r, str) for r in remarks), key
+        assert all((tmp_path / name / r["file"]).is_file() for r in v["rows"] if "file" in r)
     if NODE:
-        script = tmp_path / "viewer.js"
-        script.write_text(re.search(r"<script>(.*)</script>", html, re.S)[1], encoding="utf-8")
-        subprocess.run([NODE, "--check", script], check=True)
+        for page in ("bom", "viewer"):
+            script = tmp_path / f"{page}.js"
+            script.write_text(re.search(r"<script>(.*)</script>", (tmp_path / f"{page}.html").read_text(encoding="utf-8"), re.S)[1], encoding="utf-8")
+            subprocess.run([NODE, "--check", script], check=True)
 
 
 @pytest.mark.parametrize("change", [{"bin_counts": (8,)}, {"bin_counts": (8, 8)}, {"bin_counts": (16, 12, 8)}, {"bin_counts": (8, 10, 16)}])
 def test_rejects_other_drums(change):
     with pytest.raises(ValueError):
         SorterConfig(**change)
-
-
-def test_unported_commands_say_so(capsys):
-    for command in ("render", "bom"):
-        with pytest.raises(SystemExit):
-            main([command])
-        assert "not ported" in capsys.readouterr().err

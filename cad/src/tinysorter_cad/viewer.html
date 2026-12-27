@@ -67,7 +67,7 @@
 </head>
 <body>
 <div id="panel">
-  <div class="top"><h1>tinysorter <span id="version">v<!--VERSION--></span></h1><nav><a href="index.html">Home</a> · <a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
+  <div class="top"><h1>tinysorter <span id="version">v<!--VERSION--></span></h1><nav><a href="index.html">Home</a> · <a href="bom.html">BOM</a> · <a href="bom.json">JSON</a> · <a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
   <div class="row"><span class="row" id="proj"></span><span class="row" id="nav"></span></div>
   <p id="hint"></p>
   <h2>Machine</h2><div class="row" id="variants"></div>
@@ -178,7 +178,7 @@ const hidden = new Set();  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
 let machine = SCENES[variant];
-// `?focus=` marks every part of one name, or everything below one path of the tree
+// `?focus=` marks every part of one row of the bill of materials, of one name, or everything below one path of the tree
 let wanted = (q.get("focus") || q.get("select") || "").replace(/\.dxf$/, ""), focus = new Set();
 // `at` is the point in the middle of the view and the pivot of every rotation; right, up and
 // back are the camera axes in the world. Free axes, not angles, so there is no gimbal lock.
@@ -468,13 +468,13 @@ function corners(g) {  // of the box round a leaf, in the world
   return out;
 }
 function focused(leaves) {
-  const found = wanted ? leaves.filter(g => (g.path + "/").startsWith(wanted + "/")) : [];
+  const found = wanted ? leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")) : [];
   return found.length || !wanted ? found : leaves.filter(g => g.path.split("/").some(n => n === wanted || n.replace(/_\d+$/, "") === wanted));
 }
 function applyFocus() {
   focus = new Set(focused(machine.leaves));
   $("focusBar").hidden = !wanted;
-  $("focusText").textContent = focus.size ? `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
+  $("focusText").textContent = focus.size ? `${wanted}: ${(machine.near || {})[wanted] || focus.size + " highlighted"}` : `No “${wanted}” in this machine`;
   if (focus.size) {
     for (const g of focus) hidden.delete(g.path);
     const [first] = focus;

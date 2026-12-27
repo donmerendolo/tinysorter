@@ -1,5 +1,6 @@
 """Speed only: cache built B-rep solids via compact BinTools bundles with shared TShapes, across runs and workers."""
 
+import gc
 import io
 import pickle
 import shutil
@@ -45,6 +46,7 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     global _USE_BUILD_CACHE
+    gc.set_threshold(50_000, 20, 100)  # the cached trees stay for the whole run: walking them at every turn costs a second
     analysis.EXACT_OCCT = bool(config.getoption("--exact"))
     clear = bool(getattr(config.option, "cacheclear", False))
     no_cache = bool(config.getoption("--no-build-cache"))

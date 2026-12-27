@@ -1,10 +1,11 @@
-"""GLB, STEP, the laser sheets, the self-contained HTML viewer and the page that links them all."""
+"""GLB, STEP, the laser sheets, the self-contained HTML viewer and the page that links them all, with the bill of materials of bom.py."""
 
 import base64
 import json
 import multiprocessing
+import re
 import struct
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from concurrent.futures import ProcessPoolExecutor
 from copy import copy
 from functools import lru_cache
@@ -32,7 +33,7 @@ from . import mini_helical as mini
 from .assembly import build_sorter
 from .bins import grow, pattern_sheet, write_dxf
 from .chute import crank_pin, open_angle, servo_axis
-from .core import MATERIALS, is_module, leaves
+from .core import MATERIALS, is_module, leaves, pieces
 from .drum import rib_sketch, shelf_half
 from .electronics import plate_sketch
 from .feeder import calibration_coupon, kits, tilted_frame
@@ -205,23 +206,25 @@ def mesher(meshes: list[dict]) -> Callable[[list[Shape]], int]:
     return mesh
 
 
-def _node(node: Compound, parent: Location, mesh) -> dict:
+def _node(node: Compound, parent: Location, mesh, ids: Iterator[tuple[str, ...]]) -> dict:
     """A node of the page with the label and nesting of the CAD assembly. Every part is a leaf with a mesh in its own frame, placed by its
-    matrix; a product of `MODULES`, which nobody takes apart, is one leaf in the frame of its first solid."""
+    matrix; a product of `MODULES`, which nobody takes apart, is one leaf in the frame of its first solid. `ids` has the rows of the bill of
+    materials of each leaf, for `?focus=`."""
     if node.children and not is_module(node):
         here = parent * node.location
-        return {"n": node.label, "c": [_node(c, here, mesh) for c in node.children]}
+        return {"n": node.label, "c": [_node(c, here, mesh, ids) for c in node.children]}
     first, *rest = leaves(node)
     t, back = (parent * first.location).wrapped.Transformation(), first.location.inverse()
     matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4) for c in range(1, 5) for r in range(1, 5)]
-    return {"n": node.label, "m": mesh([first.located(Location()), *(s.moved(back) for s in rest)]), "x": matrix}
+    return {"n": node.label, "m": mesh([first.located(Location()), *(s.moved(back) for s in rest)]), "x": matrix} | ({"b": rows} if (rows := list(next(ids, ()))) else {})
 
 
-def viewer_scene(cfg: SorterConfig, mesh: Callable[[list[Shape]], int]) -> dict:
-    """The assembly tree with the drum at 0 deg and every flap closed, and how the page moves it: `spin` turns with the drum, `flap` turns
+def viewer_scene(cfg: SorterConfig, mesh: Callable[[list[Shape]], int], ids: Iterable[tuple[str, ...]] = ()) -> dict:
+    """`ids` are the rows of the bill of materials of each of `pieces`. The assembly tree with the drum at 0 deg and every flap closed, and how the page moves it: `spin` turns with the drum, `flap` turns
     about a `pivot` (x, z) or moves by a `shift` (x, z), and `helix` names an axis of the scene and its ratio."""
     sorter = build_sorter(cfg, 0.0)
-    tree = [_node(c, Location(), mesh) for c in sorter.children]
+    ids = iter(ids)
+    tree = [_node(c, Location(), mesh, ids) for c in sorter.children]
 
     def find(*path):
         nodes = tree
@@ -280,7 +283,7 @@ def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
     return scene
 
 
-def _page(name: str, marks: dict[str, str], path: Path) -> Path:
+def write_page(name: str, marks: dict[str, str], path: Path) -> Path:
     page = files("tinysorter_cad").joinpath(name).read_text(encoding="utf-8")
     for mark, text in marks.items():
         if mark not in page:
@@ -293,7 +296,7 @@ def _page(name: str, marks: dict[str, str], path: Path) -> Path:
 def build_viewer(scenes: dict[str, dict], meshes: list[dict], out: Path) -> Path:
     """The page with all of its data in it."""
     data = {"SCENES": scenes, "MESHES": meshes, "VIEWS": VIEW_ANGLES, "HALF_ANGLE": VIEW_HALF_ANGLE}
-    return _page("viewer.html", {"<!--VERSION-->": version("tinysorter-cad")}
+    return write_page("viewer.html", {"<!--VERSION-->": version("tinysorter-cad")}
                  | {f"/*{name}*/null": json.dumps(value, separators=(",", ":")) for name, value in data.items()}, out / "viewer.html")
 
 
@@ -316,19 +319,27 @@ def build_index(written: dict[str, list[Path]], notes: dict[str, dict[str, str]]
         rows += [f'    <li><a href="{p.relative_to(out).as_posix()}" download>{p.name}</a><span>{notes[name].get(p.name) or kinds[p.suffix]}</span></li>' for p in paths]
         rows.append("  </ul>")
     bins = " or ".join(str(PRESETS[name].bin_count) for name in written)
-    return _page("index.html", {"<!--VERSION-->": version("tinysorter-cad"), "<!--BINS-->": bins, "<!--FILES-->": "\n".join(rows)}, out / "index.html")
+    return write_page("index.html", {"<!--VERSION-->": version("tinysorter-cad"), "<!--BINS-->": bins, "<!--FILES-->": "\n".join(rows)}, out / "index.html")
 
 
-def _build_job(name: str, out: Path, step: bool) -> tuple[list[Path], dict[str, str], dict, list[dict]]:
+def _build_job(name: str, out: Path, step: bool) -> tuple[list[Path], dict[str, str], tuple[dict, dict], dict, list[dict]]:
+    from .bom import NEAR, page_data, row_ids  # here, because it needs this module
     cfg, meshes = PRESETS[name], []
-    return build_variant(name, out, step), _sheet_notes(cfg), viewer_scene(cfg, mesher(meshes)), meshes
+    written, sorter = build_variant(name, out, step), build_sorter(cfg, 0.0)
+    # what the model does not have marks the parts that it belongs to. All of this comes first: posing the machine again empties `sorter`
+    near = [tuple(key for key, (kinds, _) in NEAR.items() if re.fullmatch(kinds, p.kind)) for p in pieces(sorter)]
+    ids = row_ids(cfg, sorter)
+    page = page_data(name, ids)
+    scene = viewer_scene(cfg, mesher(meshes), [a + b for a, b in zip(ids, near, strict=True)])
+    return written, _sheet_notes(cfg), page, scene | {"near": {key: remark for key, (_, remark) in NEAR.items()}}, meshes
 
 
 def build_all(out: Path, step: bool = False) -> list[Path]:
     """One process for each machine, as they share nothing until the pages are written."""
-    written, notes, scenes, meshes = {}, {}, {}, []
+    from .bom import write_bom
+    written, notes, pages, scenes, meshes = {}, {}, {}, {}, []
     with ProcessPoolExecutor(max_workers=len(PRESETS), mp_context=multiprocessing.get_context("spawn")) as pool:
         for name, job in {name: pool.submit(_build_job, name, out, step) for name in PRESETS}.items():
-            written[name], notes[name], scene, own = job.result()
+            written[name], notes[name], pages[name], scene, own = job.result()
             scenes[name] = merge_scene(scene, own, meshes)
-    return [*(p for paths in written.values() for p in paths), build_viewer(scenes, meshes, out), build_index(written, notes, out)]
+    return [*(p for paths in written.values() for p in paths), build_viewer(scenes, meshes, out), *write_bom(pages, out), build_index(written, notes, out)]

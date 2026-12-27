@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-27, CAD v0.17 (Session 3 complete).
+Living document. Last updated: 2026-12-28, CAD v0.18 (Session 3 complete).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -212,6 +212,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Cable-drop audit, bolted laptop shelf, vented enclosures, integrated belt guard & panel USB port (`v0.15`, [Devlog 015](../devlog/015-cad-v015-laptop-shelf-vented-enclosures-chute-buck-integrated-guard-and-usb-port.md)).** Auditing `v0.14` cable lengths and voltage drop caught a `~2.05 m` `5 V` servo feed (`17–28%` sag on `26 AWG`) and an unnecessarily long `AS5600` I²C run (`1.11 m`): fixed via a dedicated `24 → 6 V 5 A` servo buck on `chute_post` (`~13–20 cm` servo leads) and `4` bolted under-plate zip-tie saddles (`AS5600` cut to `0.38 m` / `cut 0.48 m`). Human review in parallel caught the `94 mm` laptop overhang (`laptop_shelf_6mm.dxf`), exposed controller/OPi PCBs (`electronics_box_3mm.dxf` + `24 V` `4010` fan + `opi_box_3mm.dxf`), open C-clips (redesigned as `0 mm²`-overhang overlapping spiral `cable_clip_2020`), a separate screw-on `belt_guard` (fused seamlessly into the `149 g` `motor_bracket`), and the lack of a sturdy laptop USB port (commercial Neutrik D-type panel-mount coupler in `electronics_plate_6mm.dxf`; **`229 passed in 634.58s, 0 warnings`**, `28` DXFs).
 - **Zero-glue enclosures, PSU cradle, top-deck cables, through-bolted casters, smooth guard & commercial `MODULES` (`v0.16`, [Devlog 016](../devlog/016-cad-v016-zero-glue-enclosures-psu-cradle-top-deck-cables-caster-bolts-and-modules.md)).** Human 3D-viewer audit of `v0.15` caught nine workshop, electrical, and architecture issues: `3.5 mm` `buck_24v_5v` terminal crush, `32 mm` PSU DC bend crush, `~600 g` PSU hanging only on zip ties, `1.7 mm` protruding `servo_buck_cover` M3 nut, glued covers lacking shear tabs, glued lower caster plates, blocky `motor_bracket` guard skirts, missing top-deck cable management, and commercial parts split in viewer/`bom.py`. All nine resolved across two bounded briefs (`M5 × 16` flush caster screws caught vs `M5 × 20/22` bottoming out; Brief 2 ran only a narrow targeted `release` filter to stay fast while the orchestrator executed the single full **`235 passed in 611.67s, 0 warnings`** `-m ""` pass during G6; `28` DXFs, zero extra beds).
 - **Beginner/workshop-trap audit: ISO bottom bearings, fastener & CSK pruning, calibration coupons & electronics hardening (`v0.17`, [Devlog 017](../devlog/017-cad-v017-iso-bottom-bearing-fastener-pruning-calibration-coupons-and-electronics-hardening.md)).** Owner-requested audit of `v0.16` caught hidden fabrication traps that green geometry tests ignore: hand-drilling aluminum on the Lazy Susan, `43`-SKU fastener bloat + unnecessary hand-cut countersinks in `3 mm` birch, a lone `M2` screw with `1 mm` PETG wall on `as5600_holder`, 5-way WAGO port overflow, missing `24 V` master switch/fuse, passive USB-C orientation/unpowered hub risks, un-dimmed LED rings, and missing kerf/gear calibration coupons. Two bounded briefs replaced the Lazy Susan with zero-drill ISO `6807-2RS + 51107` bearings (`±2 mm` self-alignment slots), moved `as5600_holder` to `M3 × 10` (`3.8 mm` wall, zero `M2`), cut fastener rows `43 → 32` (`134 → 90` CSKs, `−42` wood CSKs; `m5_csk_16` bottoming out caught on `feeder_plate` → `m5_button_16` on `2` washers at `±210 mm`), added `calibration_3mm/6mm.dxf`, modeled `KCD1` `power_switch` (`21` `MODULES`), and hardened BOM/electronics notes (`247 passed in 632.12s, 0 warnings`, `30` DXFs).
+- **Desktop compact redesign, `10×` test speedup, single central beam, `VIEW_ANGLES` & `AGENTS.md` (`v0.18`, [Devlog 018](../devlog/018-cad-v018-desktop-compact-10x-tests-single-beam-viewer-and-bom.md)).** Executed [ADR 0003](../adr/0003-desktop-compact-architecture.md) across `desktop_2lvl` (`465 × 395 × 612.2 mm`, `24` cardboard bins, `10.64 kg`, `277` fasteners, `12` DXFs) and `desktop_3lvl` (`483.5 × 395 × 722.2 mm`, `36` bins, `11.69 kg`, `357` fasteners, `15` DXFs), eliminating `base_board` and one `base_cross_beam` by integrating `index_sensor` onto `bottom_bearing_housing`. Cut warm `pytest` **`10×`** (`90.45 s → 9.22–9.66 s`) via a compact `8.51 MB` `BinTools` shared-`TShape` cache, dev-only `manifold3d` prefilter confirmed by OCCT, vectorized point-to-triangle `ball_passage`, `(r, z)` annulus filter, `BRepExtrema_DistShapeShape`, `BRepLProp_SLProps`, 1-tooth bevel sector barrel, and direct `RWGltf_CafWriter` (`0` new runtime deps, `0` warnings, `3` negative guardrails). Unified `VIEW_ANGLES["Isometric"] = (52, 22)` across `viewer.html`, `thumbs.py`, and `render.py`, added root `AGENTS.md`, and re-audited EU vendor BOM (`391.12 / 424.68 €` Used `[E]`, fresh no-dev build byte-identical).
 
 ### Executor catches (caught pre-commit)
 
@@ -258,6 +259,10 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `bom.py` kept an `adult_only` PSU reuse cut (`−30 €`) and `.gitignore` lacked `.ruff_cache/` / `.pytest_cache/` (`v0.9`) | G6 audit against owner's non-negotiable PSU rule & `git check-ignore` | Stripped PSU reuse from `FURTHER`, updated `bom.html` notice & added negative `pytest` guard (`198` tests); added cache dirs to `.gitignore` |
 | Helical slider test collided on leaf label `m3_nut_1` & `build_sorter()` centers lacked `feeder.location` (`v0.12`) | `task-1412` distance check (`683 mm` vs `6.6 mm`) & `pytest` failure | Accumulated `parent.location` in `export.py` and keyed `walk_helix` by full path (`200 passed, 0 warnings`) |
 | `export.py:292` `(feeder_sheets(cfg) or laser_sheets(cfg))` skipped all 13 machine DXFs on clean builds (`v0.13`) | G6 inspection of `cad/out/*.dxf` (`23` files instead of `25`; missing `caster_plates_6mm.dxf` & `electronics_plate_6mm.dxf`, stale machine DXFs) once `c1_c4` gained `drill_template_3mm` | Added `all_laser_sheets()` calling `laser_sheets(cfg)` for all presets, added `test_build_all_exports_every_sheet_linked_by_index()`, deleted stale DXFs, clean-rebuilt `25/25` fresh DXFs & re-ran core `pytest` (`91 passed in 88.37s`) |
+| `0.1 mm` rounding produced non-integer `2020` cuts (`302.6`, `309.8`, `412.4`) (`v0.18`) | G6 inspection of `stock` codes (`2020_*`) | Restored whole-mm `ceil()` heights, restored `helical_lip_z = 166.0`, added `is_integer()` assertion in `test_only_stock_fasteners_and_plain_aluminium` |
+| `.github/workflows/pages.yml` copied top-level `cad/out/*.dxf` (`v0.18`) | G6 workflow check against `desktop_2lvl/` & `desktop_3lvl/` layout | Updated `Assemble site` to copy `desktop_*` subdirectories |
+| `test_viewer_moves_like_the_machine` spawned Node twice (`v0.18`) | G6 duration audit (`+1.0 s`) | Merged both presets into a single Node invocation keeping all assertions |
+| `uv run --no-dev` kept pre-installed dev packages; `PG5` ratio `5:1` vs `5.18:1` (`v0.18`) | Brief 2B executor self-audit & vendor catalog check | Verified fresh venv without `dev` group (byte-identical outputs); documented `5.18:1` real ratio for firmware |
 
 ### Limits: what required a human
 
@@ -272,6 +277,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Enforcing non-negotiable certified PSU rule & commissioning visual BOM thumbnails | Explicitly banned cost-cutting/substituting the certified external 24 V 120 W PSU and requested part + in-machine locator images in `bom.html` (`v0.10`) |
 | Requesting shingle baffles, dropping acrylic, `6 mm` stands, drill template, swap sub-plate, washers & spare-pack order quantities | Workshop manufacturability & future-proofing review (`v0.11` mechanics + `v0.12` BOM washers and `Used` vs `Order` spares) |
 | Reporting mobile `Hide`/`Controls` runaway canvas bug & commissioning `Helical angle` slider + GitHub Pages link | Real phone testing caught a `dpr = 3` Flexbox/`ResizeObserver` loop invisible in `1280 px` desktop screenshots (`v0.12`) |
+| Pivoting to desktop compact (`ADR 0003`), mandating `10×` test speedup, removing redundant `base_cross_beam`, choosing canonical `(52, 22)` view & authoring `AGENTS.md` / 2-brief auto-commit rule | Product judgment on footprint, test ergonomics, structural redundancy, framing, and experiment workflow (`v0.18`) |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -317,10 +323,10 @@ After `v0.12` finished, the owner noticed the child thread took over an hour, tr
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 31 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 8 |
+| Executor errors caught pre-commit | 7 | 7 | 34 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 12 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 35 |
+| Human-only interventions | 2 | 5 | 41 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

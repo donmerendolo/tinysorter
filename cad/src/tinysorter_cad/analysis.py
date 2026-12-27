@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from math import acos, ceil, cos, pi, radians, sin, tan
 
 import numpy as np
-from build123d import Axis, BoundBox, Compound, GeomType, Location, Plane, Shape, Solid, Vector, Vertex
+from build123d import BoundBox, Compound, GeomType, Location, Plane, Shape, Solid, Vector, Vertex
 from nanocct.Bnd import Bnd_OBB
 from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Surface
@@ -46,6 +46,7 @@ _LOCAL_PROPS: dict = {}  # TopoDS_TShape -> (volume, cog_np3, inertia_np3x3)
 _UNSUPPORTED_CACHE: dict = {}  # (TShape, local_up_key, above) -> list
 _MIN_WALL_CACHE: dict = {}  # (TShape, step) -> (thickness, local_spot_np3)
 _IS_VALID: dict = {}  # TopoDS_TShape -> bool
+_BOXES: dict = {}  # (TopoDS_TShape, placement) -> (x0, y0, z0, x1, y1, z1)
 
 
 def is_valid(solid: Shape) -> bool:
@@ -59,10 +60,14 @@ def is_valid(solid: Shape) -> bool:
 # Interference ------------------------------------------------------------
 
 def _boxes(solids):
+    """Each shape with its box, cached by TShape and placement: the same parts are asked for again and again."""
     out = []
     for s in solids:
-        b = s.bounding_box(optimal=False)
-        out.append((s, (*b.min, *b.max)))
+        key = s.wrapped.TShape(), _trsf_mat34(s).tobytes()
+        if key not in _BOXES:
+            b = s.bounding_box(optimal=False)
+            _BOXES[key] = (*b.min, *b.max)
+        out.append((s, _BOXES[key]))
     return out
 
 
