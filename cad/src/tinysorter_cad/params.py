@@ -1,326 +1,234 @@
 """Every dimension that drives the model, in millimetres and degrees.
 
-World frame: the drum axis is +Z through the origin, the floor is z = 0 and the
-drop chute stands on the +X side.
+World frame: the drum axis is +Z through the origin, the desk is z = 0 and the drop chute stands on the +X side.
+Levels count from the top: level 1 is the wide one right under C4, and the last one has no flap.
+
+Heights are derived from the bottom up. Between two levels there has to be room for the largest ball that a level takes
+to roll off its ramp under the shelf above, so every pitch follows from `ramp_deg`, the front rims and the ball.
+The highest point of the machine is the upper rim of the mouth of the helix, about 4 mm over the lamp of C3.
 """
 
 from dataclasses import dataclass, replace
-from math import asin, atan2, ceil, cos, degrees, hypot, radians, sin, tan
+from math import ceil, cos, radians, sin, tan
 
-SLOT_DEG = 15.0  # 24-slot modular grid
-GRID_ORIGIN_DEG = 0.0  # a grid line, in the frame of the drum: square to a face of the 2020 shaft
-UPPER_BIN_ANGLES = (45, 60, 90)  # at radius 180 a 30 deg mouth is narrower than the chute
-BOTTOM_BIN_ANGLES = (30, 45, 60, 90)  # at radius 300 it is wide enough
-FEEDERS = {"c1_c4": "V2 C1–C4", "stave_helical": "Stave helix (removable cap)"}
-ELECTRONICS_CONFIGS = {"none": "None", "laptop_5axis": "Laptop + 5-axis", "opi_5axis": "Orange Pi 5 + 5-axis",
-                       "minipc_5axis": "Mini-PC + 5-axis", "opi_dual_pico": "OPi 5 + 2× SKR Pico"}  # what is on `electronics_plate`
-CROSS_BEAM = 70.0  # y of the two beams under the base board
-MOTOR_POSITIONS = ("bottom",)  # low centre of gravity, and the top shaft end stays free
+BIN_COUNTS = (8, 12, 16)  # 45, 30 and 22.5 deg
+FACETS = {8: 2, 12: 1, 16: 1}  # flat pieces of the front wall of a bin
+# Height of the walls and of the front rim, by number of levels, top first. The rim is low so that a piece only has to pass over
+# that much; behind it LEGO heaps up at its angle of repose
+HEIGHTS = {2: ((98.0, 39.0), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.0, 35.0))}
+
+# Azimuth and elevation of the camera, in degrees, for the viewer, BOM thumbnails and every render.
+# 90 deg looks from +Y (open bin bay, chute on left, electronics tucked right), 0 deg from +X (chute side),
+# and Isometric (52, 22) shows the chute & servos front-left, bins & electronics front-right, and mini-helical rising behind.
+VIEW_ANGLES = {"Isometric": (52, 22), "Front": (90, 0), "Back": (-90, 0), "Side": (0, 0), "Top": (90, 89.9)}
 
 
 @dataclass(frozen=True)
 class SorterConfig:
-    feeder: str = "c1_c4"  # one of FEEDERS
-    electronics: str = "laptop_5axis"  # one of ELECTRONICS_CONFIGS
+    bin_counts: tuple[int, ...] = (8, 16)  # one entry per level, top first
 
     # Sheet and fits
     ply: float = 3.0
-    joint_fit: float = 0.15  # clearance per side in tab-and-slot joints that are glued
-    dry_fit: float = 0.08  # and in those that are only screwed: stands, sub-plate, cartridge, drill template
+    deck_ply: float = 6.0
+    cardboard: float = 3.0  # thickest corrugated board that fits; thinner flute only adds play
+    joint_fit: float = 0.15  # clearance per side in tab-and-slot joints
+    dry_fit: float = 0.08  # and in those of the stand and the cradle
     kerf: float = 0.15  # laser kerf width, compensated in the DXF only
 
-    # Levels and bins
-    upper_bin_angles: tuple[int, ...] = (45, 45)  # one entry per upper level, top first; 3 also fit
-    bottom_bin_angle: int = 30
-    level_pitch: float = 194.0
-    lowest_upper_z: float = 264.0  # underside of the bins on the lowest upper level
-    drum_outer_radius: float = 180.0
-    bin_gap: float = 1.0  # between neighbouring bins
-    slot_ligament: float = 4.5  # wood left outside a through slot in a bin wall
-    bin_side_height: float = 134.0
-    bin_back_height: float = 128.0
-    bin_front_height: float = 96.0
-    # More lean shortens the flat base and the volume. Less lean pushes the front of the bin
-    # above into the mouth below it: 2 deg less costs about 13 mm of level pitch
-    bin_front_slant: float = 22.0
-    bin_floor_z: float = 4.0  # floor is carried by tabs this far above the wall edge
-    bin_floor_tilt: float = 0.0  # degrees, the floor falls towards the front
-    side_step_radius: float = 149.5  # side walls are at front height beyond this radius
-    side_shoulder_radius: float = 112.0
-    # Optional damping pad: on the back wall of upper bins, which pieces hit sideways, and on
-    # the floor of bottom bins, which pieces hit from above. 0 leaves it out.
-    eva_thickness: float = 0.0
-
-    # Compact hub
-    hub_ledge_radius: float = 100.0
-    hub_step_radius: float = 71.7
-    hub_step_z: float = 14.0  # underside of the step: the back wall still bears on it when a bin is lifted by 10.5 mm
-    bin_back_apothem: float = 72.0
-    hook_ring_radius: float = 71.5
-    hook_drop: float = 10.0  # vertical retention
-    hook_arm_height: float = 10.0
-    hook_lift_play: float = 0.5
-    # Left and right hook; staggered so that every bridge of wood in the ring is >= 6.5 mm
-    hook_radii: tuple[tuple[float, float], tuple[float, float]] = ((57.5, 64.4), (43.2, 50.1))
-    # Clamp collars on the 2020 shaft, one under the ledge and one under the hook ring
-    collar_radius: float = 22.0
-    collar_height: float = 11.5
-
-    # Bottom ring
-    bottom_ring_outer_radius: float = 300.0
-    bottom_ring_back_apothem: float = 150.0
-    bottom_wall_height: float = 118.0
-    bottom_divider_height: float = 101.0
-    bottom_deck_thickness: float = 6.0
-    deck_rib_height: float = 12.0
-    deck_rib_width: float = 6.0
-    # Locating rings on the deck. Their wide parts fit under the raised bin floors, their
-    # necks pass under notches in the side walls, and tabs of the ribs key them to the deck
-    locator_width: float = 16.0
-    locator_play: float = 0.5
-    locator_neck: float = 12.0
-    locator_tab: float = 5.0  # length of a rib tab along the radius
-    locator_bins: int = 2  # bins per ring segment
+    # Drum
+    drum_outer_radius: float = 190.0
+    bin_back_radius: float = 42.0
+    bin_gap: float = 0.1  # between neighbouring bins of the thickest board
+    hub_radius: float = 40.0  # of the flange that a shelf hangs from, inside the ring of bins
+    journal_top: float = 31.5  # from the lower bearing to the lowest shelf: 0.6 mm over the washers of the clamp
 
     # Chute
-    chute_inner: float = 90.0
-    chute_wall: float = 3.0
     chute_drum_clearance: float = 6.0
-    chute_bottom_overlap: float = 12.0
-    # Butt joint between the upper chute and its lower cuff, below the lowest sill. High enough
-    # for the upper walls of two levels to fit a 400 mm bed
-    chute_joint_drop: float = 9.0
-    chute_ring_clearance: float = 3.0  # least gap between chute corners and bottom front wall
-    lip_overlap: float = 10.5
-    flap_tip_gap: float = 2.0  # at least, from the closed top flap to the feeder plate; thinner than any LEGO plate
-    lip_clearance: float = 5.2  # vertical gap between the lip and the bin rim
-    lip_slope: float = 40.0  # close to the 41.6 deg of the open flap, so nothing stalls on it
-    flap_length: float = 124.0  # above the hinge
-    flap_nose: float = 4.0  # below the hinge; laps over the lip when the flap is open
-    flap_side_gap: float = 0.5  # per side; thinner than the thinnest LEGO panel
+    chute_wall: float = 3.0
+    chute_lower: float = 50.0  # inside, over the 22.5 deg bins
+    chute_middle: float = 70.0  # inside, over the 30 deg bins
+    chute_entry: float = 110.0  # width in Y under C4 and of the ramp of level 1
+    ramp_deg: float = 38.0  # slope of every ramp, lip and open flap
+    rim_clearance: float = 4.0  # from the bins that pass below to a lip
+    lip_edge: float = 2.0  # thickness of a lip at its tip
+    ball_lower: float = 40.0  # largest ball for the lowest level, and for the others
+    ball_upper: float = 64.0
     flap_barrel: float = 3.0  # radius round its two pivots
+    flap_panel: float = 3.5
+    flap_side_gap: float = 0.5
     rod_diameter: float = 3.0
-    bushing_diameter: float = 7.0  # flanged 3 x 7 bushing, or a 683ZZ bearing
-    crank_radius: float = 16.0  # servo horn and crank arm alike: a parallelogram linkage
-    servo_offset: float = 45.0  # from the hinge to the servo axis; also the pushrod length
-    hood_clearance: float = 5.0  # to the bins of the level above
-    hood_mouth: float = 66.5  # from the lip tip to the end of the roof
-    hood_reach_radius: float = 95.0  # cheeks and visor shelter the bin mouth down to here
-    visor_lift: float = 6.2  # from the tops of the bins to the lower end of the visor
+    bushing_diameter: float = 7.0
+    crank_radius: float = 16.0
+    servo_offset: float = 36.0  # from hinge to servo axis; also the length of the pushrod
 
-    # Frame, shaft and drive
+    # Frame
     ext: float = 20.0
-    feet: float = 68.0  # 56 mm casters and the two 6 mm corner plates over them; 22 with 10 mm rubber feet instead
-    frame_half: float = 320.0  # centre line of the posts
-    feeder_plate_thickness: float = 9.0
-    bearing_id: float = 35.0  # 6807, one at either end of the shaft
-    bearing_od: float = 47.0
-    bearing_width: float = 7.0
-    thrust_od: float = 52.0  # 51107, with the same bore as the 6807: it carries the drum
-    thrust_height: float = 12.0
-    wheel_teeth: int = 188
-    pulley_teeth: int = 20
-    belt_width: float = 10.0
-    belt_rating_n_per_mm: float = 111 / 25.4  # working tension of 2 mm GT2, 25 lb per inch
-    motor_position: str = "bottom"
-    motor_offset: float = 262.0
-    belt_lift: float = 5.5  # from the underside of the drive wheel, whose foot is 3 mm thick, to the belt
-    belt_slot_travel: float = 9.0  # each way, along the line from the drum to the motor
-    motor_shift: float = 0.0  # where the motor sits in its slots, positive away from the drum
+    feet: float = 10.0
+    frame_half: float = 187.5  # centre line of the posts, but for those at +X
+    feeder_plate_thickness: float = 6.0
 
-    # Homing: AS5600 over a magnet on the shaft end, slotted optical sensor as a reference
-    magnet_diameter: float = 8.0  # diametrically magnetised; wide, for radial tolerance
-    magnet_height: float = 2.5
-    magnet_gap: float = 1.5  # magnet face to chip; the datasheet asks for 0.5 to 3
-    index_flag_radius: float = 109.0
+    # Bearings 6204-ZZ
+    bearing_id: float = 20.0
+    bearing_od: float = 47.0
+    bearing_width: float = 14.0
+    bearing_floor: float = 3.5  # of the lower housing, between bearing and base beam
+    bearing_static_n: float = 6550.0
+
+    # NEMA 17 with a 5:1 planetary gearbox
+    reduction: float = 5.0
+    gear_efficiency: float = 0.9
+    pg5_length: float = 60.0
+    nema17_holding_nm: float = 0.4
+    dynamic_torque_fraction: float = 0.5
+    friction_nm: float = 0.04
+    rotor_inertia_kg_m2: float = 6e-6
 
     # Loads
     lego_density_kg_l: float = 0.26
     repose_deg: float = 25.0
-    nema17_holding_nm: float = 0.4  # of all five steppers, the drum's included
-    dynamic_torque_fraction: float = 0.5
-    friction_nm: float = 0.2
+    repose_moving_deg: float = 40.0
+    helical_litres: float = 1.5  # that still tumble freely
 
-    # V2 feeder envelope (channel positions measured from the public V2 assembly)
+    # V2 envelopes
     channel_od: float = 240.0
     channel_height: float = 69.0
-    channel_drop: float = 80.0
-    c1_rim_above_plate: float = 505.0
+    outlet: float = 44.0  # half the side of the square outlet of C4
+    c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
+    c4_bearing: float = 138.6  # from the drop point to C4, and from C4 to C3: both channels stay over the plate
+    c3_bearing: float = 180.0
 
-    # Both feeders have C4, C3 and C2 in the same places. Bearings, seen from above: chute to C4, C4 to C3, C3
-    # to C2. Distances stay those of V2. Chosen by a search over the bearings and the heading of the tube: every part
-    # over the plate, 215 to 285 deg of travel round each channel, and the side at -X left free.
-    chain_bearings: tuple[float, float, float] = (93.0, 154.0, 250.0)
-    c1_bearing: float = 305.0  # from C2 to C1
-
-    # Mouth of the lift-off cartridge
-    tube_heading: float = 138.0  # plan direction in which the tube climbs towards C2
-    tube_tilt: float = 28.0
-    tube_exit_above_plate: float = 251.0
-    tube_exit_radius: float = 90.0  # lower lip of the mouth, from the C2 axis: over C2, and 80 mm pass under its camera
-
-    # Loads of the cartridge
-    repose_moving_deg: float = 40.0  # LEGO in a turning drum rides up to here
-    cartridge_litres: float = 2.2  # that still tumble freely; brim-full it holds more
+    # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
+    # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps and the edges of the plate
+    helical_heading: float = 148.0
+    helical_tilt: float = 26.5
+    helical_lip_z: float = 166.0  # at the 80 mm drop; it goes up with C3
+    helical_lip_radius: float = 106.0
+    helical_lip_side: float = 50.0
 
     def __post_init__(self):
-        if self.feeder not in FEEDERS:
-            raise ValueError(f"unknown feeder {self.feeder!r}")
-        if self.electronics not in ELECTRONICS_CONFIGS:
-            raise ValueError(f"unknown electronics {self.electronics!r}")
-        for angle in self.upper_bin_angles:
-            if angle not in UPPER_BIN_ANGLES:
-                raise ValueError(f"upper bin angle {angle} not in {UPPER_BIN_ANGLES}")
-        if self.bottom_bin_angle not in BOTTOM_BIN_ANGLES:
-            raise ValueError(f"bottom bin angle {self.bottom_bin_angle} not in {BOTTOM_BIN_ANGLES}")
-        if self.motor_position not in MOTOR_POSITIONS:
-            raise ValueError(f"motor position {self.motor_position!r} is not modelled")
+        if len(self.bin_counts) not in HEIGHTS:
+            raise ValueError(f"{len(self.bin_counts)} levels are not modelled")
+        if any(n not in BIN_COUNTS for n in self.bin_counts):
+            raise ValueError(f"bins per level {self.bin_counts} not in {BIN_COUNTS}")
+        if self.bin_counts[0] != 8 or self.bin_counts[-1] != 16 or self.bin_counts[1:-1] not in ((), (12,)):
+            raise ValueError("levels are 8, 12 and 16 bins from the top, the 12 being optional")
 
-    # Derived geometry -----------------------------------------------------
+    def with_(self, **changes) -> "SorterConfig":
+        return replace(self, **changes)
+
+    # Bins --------------------------------------------------------------------
 
     @property
-    def upper_levels(self) -> int:
-        return len(self.upper_bin_angles)
+    def levels(self) -> int:
+        return len(self.bin_counts)
 
     @property
     def bin_count(self) -> int:
-        return sum(360 // a for a in (*self.upper_bin_angles, self.bottom_bin_angle))
+        return sum(self.bin_counts)
 
-    def level_z(self, level: int) -> float:
-        """Underside of the bins on an upper level; level 1 is the top one."""
-        return self.lowest_upper_z + (self.upper_levels - level) * self.level_pitch
+    def bin_angle(self, level: int) -> float:
+        return 360 / self.bin_counts[level - 1]
 
-    @property
-    def chute_x(self) -> float:
-        return self.drum_outer_radius + self.chute_drum_clearance + self.chute_outer / 2
+    def wall_height(self, level: int) -> float:
+        return HEIGHTS[self.levels][level - 1][0]
 
-    @property
-    def chute_outer(self) -> float:
-        return self.chute_inner + 2 * self.chute_wall
+    def front_height(self, level: int) -> float:
+        return HEIGHTS[self.levels][level - 1][1]
 
-    @property
-    def chute_opening(self) -> float:
-        """Side of the square hole in the feeder plate: flush with the inside of the chute, whose walls end under the plate."""
-        return self.chute_inner + 1.0
+    def index_deg(self, level: int) -> float:
+        """Drum angle that puts bin 1 of a level square under the chute; at 0 deg a wall of every level points there."""
+        return -self.bin_angle(level) / 2
 
-    @property
-    def direct_drop(self) -> bool:
-        """True when the bottom ring reaches past the outer corners of the chute.
+    # Heights, from the desk up -------------------------------------------------
 
-        Smaller rings still build, for comparison, but the chute then stops above the rim
-        and would need a ramp.
-        """
-        inside = (self.bottom_ring_outer_radius - self.slot_ligament) * cos(radians(7.5)) - self.ply
-        corner = hypot(self.chute_x + self.chute_outer / 2, self.chute_outer / 2)
-        return corner + self.chute_ring_clearance <= inside
-
-    @property
-    def deck_ply(self) -> float:
-        """The 6 mm birch of the deck, also used for the stands and the sub-plate of the feeder."""
-        return self.bottom_deck_thickness
-
-    @property
-    def deck_top(self) -> float:
-        return self.wheel_top + self.deck_rib_height + self.bottom_deck_thickness
-
-    # Drum angles that put a bin square under the chute. At 0 deg a wall points at the chute, on
-    # every level, and so does a face of the shaft: bin number 1 is served by turning back by
-    # half its angle, and each bin after it by turning back a whole angle more.
-
-    @property
-    def upper_index_deg(self) -> float:
-        """For the bins of the top level: -22.5 with 45 deg bins."""
-        return -GRID_ORIGIN_DEG - self.upper_bin_angles[0] / 2
-
-    @property
-    def bottom_index_deg(self) -> float:
-        """For the bins of the bottom ring: -15 with 30 deg bins."""
-        return -GRID_ORIGIN_DEG - self.bottom_bin_angle / 2
-
-    # base stack: casters and corner plates, extrusion, 6 mm board, 10 mm for the foot of the bottom bearings, wheel (belt + 9 mm)
     @property
     def base_top(self) -> float:
         return self.feet + self.ext
 
     @property
-    def board_top(self) -> float:
-        """Top of the base board, on which the thrust bearing lies."""
-        return self.base_top + 6.0
+    def bottom_bearing_z(self) -> float:
+        """The housing of the lower bearing stands on the middle base beam."""
+        return self.base_top + self.bearing_floor
 
-    @property
-    def wheel_z(self) -> float:
-        return self.board_top + 10.0
+    def lip(self, level: int) -> tuple[float, float]:
+        """x and z of the tip of the lip: it ends just inside the front wall of the bin, all across the ramp."""
+        n = self.bin_counts[level - 1]
+        facet = radians(180 / n / FACETS[n])
+        inner = self.drum_outer_radius * cos(facet) - self.cardboard
+        half = self.half_width(level)
+        x = (inner - half * sin(facet)) / cos(facet) if FACETS[n] == 2 else inner
+        return x - 0.8, self.level_z(level) + self.front_height(level) + self.rim_clearance + self.lip_edge
 
-    @property
-    def wheel_top(self) -> float:
-        return self.wheel_z + self.belt_width + 9.0
+    def half_width(self, level: int) -> float:
+        """Half the inner width of the chute where it serves a level."""
+        return (self.chute_entry if level == 1 else self.chute_lower if level == self.levels else self.chute_middle) / 2
 
-    @property
-    def belt_z(self) -> tuple[float, float]:
-        """Both edges of the belt."""
-        return self.wheel_z + self.belt_lift, self.wheel_z + self.belt_lift + self.belt_width
+    def level_z(self, level: int) -> float:
+        """Top of the shelf on which the bins of a level stand."""
+        if level == self.levels:
+            return self.bottom_bearing_z + self.journal_top + self.ply
+        x, z = self.lip(level + 1)
+        flap = level + 1 < self.levels
+        ball = (self.ball_upper if flap else self.ball_lower) + 0.4
+        slope = radians(self.ramp_deg)
+        gap = (self.drum_outer_radius - x) * tan(slope) + ball / cos(slope) + (1.0 if flap else 0.0)
+        return ceil(z + gap) + self.ply
 
-    @property
-    def chute_bottom_z(self) -> float:
-        rim = self.deck_top + self.bottom_wall_height
-        return rim - self.chute_bottom_overlap if self.direct_drop else rim + 4
+    def hinge(self, level: int) -> tuple[float, float]:
+        """x and z of the pivot of a flap. That of level 1 is at the top of its ramp by the outer wall, and the closed flap hangs from
+        it; any other is at the root of the lip, and the closed flap stands on it."""
+        a, r = radians(self.ramp_deg), self.flap_barrel
+        x = self.chute_far - 2.0 if level == 1 else self.chute_near + self.chute_wall + 5.2
+        return x, self.ramp_z(level, x - r * sin(a)) + 1.0 - r * cos(a)
 
-    @property
-    def flap_open_angle(self) -> float:
-        """Rotation from closed at which the tip rests on the outer chute wall."""
-        r = self.flap_barrel
-        reach = self.chute_inner + r - 0.3
-        return degrees(asin(reach / hypot(self.flap_length, r)) - atan2(r, self.flap_length))
-
-    @property
-    def flap_slope(self) -> float:
-        """Slope of the sliding face of an open flap, which is a thin wedge."""
-        return 90.0 - self.flap_open_angle - degrees(atan2(self.flap_barrel, self.flap_length))
-
-    @property
-    def hinge_radius(self) -> float:
-        """A closed flap ends flush with the inside of the chute."""
-        return self.chute_x - self.chute_inner / 2 - self.flap_barrel
-
-    @property
-    def lip_tip_x(self) -> float:
-        """Radius of the lip tip: it overlaps the 45 deg front wall by lip_overlap."""
-        return (self.drum_outer_radius - self.slot_ligament) * cos(radians(22.5)) - self.lip_overlap
-
-    @property
-    def lip_tip_z(self) -> float:
-        """Top of the lip at its tip, above the bins. The lip is a square-cut 3 mm board."""
-        return self.bin_front_height + self.lip_clearance + self.ply * cos(radians(self.lip_slope))
-
-    @property
-    def lip_root(self) -> tuple[float, float]:
-        """Radius and height above the bins of the top edge of the lip. The nose of the flap just
-        clears it as it swings past, and comes to rest above and beyond it: a shingle."""
-        x = self.hinge_radius - self.flap_barrel - 0.3
-        return x, self.lip_tip_z + (x - self.lip_tip_x) * tan(radians(self.lip_slope))
-
-    @property
-    def hinge_above_bin(self) -> float:
-        return self.lip_root[1] + self.flap_nose + 0.2
-
-    @property
-    def feeder_plate_top(self) -> float:
-        """The closed top flap ends just below the feeder plate, so C4 lies a whole plate and that gap over it."""
-        return ceil(self.level_z(1) + self.hinge_above_bin + self.flap_length) + self.flap_tip_gap + self.feeder_plate_thickness
+    def ramp_z(self, level: int, x: float) -> float:
+        """Height of the line of a lip, drawn on over the whole ramp."""
+        x0, z0 = self.lip(level)
+        return z0 + (x - x0) * tan(radians(self.ramp_deg))
 
     @property
     def under_plate(self) -> float:
-        return self.feeder_plate_top - self.feeder_plate_thickness
+        """The largest ball rolls down the ramp of level 1 under the edge of the outlet of C4, which lies on the plate."""
+        edge = self.ramp_z(1, self.chute_x - self.outlet) + 1.0 + (self.ball_upper + 0.6) / cos(radians(self.ramp_deg))
+        return ceil(max(edge - self.feeder_plate_thickness, self.hinge(1)[1] + 5.2))  # and the hub of the crank turns under it
 
     @property
-    def reduction(self) -> float:
-        return self.wheel_teeth / self.pulley_teeth
+    def feeder_plate_top(self) -> float:
+        return self.under_plate + self.feeder_plate_thickness
 
-    def with_(self, **changes) -> "SorterConfig":
-        return replace(self, **changes)
+    # Plan ----------------------------------------------------------------------
+
+    @property
+    def chute_near(self) -> float:
+        """Outer face of the chute towards the drum, and the inner one: the same on every level."""
+        return self.drum_outer_radius + self.chute_drum_clearance
+
+    @property
+    def chute_depth(self) -> float:
+        """Inside, along X, down to the last flap."""
+        return self.chute_middle if self.levels == 3 else self.chute_lower
+
+    @property
+    def chute_far(self) -> float:
+        """Inner face of the outer wall."""
+        return self.chute_near + self.chute_wall + self.chute_depth
+
+    @property
+    def chute_x(self) -> float:
+        """Where C4 drops its pieces: over the middle of the narrow chute, on both machines."""
+        return self.chute_near + self.chute_wall + self.chute_lower / 2
+
+    @property
+    def frame_x(self) -> tuple[float, float]:
+        """Both outer faces of the frame along X."""
+        return -self.frame_half - self.ext / 2, 257.5 if self.levels == 2 else self.chute_far + self.chute_wall + 0.5
+
+    @property
+    def frame_y(self) -> float:
+        return self.frame_half + self.ext / 2
 
 
-PRESETS = {name: SorterConfig(feeder=name) for name in FEEDERS}
+PRESETS = {"desktop_2lvl": SorterConfig(bin_counts=(8, 16)), "desktop_3lvl": SorterConfig(bin_counts=(8, 12, 16))}
 
 
 def polar(radius: float, angle_deg: float) -> tuple[float, float]:

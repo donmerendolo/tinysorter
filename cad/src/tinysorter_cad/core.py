@@ -29,12 +29,11 @@ MATERIALS = {
     "aluminium": Material((0.74, 0.76, 0.79), 2700),
     "steel": Material((0.52, 0.55, 0.60), 7850),
     "ply": Material((0.87, 0.71, 0.48), 680),
-    "ply_front": Material((0.95, 0.80, 0.56), 680),
     "board": Material((0.68, 0.55, 0.39), 680),
-    "eva": Material((0.29, 0.31, 0.36), 60),
     "print": Material((0.12, 0.56, 0.60), 750),
     "print_flap": Material((0.93, 0.36, 0.17), 750),
-    "chute": Material((0.55, 0.75, 0.90), 680),
+    "print_wall": Material((0.55, 0.75, 0.90), 1240),  # walls of 3.5 mm or less, which print solid
+    "cardboard": Material((0.80, 0.64, 0.42), 150),  # corrugated, 450 g/m2 at 3 mm
     "motor": Material((0.17, 0.18, 0.21), 5600),
     "servo": Material((0.20, 0.33, 0.62), 1600),
     "pcb": Material((0.10, 0.45, 0.25), 1900),
@@ -43,10 +42,7 @@ MATERIALS = {
     "plastic": Material((0.33, 0.38, 0.45), 1190),
     "nylon": Material((0.93, 0.93, 0.88), 1150),
     "copper": Material((0.76, 0.46, 0.20), 7000),  # a wound toroid
-    "laptop": Material((0.55, 0.58, 0.63), 900),  # case of a computer, with what is inside
     "chip": Material((0.08, 0.08, 0.09), 1800),
-    "magnet": Material((0.80, 0.20, 0.20), 7500),
-    "belt": Material((0.10, 0.10, 0.10), 1200),
     "rubber": Material((0.13, 0.13, 0.14), 1100),
     "feeder": Material((0.66, 0.68, 0.66), 750),
     "feeder_rotor": Material((0.42, 0.45, 0.47), 750),
@@ -97,11 +93,9 @@ def group(label: str, children) -> Compound:
 # leaf of the viewer and one piece to count, to draw and to focus on, however many solids and colours it is made of. The
 # screws that mount it are not part of it; the set screw or the centre screw in its bag is.
 MODULES = {
-    "caster": "caster", "as5600_module": "as5600_module", "power_supply": "e_psu", "usb_hub": "e_usb", "usb_panel_port": "e_usb_panel",
-    "fan_4010_24v": "e_fan", "buck_24v_5v": "e_buck", "buck_servo_6v": "e_buck_servo", "mainboard_5axis": "e_board", "tmc2209": "e_tmc2209",
-    "crank_arm": "crank_arm", "rod_collar": "rod_collar", "servo_horn": "servo_horn", "power_switch": "e_switch_fuse",
-    "pca9685": "e_pca9685", "skr_pico": "e_skr_pico", "orange_pi_5": "e_opi5", "mini_pc": "e_minipc",
-    "C2_camera": "v2_camera", "C3_camera": "v2_camera", "C4_camera": "v2_camera"}
+    "rubber_foot": "rubber_foot", "nema17_pg5": "nema17_pg5", "jaw_coupler": "jaw_coupler", "index_sensor": "index_sensor",
+    "power_supply": "e_psu", "buck_servo_6v": "e_buck_servo", "power_switch": "e_switch", "skr_pico": "e_skr_pico", "pca9685": "e_pca9685",
+    "crank_arm": "crank_arm", "rod_collar": "rod_collar", "servo_horn": "servo_horn", "C3_camera": "v2_camera", "C4_camera": "v2_camera"}
 
 
 def module(kind: str, solids) -> Compound:
@@ -115,11 +109,6 @@ def module(kind: str, solids) -> Compound:
 
 def is_module(node: Shape) -> bool:
     return bool(node.children) and getattr(node, "kind", None) in MODULES
-
-
-def is_reference(solid: Shape) -> bool:
-    """Drawn for its size only, like the figure of 1.60 m: not bought, not weighed and not part of the machine's envelope."""
-    return solid.kind.startswith("laptop_ref")
 
 
 def leaves(node: Shape, parent: Location | None = None) -> Iterator[Shape]:
@@ -236,19 +225,15 @@ def bed(solid: Solid, axis: Axis = Axis.Z) -> Face:
     return max(solid.faces().filter_by(GeomType.PLANE).group_by(axis)[0], key=lambda f: f.area)
 
 
-def extrusion(start, axis: str, length: float, label: str, bores=()) -> Solid:
-    """Straight-cut 2020 whose centre line starts at `start` and runs along +axis. `bores` are the
-    ends, 0 or 1, whose centre hole is tapped M5: 16 mm deep, smooth in the model."""
+def extrusion(start, axis: str, length: float, label: str) -> Solid:
+    """Straight-cut 2020 whose centre line starts at `start` and runs along +axis. Nothing is drilled or tapped."""
     normal = {"x": (1, 0, 0), "y": (0, 1, 0), "z": (0, 0, 1)}[axis]
     x_dir = (0, 1, 0) if axis == "x" else (1, 0, 0)
-    return profile_2020(Plane(origin=start, x_dir=x_dir, z_dir=normal), length, label, bores)
+    return profile_2020(Plane(origin=start, x_dir=x_dir, z_dir=normal), length, label)
 
 
-def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
-    solid = extrude(plane * PROFILE_2020, amount=length)
-    for end in bores:
-        solid -= plane * cyl(2.5, *((length - 16, length + 1) if end else (-1, 16)))
-    return part(solid, label, "aluminium", (f"2020_{length:g}",))
+def profile_2020(plane: Plane, length: float, label: str) -> Solid:
+    return part(extrude(plane * PROFILE_2020, amount=length), label, "aluminium", (f"2020_{length:g}",))
 
 
 # Fasteners. Never model helical threads: smooth nominal cylinders and hex prisms only, and no
@@ -256,7 +241,7 @@ def profile_2020(plane: Plane, length: float, label: str, bores=()) -> Solid:
 # Each size is built once, along +Z from the origin, and only placed after that.
 
 # Lengths in the drawer: few on purpose, so that every bag is used in many places. All M8 axles take the longest one that any of them needs
-LENGTHS = {3: (8, 10, 12, 16, 20, 30, 35), 5: (8, 12, 16, 25, 50), 8: (40,)}
+LENGTHS = {3: (8, 10, 12, 16, 20, 35), 5: (8, 12, 16, 25, 30), 8: (30,)}
 NUT_HEIGHT = {3: 2.4, 5: 4.0, 8: 6.5}
 LOCKNUT_HEIGHT = {3: 4.0, 5: 5.0}  # with its nylon ring
 WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0), 8: (8.0, 1.6)}, "penny": {3: (4.5, 0.8), 5: (7.5, 1.2)}}  # radius and thickness: DIN 125 and DIN 9021

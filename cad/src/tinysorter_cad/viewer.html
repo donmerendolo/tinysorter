@@ -67,19 +67,16 @@
 </head>
 <body>
 <div id="panel">
-  <div class="top"><h1>tinysorter <span id="version">v<!--VERSION--></span></h1><nav><a href="index.html">Home</a> · <a href="bom.html">BOM</a> · <a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
+  <div class="top"><h1>tinysorter <span id="version">v<!--VERSION--></span></h1><nav><a href="index.html">Home</a> · <a href="https://github.com/donmerendolo/tinysorter">GitHub</a></nav></div>
   <div class="row"><span class="row" id="proj"></span><span class="row" id="nav"></span></div>
   <p id="hint"></p>
-  <h2>Feeder</h2><div class="row" id="variants"></div>
-  <h2>Electronics</h2><div class="row" id="electronics"></div>
+  <h2>Machine</h2><div class="row" id="variants"></div>
   <h2>View</h2><div class="row" id="views"></div>
   <h2>Drum angle: <span id="angleText"></span></h2>
   <input type="range" id="angle" min="-180" max="180" step="0.5" value="0" aria-label="Drum angle">
   <div class="row" id="snaps"></div>
-  <div id="helixWrap" hidden>
-    <h2>Helical angle: <span id="helixText"></span></h2>
-    <input type="range" id="helix" min="0" max="360" step="1" value="0" aria-label="Helical angle">
-  </div>
+  <h2>Helical angle: <span id="helixText"></span></h2>
+  <input type="range" id="helix" min="0" max="360" step="1" value="0" aria-label="Helical angle">
   <h2>Open flap</h2><div class="row" id="flaps"></div>
   <h2>Specification tree</h2>
   <div id="treeTools"><input type="search" id="treeSearch" placeholder="Find part…" aria-label="Search specification tree"><span id="treeCount" role="status"></span></div>
@@ -92,9 +89,8 @@
 <div id="error">This viewer needs WebGL 2. Open it in a current version of Edge, Chrome, Firefox or Safari.</div></div>
 <script>
 const SCENES = /*SCENES*/null;
-const ELECTRONICS = /*ELECTRONICS*/null;  // the choices of host and controller, the same under every feeder
-const TREES = /*TREES*/null;  // sub-assemblies, shared by the machines that have them
-const MESHES = /*MESHES*/null;
+const MESHES = /*MESHES*/null;  // shared by both machines
+const VIEWS = /*VIEWS*/null;  // azimuth and elevation, in degrees
 const $ = id => document.getElementById(id);
 const view = $("view"), canvas = $("c"), gl = canvas.getContext("webgl2", {alpha: false, antialias: true, preserveDrawingBuffer: true});
 if (!gl) { $("error").style.display = "grid"; throw new Error("WebGL 2 unavailable"); }
@@ -153,8 +149,8 @@ function ready(g) {  // to the graphics card when it is first drawn: nobody look
   return g;
 }
 // Leaves of the tree carry a mesh; path, spin and flap come down from their parents
-for (const scene of [...Object.values(SCENES), ...Object.values(ELECTRONICS)]) {
-  scene.leaves = []; scene.tree = scene.tree.map(i => TREES[i]);
+for (const scene of Object.values(SCENES)) {
+  scene.leaves = [];
   const walk = (node, parent) => {
     node.path = parent ? parent.path + "/" + node.n : node.n;
     node.spin = node.spin || (parent && parent.spin);
@@ -168,37 +164,28 @@ for (const scene of [...Object.values(SCENES), ...Object.values(ELECTRONICS)]) {
 }
 
 // State ------------------------------------------------------------------
-const VIEWS = {Isometric: [-52, 22], Front: [-90, 0], Back: [90, 0], Side: [0, 0], Top: [-90, 89.9]};
-const HUMAN = "human_1600mm";
 const HINTS = {
   catia: "MMB pan · MMB+LMB or RMB rotate, outside the circle roll · MMB+click, Ctrl+MMB or wheel zoom · MMB click sets the centre · touch: double-tap sets the centre",
   standard: "LMB orbit · RMB or Shift+LMB pan · wheel zoom · touch: double-tap sets the centre"};
 const q = new URLSearchParams(location.search), rad = d => d * Math.PI / 180;
-let variant = SCENES[q.get("variant")] ? q.get("variant") : "c1_c4";
-const COUNTED = "laptop_5axis";  // the electronics in the bill of materials
-let electronics = ELECTRONICS[q.get("electronics")] ? q.get("electronics") : COUNTED;
+let variant = Object.hasOwn(SCENES, q.get("variant")) ? q.get("variant") : Object.keys(SCENES)[0];
 let proj = q.get("proj") === "persp" ? "persp" : "ortho";
 let nav = q.get("nav") === "standard" ? "standard" : "catia";
-const {levels, upperIndex, bottomIndex} = SCENES[variant];
-let flap = +q.get("flap") <= levels ? +q.get("flap") : 0, edges = true;
-let spin = q.has("angle") ? +q.get("angle") || 0 : upperIndex;  // the drum opens with an upper bin at the chute
+let flap = +q.get("flap"), edges = true;  // checked by `assemble`
+let spin = q.has("angle") ? +q.get("angle") || 0 : SCENES[variant].snaps[0];  // the drum opens with a bin of level 1 at the chute
 let helixSpin = q.has("helix") ? ((+q.get("helix") || 0) % 360 + 360) % 360 : 0;
-const hidden = new Set(q.has("human") ? [] : [HUMAN]);  // paths of leaves that are switched off
+const hidden = new Set();  // paths of leaves that are switched off
 const unfolded = new Set();
 let hover = null, picked = null;  // tree nodes
-let machine = {tree: [], leaves: []};  // one feeder with one choice of electronics
-// `?focus=` marks every part of one row of the bill of materials, of one name, or everything below one path of the tree
+let machine = SCENES[variant];
+// `?focus=` marks every part of one name, or everything below one path of the tree
 let wanted = (q.get("focus") || q.get("select") || "").replace(/\.dxf$/, ""), focus = new Set();
 // `at` is the point in the middle of the view and the pivot of every rotation; right, up and
 // back are the camera axes in the world. Free axes, not angles, so there is no gimbal lock.
-const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: 2900, at: [0, 0, 560]};
-const HALF = Math.tan(rad(14));  // both projections show 2 * HALF * dist mm at the target
+const cam = {right: [1, 0, 0], up: [0, 0, 1], back: [0, -1, 0], dist: machine.dist, at: machine.center};
+const HALF = Math.tan(rad(/*HALF_ANGLE*/null));  // both projections show 2 * HALF * dist mm at the target
 
-function frameAll() {
-  const person = !hidden.has(HUMAN);
-  cam.dist = person ? 4700 : 2900;
-  cam.at = [10, person ? 200 : 0, person ? 760 : 560]; draw();
-}
+function frameAll() { glide++; cam.dist = machine.dist; cam.at = machine.center; draw(); }
 function setView(name) {
   const [y, t] = VIEWS[name].map(rad);
   cam.back = [Math.cos(t)*Math.cos(y), Math.cos(t)*Math.sin(y), Math.sin(t)];
@@ -228,8 +215,8 @@ function rotAbout(o, u, a) {  // column-major Rodrigues 4x4 about axis u through
     ox - (r00*ox + r01*oy + r02*oz), oy - (r10*ox + r11*oy + r12*oz), oz - (r20*ox + r21*oy + r22*oz), 1]);
 }
 function model(g) {
-  if (g.helix && helixSpin && SCENES[variant].helix) {
-    const [ox, oy, oz, ux, uy, uz, ratio] = SCENES[variant].helix[g.helix];
+  if (g.helix) {
+    const [ox, oy, oz, ux, uy, uz, ratio] = machine.helix[g.helix];
     return multiply(rotAbout([ox, oy, oz], [ux, uy, uz], rad(helixSpin * ratio)), g.x);
   }
   if (!g.spin && !(g.flap && g.flap === flap)) return g.x;
@@ -237,7 +224,7 @@ function model(g) {
   if (g.spin) { const c = Math.cos(rad(spin)), n = Math.sin(rad(spin)); s[0]=c; s[1]=n; s[4]=-n; s[5]=c; }
   else if (g.shift) { s[12] = g.shift[0]; s[14] = g.shift[1]; }  // a pushrod only moves along
   else {  // rotate about Y through the hinge
-    const a = rad(SCENES[variant].flapAngle), c = Math.cos(a), n = Math.sin(a), [x, z] = g.pivot;
+    const a = rad(machine.flapAngle), c = Math.cos(a), n = Math.sin(a), [x, z] = g.pivot;
     s[0]=c; s[2]=-n; s[8]=n; s[10]=c; s[12]=x-c*x-n*z; s[14]=z+n*x-c*z;
   }
   return multiply(s, g.x);
@@ -336,7 +323,7 @@ function paint() {
     for (const [start, count, color] of mesh.ranges) {
       gl.uniform3fv(U.color, color); gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, start * 2);
     }
-    if (edges && g.path !== HUMAN) {
+    if (edges) {
       gl.uniform1f(U.lit, 0); gl.uniform1f(U.nudge, cam.dist * 0.0005); gl.uniform3f(U.color, 0.12, 0.15, 0.19);
       gl.bindVertexArray(mesh.wire); gl.drawArrays(gl.LINES, 0, mesh.lineCount);
     }
@@ -385,8 +372,11 @@ function pick(clientX, clientY, radius) {
 // Specification tree -----------------------------------------------------
 const rows = new Map();  // node -> {box, line, fold, list}
 function assemble() {
-  const {tree, leaves} = SCENES[variant], more = ELECTRONICS[electronics], last = tree.length - 1;  // the figure stays at the end
-  machine = {tree: [...tree.slice(0, last), ...more.tree, ...tree.slice(last)], leaves: [...leaves, ...more.leaves]};
+  machine = SCENES[variant];
+  const {snaps, flaps} = machine;
+  if (![...Array(flaps + 1).keys()].includes(flap)) flap = 0;
+  choices($("snaps"), snaps.map((k, i) => [k, `Level ${i + 1} (${degrees(k)})`]), k => k === spin, k => spin = k);
+  choices($("flaps"), [[0, "None"], ...snaps.slice(0, flaps).map((_, i) => [i + 1, `${i + 1}`])], k => k === flap, k => flap = k);
   buildTree();
 }
 function buildTree() {
@@ -405,7 +395,7 @@ function buildTree() {
       box.setAttribute("aria-label", "Show " + node.n);
       box.onchange = () => {
         for (const g of node.leaves) box.checked ? hidden.delete(g.path) : hidden.add(g.path);
-        syncTree(); node.path === HUMAN ? frameAll() : draw();
+        syncTree(); draw();
       };
       const name = document.createElement("button"); name.type = "button"; name.className = "name";
       name.textContent = node.n; name.onclick = () => select(picked === node ? null : node);
@@ -478,26 +468,17 @@ function corners(g) {  // of the box round a leaf, in the world
   return out;
 }
 function focused(leaves) {
-  const tool = SCENES[variant].tools[wanted], name = tool ? tool[0] : wanted;
-  const found = wanted ? leaves.filter(g => (g.b || []).includes(wanted) || (g.path + "/").startsWith(wanted + "/")) : [];
-  return found.length || !wanted ? found : leaves.filter(g => g.path.split("/").some(n => n.replace(/_\d+$/, "") === name));
+  const found = wanted ? leaves.filter(g => (g.path + "/").startsWith(wanted + "/")) : [];
+  return found.length || !wanted ? found : leaves.filter(g => g.path.split("/").some(n => n === wanted || n.replace(/_\d+$/, "") === wanted));
 }
-function openLink() {  // a part that these electronics do not have brings up some that do, those of the parts list first
-  if (!focused(machine.leaves).length) {
-    const other = [COUNTED, ...Object.keys(ELECTRONICS)].find(k => focused(ELECTRONICS[k].leaves).length);
-    if (other) { electronics = other; assemble(); sync(); }
-  }
-  applyFocus();
-}
-function applyFocus(move = true) {
-  const tool = SCENES[variant].tools[wanted];
+function applyFocus() {
   focus = new Set(focused(machine.leaves));
   $("focusBar").hidden = !wanted;
-  $("focusText").textContent = focus.size ? tool ? `${wanted}: ${tool[1]}` : `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
+  $("focusText").textContent = focus.size ? `${wanted}: ${focus.size} highlighted` : `No “${wanted}” in this machine`;
   if (focus.size) {
     for (const g of focus) hidden.delete(g.path);
     const [first] = focus;
-    unfoldTo(first); syncTree(); rows.get(first).line.scrollIntoView({block: "center"}); if (move) frameFocus();
+    unfoldTo(first); syncTree(); rows.get(first).line.scrollIntoView({block: "center"}); frameFocus();
   } else syncTree();
   draw();
 }
@@ -515,7 +496,9 @@ function clearFocus() { wanted = ""; applyFocus(); }
 $("focusClear").onclick = clearFocus;
 
 // Controls ---------------------------------------------------------------
-function choices(host, options, isOn, choose) {
+const degrees = v => `${v}°`.replace("-", "−");
+function choices(host, options, isOn, choose, add = false) {
+  if (!add) host.replaceChildren();
   for (const [key, text] of options) {
     const b = document.createElement("button"); b.textContent = text; b.type = "button";
     b.onclick = () => { choose(key); sync(); draw(); };
@@ -526,18 +509,13 @@ function choices(host, options, isOn, choose) {
 const sync = () => {
   document.querySelectorAll("button").forEach(b => b.sync && b.sync());
   $("hint").textContent = HINTS[nav]; $("angle").value = spin; $("angleText").textContent = degrees(spin);
-  $("helixWrap").hidden = !SCENES[variant].helix;
   $("helix").value = helixSpin; $("helixText").textContent = degrees(helixSpin);
 };
 choices($("proj"), [["ortho", "Ortho"], ["persp", "Persp"]], k => k === proj, k => proj = k);
 choices($("nav"), [["catia", "CATIA"], ["standard", "Standard"]], k => k === nav, k => { nav = k; begin(null); });
-choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; assemble(); applyFocus(); });
-choices($("electronics"), Object.keys(ELECTRONICS).map(k => [k, ELECTRONICS[k].name]), k => k === electronics, k => { electronics = k; assemble(); applyFocus(false); });
+choices($("variants"), Object.keys(SCENES).map(k => [k, SCENES[k].name]), k => k === variant, k => { variant = k; assemble(); frameAll(); applyFocus(); });
 choices($("views"), Object.keys(VIEWS).map(k => [k, k]), null, setView);
-choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges);
-const degrees = v => `${v}°`.replace("-", "−");
-choices($("snaps"), [[upperIndex, "Upper bins " + degrees(upperIndex)], [bottomIndex, "Bottom bins " + degrees(bottomIndex)]], k => k === spin, k => spin = k);
-choices($("flaps"), [[0, "None"], ...Array.from({length: levels}, (_, i) => [i + 1, "Level " + (i + 1)])], k => k === flap, k => flap = k);
+choices($("views"), [["edges", "Edges"]], () => edges, () => edges = !edges, true);
 $("toggle").onclick = () => {  // narrow screens only: the model takes the whole page
   const off = document.body.classList.toggle("collapsed");
   $("toggle").textContent = off ? "Controls" : "Hide"; $("toggle").setAttribute("aria-expanded", !off);
@@ -704,8 +682,8 @@ canvas.addEventListener("pointermove", e => {
 });
 
 new ResizeObserver(draw).observe(view);
-assemble(); sync(); aim(); setView(VIEWS[q.get("view")] ? q.get("view") : "Isometric");
-if (wanted) openLink();
+assemble(); sync(); aim(); setView(Object.hasOwn(VIEWS, q.get("view")) ? q.get("view") : "Isometric");
+if (wanted) applyFocus();
 </script>
 </body>
 </html>

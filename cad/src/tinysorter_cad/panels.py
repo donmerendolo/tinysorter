@@ -344,13 +344,20 @@ def pack(faces: list[Face], gap: float = 5.0, bed=BED) -> list[list[Face]]:
         if max(w, h) > bed[0] or min(w, h) > bed[1]:
             raise ValueError(f"{face.label}: {w:.0f} x {h:.0f} mm does not fit a bed")
     order = sorted(range(len(faces)), key=lambda i: (-max(sizes[i]), -min(sizes[i])))
-    least = ceil(sum(w * h for w, h in sizes) / (bed[0] * bed[1]))
-    shuffle, tries = Random(1), [_nest(sizes, order, gap, bed)]
-    while max(t[0] for t in min(tries, key=lambda t: max(p[0] for p in t))) + 1 > least and len(tries) < 400:
+    big = sum(1 for w, h in sizes if max(w, h) > min(bed) and max(w, h) + gap / 2 > max(bed) / 2 and min(w, h) + gap / 2 > min(bed) / 2)
+    least = max(ceil(sum(w * h for w, h in sizes) / (bed[0] * bed[1])), big)
+    shuffle = Random(1)
+    best = _nest(sizes, order, gap, bed)
+    best_count = max(p[0] for p in best) + 1
+    tries = 1
+    while best_count > least and tries < 60:
         key = {i: -max(sizes[i]) * min(sizes[i]) ** 0.5 * shuffle.uniform(0.4, 1) for i in order}
-        tries.append(_nest(sizes, sorted(order, key=key.get), gap, bed))
-    best = min(tries, key=lambda t: max(p[0] for p in t))
-    beds: list[list[Face]] = [[] for _ in range(max(p[0] for p in best) + 1)]
+        cand = _nest(sizes, sorted(order, key=key.get), gap, bed)
+        count = max(p[0] for p in cand) + 1
+        if count < best_count:
+            best, best_count = cand, count
+        tries += 1
+    beds: list[list[Face]] = [[] for _ in range(best_count)]
     for i in order:
         n, x, y, turned = best[i]
         spot = faces[i].rotate(Axis.Z, 90) if turned else faces[i]

@@ -1,436 +1,206 @@
-"""Everything that rotates: shaft, drive wheel, deck, hubs and bins."""
+"""Everything that rotates: shaft, both journals, shelves, hubs and bins.
+
+One straight 2020 profile, clamped between two printed journals of 19.9 mm that turn in 6204 bearings. Each level is a round
+shelf of two equal halves that hangs from a printed hub on the shaft. Nothing is glued, tapped or drilled in aluminium.
+"""
 
 from copy import copy
-from math import cos, pi, radians, sin, tan
+from functools import lru_cache
+from math import cos, radians, sin
 
-from build123d import (
-    Align, Axis, Circle, Compound, Cone, Face, GeomType, Location, Plane, Pos, Rectangle,
-    RigidJoint, Rot, extrude, revolve,
-)
+from build123d import Axis, Circle, Compound, Face, Location, Plane, Pos, RigidJoint, Rot, Solid, extrude, loft
 
-from .bins import (
-    NECK_REACH, bin_centers, bin_solids, bottom_spec, locator_front, locator_necks,
-    upper_spec,
-)
-from .core import (
-    SHAFT_BORE, bed, bolted, box, cyl, ease, extrusion, group, grub_screw, nut,
-    nut_pocket, part, polygon, rounded, screw_length, shaft_bore, t_slot_bolt, tube,
-)
-from .params import CROSS_BEAM, GRID_ORIGIN_DEG, SLOT_DEG, SorterConfig, polar
+from .bins import RIB, RIB_TAB, bin_centers, bin_solid
+from .core import bed, bolted, box, cyl, ease, extrusion, group, part, polygon, shaft_bore, t_slot_bolt
+from .panels import outline
+from .params import SorterConfig
+
+DOWN = Axis((0, 0, 0), (0, 0, -1))
+SLEEVE, SEAT = 22.0, 16.0  # radius of what is clamped to the shaft, and distance of the two flats under its washers
+JOURNAL_PLAY = 0.05  # on the radius: 19.9 mm in a bore of 20
+PYRAMID = 10.2  # height of the 45 deg roof over a square bore of 20.4 mm
+ROOF_AT = 0.4  # that roof ends this far short of its tip
+SHOULDER = 13.0  # radius: touches only the inner ring of the bearing
+HUB_FLANGE, HUB_HIGH = 5.0, 19.0  # thickness of the flange of a hub, and its whole height
+HUB_BOLT = 32.0  # radius of the four M3 bolts through shelf and flange, two for each half
+FLAG_R, FLAG_WIDE, FLAG_LOW = 38.0, 8.0, 21.0  # middle radius of the index flag, its width, and its lower end under the lowest shelf
+FLAG_AT = -90.0  # its direction with the drum at 0 deg
+COUPLING_SHAFT = 30.0  # D-shaft of 8 mm between top journal and coupler
+TONGUE = (112.0, 9.0, 12.0)  # radius of the dovetail in the seam of a shelf, how far it reaches, and half its widest side
 
 
 def shaft_z(cfg: SorterConfig) -> tuple[float, float]:
-    """Bottom and top of the rotating 2020 shaft. It ends 5 mm over the base board, inside the thrust bearing; 8 mm above
-    the top bearing carry the magnet cap."""
-    return cfg.board_top + 5, bearing_z(cfg) + cfg.bearing_width + 8
+    """Both ends of the 2020 profile, each on the 45 deg roof inside a journal."""
+    return cfg.bottom_bearing_z + cfg.bearing_width + 7.5, top_sleeve(cfg)[1] - 12.8
 
 
-def bearing_z(cfg: SorterConfig) -> float:
-    """Underside of the 6807 bearing, hung below the gantry beam. The 42 mm leave room to lift
-    the sensor holder over the magnet cap and slide it out sideways."""
-    return cfg.under_plate - cfg.ext - 42
+def top_bearing_z(cfg: SorterConfig) -> float:
+    """Underside of the upper bearing."""
+    return cfg.under_plate - 41.6
 
 
-def magnet_top(cfg: SorterConfig) -> float:
-    return shaft_z(cfg)[1] + 8
-
-
-HUB, CLAMP = 22.0, 20.0  # radius of the printed hubs that are clamped to the shaft, and of the two flats on them
+def top_sleeve(cfg: SorterConfig) -> tuple[float, float]:
+    """Lower and upper end of the clamped part of the top journal. It stays clear of the floor under the bearing, which so carries no weight."""
+    top = top_bearing_z(cfg) - 3.6
+    return top - 32.0, top
 
 
 def _clamp(z: float) -> tuple[list, list]:
-    """Two M5 screws that pull T-nuts in opposite slots of the shaft, each on a washer, and the cutters for them."""
+    """Two M5 screws into T-nuts in opposite slots of the shaft, and the cutters for them."""
     ways = [(1, 0, 0), (-1, 0, 0)]
-    return ([s for way in ways for s in t_slot_bolt((0, 0, z), way, (0, 0, 1), CLAMP)],
-            [Plane(origin=(0, 0, z), z_dir=way) * cyl(2.7, 9, CLAMP + 5) for way in ways])
+    return ([s for way in ways for s in t_slot_bolt((0, 0, z), way, (0, 0, 1), SEAT)],
+            [Plane(origin=(0, 0, z), z_dir=way) * cyl(2.7, 9, SLEEVE + 5) for way in ways])
 
 
 def _flats(z0: float, z1: float) -> list:
-    """Cutters for the flats under the washers. They run the whole height of a hub, so nothing in them overhangs."""
-    return [box(*sorted((s * CLAMP, s * 30)), -30, 30, z0, z1) for s in (-1, 1)]
+    return [box(*sorted((s * SEAT, s * 60)), -30, 30, z0, z1) for s in (-1, 1)]
 
 
-def _root(solid, radius: float, z: float) -> list:
-    """The circular edge of a given radius at a given height."""
-    return [e for e in solid.edges().filter_by(GeomType.CIRCLE)
-            if abs(e.radius - radius) < 1e-3 and abs(e.center().Z - z) < 1e-3]
+def _roof(z: float, up: int) -> Solid:
+    """Cutter that closes a square bore at 45 deg, from z upwards or downwards: it needs no support, and the profile stands on it."""
+    half, high = PYRAMID, PYRAMID - ROOF_AT
+
+    def square(h, at):
+        return Pos(0, 0, at) * polygon([(-h, -h), (h, -h), (h, h), (-h, h)])
+
+    return loft([square(half, z), square(half - high, z + up * high)]).solid()
 
 
-def _collar_clamp_z(cfg: SorterConfig) -> float:
-    return bearing_z(cfg) - 10.4
+def bottom_journal(cfg: SorterConfig) -> Solid:
+    """Carries the drum on the inner ring of the lower bearing, the lowest shelf on its top face, and the flag of the index sensor.
+    Printed upside down on that top face."""
+    zb, top = cfg.bottom_bearing_z, cfg.bottom_bearing_z + cfg.journal_top
+    seat, end = zb + cfg.bearing_width, shaft_z(cfg)[0]
+    body = cyl(SLEEVE, seat + 1.5, top)
+    body = ease(body.solids()[0], bed(body, DOWN)) - _flats(seat, top + 1)
+    body += cyl(SHOULDER, seat, seat + 2) + cyl(cfg.bearing_id / 2 - JOURNAL_PLAY, zb + 0.5, seat + 1)
+    arm = box(0, FLAG_R + 1.5, -FLAG_WIDE / 2, FLAG_WIDE / 2, top - 4, top)
+    arm += box(FLAG_R - 1.5, FLAG_R + 1.5, -FLAG_WIDE / 2, FLAG_WIDE / 2, top - FLAG_LOW, top)
+    body += Rot(0, 0, FLAG_AT) * arm
+    body -= shaft_bore(end, top + 1) + _roof(end, -1)
+    for hole in _clamp(end + 4.4)[1]:
+        body -= hole
+    return part(body, "bottom_journal", "print")
 
 
-BEARING_FIT = 0.125  # play on the radius of the printed seats of the 6807, inside and out
+def d_shaft_8(z0: float, z1: float, play: float = 0.0) -> Solid:
+    return cyl(4 + play, z0, z1) - box(3 + play, 6, -5, 5, z0 - 1, z1 + 1)
 
 
-def top_collar(cfg: SorterConfig):
-    """Turns the square shaft into a 35 mm journal and carries the inner ring of the bearing. Its
-    lower end is clamped to the shaft, so it cannot slide down."""
-    zb, r = bearing_z(cfg), cfg.bearing_id / 2
-    collar = cyl(HUB, zb - 17, zb - 5) - _flats(zb - 18, zb - 4) + cyl(r + 2, zb - 5, zb - 0.5)
-    collar += cyl(r - BEARING_FIT, zb - 0.5, zb + cfg.bearing_width)
-    collar = collar.fillet(0.45, _root(collar, r - BEARING_FIT, zb - 0.5))  # ends below the bearing
-    collar = ease(collar.solids()[0], bed(collar)) - shaft_bore(zb - 18, zb + 20)
-    for hole in _clamp(_collar_clamp_z(cfg))[1]:
-        collar -= hole
-    return part(collar, "top_collar", "print")
+def coupling_z(cfg: SorterConfig) -> tuple[float, float]:
+    top = cfg.under_plate - 15.0
+    return top - COUPLING_SHAFT, top
 
 
-CAP_BOSS = 9.4  # radius of the flat top of the magnet cap, from which it widens at 45 deg
-MAGNET_PROUD, MAGNET_FIT = 1.0, 0.1  # how far the magnet stands out of its cap, and its play on the radius
+def top_journal(cfg: SorterConfig) -> Solid:
+    """Turns the shaft into the journal of the upper bearing, in which it may slide, and takes the 8 mm D-shaft of the coupler."""
+    low, high = top_sleeve(cfg)
+    end = shaft_z(cfg)[1]
+    body = cyl(SLEEVE, low, high)
+    body = ease(body.solids()[0], bed(body)) - _flats(low - 1, high + 1)
+    body += cyl(cfg.bearing_id / 2 - JOURNAL_PLAY, high - 1, top_bearing_z(cfg) + cfg.bearing_width - 0.2)
+    body -= shaft_bore(low - 1, end) + _roof(end, 1) + d_shaft_8(coupling_z(cfg)[0], high + 40, 0.05)
+    for hole in _clamp(low + 8)[1]:
+        body -= hole
+    return part(body, "top_journal", "print")
 
 
-def _magnet_cap(cfg: SorterConfig) -> list:
-    """Cup over the shaft end, whose square socket centres an 8 x 2.5 mm diametric magnet. It
-    seats on the end of the shaft, so the height of the magnet needs no measuring either. It is printed
-    upside down, standing on its top: outside and magnet seat are cones of 45 deg. The nut of
-    its grub screw is dropped in from below, before the cap goes on: the shaft then keeps it in, and
-    tightening the screw pulls it outwards against 5.5 mm of plastic. The cap stands above the bearing,
-    so it may be wider than the bore. The magnet stands 1 mm proud, into the chip pocket of the sensor holder."""
-    zb, z1, face = bearing_z(cfg), shaft_z(cfg)[1], magnet_top(cfg)
-    r, top = cfg.magnet_diameter / 2, face - MAGNET_PROUD
-    bore = r + MAGNET_FIT
-    low, seat = zb + cfg.bearing_width + 0.5, 12.5
-    zg = low + 4.2
-    flare, seat_z = 18 - CAP_BOSS, face - cfg.magnet_height
-    cap = cyl(18, low, top - flare) + Pos(0, 0, top - flare) * Cone(18, CAP_BOSS, flare, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    cap = cap.solids()[0]
-    # the edge of the magnet rests on a cone, and a hole goes on to the shaft: nothing to bridge
-    cap -= shaft_bore(low - 1, z1) + cyl(bore, seat_z, top + 1) + cyl(r - 1, z1 - 1, top)
-    cap -= Pos(0, 0, seat_z - 1 - MAGNET_FIT) * Cone(r - 1, bore, 1 + MAGNET_FIT, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    cap -= Plane(origin=(0, 0, zg), z_dir=(1, 0, 0)) * cyl(1.6, 5, 20)
-    # the nut stands on a corner side, with a flat under the roof of its slot that stops it turning
-    cap -= box(9, seat, -3.3, 3.3, low - 1, zg + 2.8)
-    held = nut((seat, 0, zg), (-1, 0, 0)).rotate(Axis((0, 0, zg), (1, 0, 0)), 90)
-    return [part(cap, "magnet_cap", "print"),
-            part(cyl(r, seat_z, face), "encoder_magnet", "magnet"),
-            grub_screw((4.5, 0, zg), (1, 0, 0), 8), part(held, "m3_nut", "steel", ("m3_nut",))]
+def _hub_bolts() -> list[tuple[float, float]]:
+    return [(x * HUB_BOLT * cos(radians(45)), y * HUB_BOLT * sin(radians(45))) for x in (-1, 1) for y in (-1, 1)]
 
 
-COLLAR_HIGH, COLLAR_R = 1.2, 19.4  # of the ring between the two bottom bearings: it touches only the inner ring of the 6807
-RACE_CHAMFER = 0.3  # at the bore of a 6807, on which the 45 deg shoulder of the wheel sits
-POCKET, POCKET_ROOF = 34.0, 38.8  # radius of the hollow of the wheel, and that of its outer 45 deg roof if it came down to the bed: 2 mm outside the housing
-PAD = (25.4, 0.9)  # radius and height of the step round the hub, inside the ribs: it thickens the roof under it
-WHEEL_HUB = 11.5  # height of the clamped hub on top of the drive wheel, between the ribs
-WHEEL_RIM, RIM_REACH = 1.7, 1.7  # of the upper flange: height of its edge, and how far it covers the belt
-FLAG = 2.0  # thickness of the index flag, which lies on the print bed with the wheel
+def shelf_hub(cfg: SorterConfig) -> Solid:
+    return copy(_shelf_hub(cfg.hub_radius))
 
 
-def thrust_z(cfg: SorterConfig) -> float:
-    """Top of the thrust bearing: its turning race, which carries the drum."""
-    return cfg.board_top + cfg.thrust_height
+@lru_cache(maxsize=None)
+def _shelf_hub(hub_radius: float) -> Solid:
+    """Flange over a shelf, from which it hangs, and the sleeve that is clamped to the shaft; z = 0 on the shelf."""
+    body = cyl(hub_radius, 0, HUB_FLANGE)
+    body = ease(body.solids()[0], bed(body)) + cyl(SLEEVE, 1, HUB_HIGH)
+    body -= [shaft_bore(-1, HUB_HIGH + 1), *_flats(HUB_FLANGE, HUB_HIGH + 1), *_clamp(HUB_FLANGE + 7.5)[1],
+             *(cyl(1.7, -1, HUB_FLANGE + 1, x, y) for x, y in _hub_bolts())]
+    return part(body, "shelf_hub", "print")
 
 
-def bottom_bearing_z(cfg: SorterConfig) -> float:
-    """Underside of the lower 6807, on the ring that keeps its outer race off the turning washer."""
-    return thrust_z(cfg) + COLLAR_HIGH
+def shelf_half(cfg: SorterConfig, level: int) -> Face:
+    return _shelf_half(cfg.bin_counts[level - 1], cfg.drum_outer_radius, cfg.joint_fit, cfg.ply)
 
 
-def _bottom_collar(cfg: SorterConfig):
-    """Ring round the journal of the wheel, between the thrust bearing and the inner ring of the 6807. The weight of the drum goes
-    from the wheel through that inner ring and this one into the turning washer, and past everything that stands still."""
-    return part(tube(COLLAR_R, cfg.bearing_id / 2 + 0.05, thrust_z(cfg), bottom_bearing_z(cfg)), "bottom_collar", "print")
+@lru_cache(maxsize=None)
+def _shelf_half(count: int, r: float, fit: float, ply: float) -> Face:
+    """One half of a shelf; the other is the same piece turned by 180 deg. A dovetail and its socket lock the seam, which lies
+    under walls of the bins, never across a rib. The slots take the ribs, one under the middle of every bin."""
+    at, long, half = TONGUE
+
+    def dovetail(x, up, play):
+        return outline([(x - half + 4 - play, -1 * up), (x + half - 4 + play, -1 * up), (x + half + play, up * (long + play)), (x - half - play, up * (long + play))], 0, 0)
+
+    face = Circle(r).face() & polygon([(-r - 1, fit / 2), (r + 1, fit / 2), (r + 1, r + 1), (-r - 1, r + 1)])
+    face = face.face().fuse(dovetail(at, -1, 0)).cut(dovetail(-at, 1, fit))
+    cuts = [polygon([(-10.2, -10.2), (10.2, -10.2), (10.2, 10.2), (-10.2, 10.2)])]
+    cuts += [Pos(x, y) * Circle(1.7).face() for x, y in _hub_bolts() if y > 0]
+    angle = 360 / count
+    for a in (angle * (i + 0.5) for i in range(count)):
+        if a < 180:
+            c, s, w = cos(radians(a)), sin(radians(a)), ply / 2
+            cuts.append(polygon([(u * c - v * s, u * s + v * c) for u, v in ((RIB_TAB[0] - 0.05, -w), (RIB_TAB[1] + 0.05, -w), (RIB_TAB[1] + 0.05, w), (RIB_TAB[0] - 0.05, w))]))
+    return face.cut(*cuts).clean().face()
 
 
-def _wheel_hollow(cfg: SorterConfig):
-    """Cutter for the room round the bottom bearings: a ring whose roof is a 45 deg gable. Its inner slope is the shoulder that sits
-    on the inner ring of the 6807, and what it leaves in the middle is the journal, which stands on the print bed."""
-    r, zw = cfg.bearing_id / 2 - BEARING_FIT, cfg.wheel_z
-    shoulder = bottom_bearing_z(cfg) + cfg.bearing_width - cfg.bearing_id / 2 - RACE_CHAMFER  # height of its slope at the axis
-    outer = zw + POCKET_ROOF
-    ridge = (outer - shoulder) / 2
-    outline = polygon([(r, zw - 1), (POCKET, zw - 1), (POCKET, outer - POCKET), (ridge, outer - ridge), (r, shoulder + r)], Plane.XZ)
-    return revolve(outline, Axis.Z)
+def rib_sketch(cfg: SorterConfig) -> Face:
+    return _rib_sketch(cfg.ply)
 
 
-def coupler_bolts(cfg: SorterConfig) -> list:
-    """x and y of the bolts between coupler and deck, each midway between two ribs."""
-    return [polar(36, GRID_ORIGIN_DEG + 180 / deck_sides(cfg) + 90 * k) for k in range(4)]
+@lru_cache(maxsize=None)
+def _rib_sketch(t: float) -> Face:
+    """Locating rib as (radius, height over the shelf). It is pressed into its slot until its shoulders stand on the shelf, and is
+    flush with the floor of the bin that slides on over it."""
+    (a, b), (c, d) = RIB, RIB_TAB
+    return outline([(a, 0, 0), (c, 0, 0), (c, -t, 0), (d, -t, 0), (d, 0, 0), (b, 0, 0), (b, t, 1), (a, t, 1)])
 
 
-def _drive_wheel(cfg: SorterConfig):
-    """Belt wheel, index flag, clamped hub and the journal of the bottom bearings in one print, flange down. The upper flange is a
-    45 deg cone and the hollow round the bearings has a gable, so nothing needs support. Print it in an opaque colour, for the optical sensor."""
-    zw, zt, pitch_r = cfg.wheel_z, cfg.wheel_top, cfg.wheel_teeth / pi
-    tip, corner = cfg.index_flag_radius, (95**2 - 4**2) ** 0.5
-    foot = (Circle(95) + polygon([(-4, 90), (4, 90), (4, tip), (-4, tip)])).face()
-    foot = rounded(rounded(foot, 2.5, (-4, corner), (4, corner)), 2, (-4, tip), (4, tip))
-    base = extrude(foot, amount=FLAG).solids()[0]
-    base = ease(base, bed(base))
-    wheel = Pos(0, 0, zw) * base + cyl(95, zw + 1, zw + 3) + cyl(pitch_r, zw + 3, zt)
-    wheel += Pos(0, 0, zt - WHEEL_RIM - RIM_REACH) * Cone(pitch_r, pitch_r + RIM_REACH, RIM_REACH, align=(Align.CENTER, Align.CENTER, Align.MIN))
-    step = zt + PAD[1]
-    wheel += cyl(pitch_r + RIM_REACH, zt - WHEEL_RIM, zt) + cyl(PAD[0], zt - 1, step) + cyl(HUB, zt, zt + WHEEL_HUB)
-    wheel = wheel.fillet(2.5, _root(wheel, HUB, step)) - _wheel_hollow(cfg)
-    journal = cfg.bearing_id / 2 - BEARING_FIT
-    wheel = wheel.chamfer(0.6, None, _root(wheel, journal, zw)) - shaft_bore(zw - 1, zt + 20)
-    wheel -= _flats(step, zt + 20)
-    for hole in _clamp(zt + 6)[1]:
-        wheel -= hole
-    return part(wheel, "drive_wheel_188t", "print")
+def _shelf(cfg: SorterConfig, level: int) -> list:
+    halves, ribs, hub, screws = _shelf_cached(cfg.bin_counts[level - 1], cfg.drum_outer_radius, cfg.joint_fit, cfg.ply, cfg.hub_radius)
+    return [*(copy(s) for s in halves), group("shelf_ribs", [copy(s) for s in ribs]), copy(hub), group("shelf_screws", [copy(s) for s in screws])]
 
 
-COUPLER, COUPLER_FLANGE = 25.0, 7.0  # radius, and thickness of its flange: with it M5 x 25 screws end 1 mm over the drive wheel, which turns with them
-
-
-def _coupler(cfg: SorterConfig):
-    """Bolted to the deck and clamped to the shaft: it turns the bottom ring and holds it down."""
-    zd = cfg.deck_top
-    top = zd + COUPLER_FLANGE
-    body = cyl(45, zd, top) + cyl(COUPLER, top, zd + 45)
-    body = body.fillet(3, _root(body, COUPLER, top))
-    body = ease(body.solids()[0], bed(body)) - shaft_bore(zd - 1, zd + 46)
-    for way, hole in zip((1, -1), _clamp(zd + 30)[1]):
-        body -= hole + box(*sorted((way * CLAMP, way * 30)), -30, 30, zd + 24.5, zd + 46)  # and a flat
-    for x, y in coupler_bolts(cfg):
-        body -= cyl(2.7, zd - 1, top + 1, x, y)
-    return part(body, "shaft_coupler", "print")
+@lru_cache(maxsize=None)
+def _shelf_cached(count: int, r: float, fit: float, t: float, hub_radius: float) -> tuple:
+    """Two halves, ribs, hub and fasteners of a level; z = 0 under its bins."""
+    half = Pos(0, 0, -t) * extrude(_shelf_half(count, r, fit, t), amount=t)
+    halves = tuple(part(Rot(0, 0, a) * half, "shelf_half", "ply") for a in (0, 180))
+    rib = extrude(Plane.XZ * _rib_sketch(t), amount=t / 2, both=True)
+    angle = 360 / count
+    ribs = tuple(part(Rot(0, 0, angle * (i + 0.5)) * rib, "shelf_rib", "ply") for i in range(count))
+    screws = _clamp(HUB_FLANGE + 7.5)[0]
+    for x, y in _hub_bolts():
+        screws += bolted((x, y, -t), (0, 0, 1), 12, grip=t + HUB_FLANGE)
+    return halves, ribs, _shelf_hub(hub_radius), tuple(screws)
 
 
 def _rotor(cfg: SorterConfig) -> Compound:
     z0, z1 = shaft_z(cfg)
-    zd, down, bolts = cfg.deck_top, (0, 0, -1), []
-    for x, y in coupler_bolts(cfg):
-        grip = COUPLER_FLANGE + cfg.bottom_deck_thickness
-        bolts += bolted((x, y, zd + COUPLER_FLANGE), down, screw_length(grip, 5, 2), 5, grip)
-    clamps = [s for z in (cfg.wheel_top + 6, zd + 30, _collar_clamp_z(cfg)) for s in _clamp(z)[0]]
+    clamps = [s for z in (z0 + 4.4, top_sleeve(cfg)[0] + 8) for s in _clamp(z)[0]]
     return group("shaft_rotor", [
-        extrusion((0, 0, z0), "z", z1 - z0, "shaft_2020"),
-        top_collar(cfg),
-        *_magnet_cap(cfg),
-        _drive_wheel(cfg),
-        _bottom_collar(cfg),
-        _coupler(cfg),
-        group("rotor_screws", [*clamps, *bolts]),
-    ])
-
-
-# Deck of the bottom ring ---------------------------------------------------------
-
-def deck_sides(cfg: SorterConfig) -> int:
-    """Ribs under the deck, one under every bin wall."""
-    return 8 if cfg.bottom_bin_angle in (45, 90) else 12
-
-
-def _turned(points, angle: float) -> Face:
-    c, s = cos(radians(angle)), sin(radians(angle))
-    return polygon([(x * c - y * s, x * s + y * c) for x, y in points])
-
-
-def _key_slot(cfg: SorterConfig, neck: tuple[float, float], angle: float) -> Face:
-    """Slot for one rib tab, in a locating ring or in the deck."""
-    s = sum(neck) / 2
-    a, b = cfg.locator_tab / 2 + cfg.joint_fit, cfg.deck_rib_width / 2 + cfg.joint_fit
-    return _turned([(s - a, -b), (s + a, -b), (s + a, b), (s - a, b)], angle)
-
-
-def locator_rings(cfg: SorterConfig) -> dict[str, Face]:
-    """One segment of the inner and one of the outer locating ring, in plan, from the grid line at
-    0 deg. Each is one 3 mm plywood part for `locator_bins` bins: a wide pad under every raised
-    bin floor, against all four walls, and necks that run on under the notched side walls. A rib
-    tab fills a slot in every neck, and at a joint the ends of two segments share one tab."""
-    angle, h = cfg.bottom_bin_angle, radians(cfg.bottom_bin_angle / 2)
-    wall = cfg.bin_gap / 2 + cfg.ply + cfg.locator_play  # from a grid line to the edge of a pad
-
-    def trapezoid(x):
-        return x * tan(h) - wall / cos(h)
-
-    x0 = cfg.bottom_ring_back_apothem + cfg.ply + cfg.locator_play
-    x1 = x0 + cfg.locator_width
-    y0, y1 = trapezoid(x0), trapezoid(x1)
-    inner = [(x0, -y0), (x1, -y1), (x1, y1), (x0, y0)]
-
-    apothem, delta = locator_front(cfg)
-    s = (apothem - wall * sin(delta)) / cos(delta)
-    x1, y1 = s * cos(h) + wall * sin(h), s * sin(h) - wall * cos(h)
-    x0 = x1 - cfg.locator_width
-    bends = [2 * delta * j - h for j in range(1, round(h / delta))]
-    outer = [(x0, -trapezoid(x0)), (x1, -y1),
-             *((apothem / cos(delta) * cos(a), apothem / cos(delta) * sin(a)) for a in bends),
-             (x1, y1), (x0, trapezoid(x0))]
-
-    out, n = {}, cfg.locator_bins
-    for name, pad, neck in zip(("inner", "outer"), (inner, outer), locator_necks(cfg)):
-        ring = _turned(pad, angle / 2)
-        for k in range(1, n):
-            ring += _turned(pad, angle * (k + 0.5))
-        for k in range(n + 1):  # half a neck at either end
-            t0, t1 = 0.1 if k == 0 else -NECK_REACH, -0.1 if k == n else NECK_REACH
-            ring += _turned([(neck[0], t0), (neck[1], t0), (neck[1], t1), (neck[0], t1)], angle * k)
-        for k in range(n + 1):
-            ring -= _key_slot(cfg, neck, angle * k)
-        out[f"locator_{name}"] = ring.face()
-    return out
-
-
-def deck_sketch(cfg: SorterConfig) -> Face:
-    """The 6 mm deck in plan: a round board, 598.3 mm across with its kerf, from a blank of 600 mm. It has a slot for every
-    rib tab and the bolt holes of the coupler."""
-    deck = Circle(cfg.bottom_ring_outer_radius - 1) - polygon([(-10.2, -10.2), (10.2, -10.2), (10.2, 10.2), (-10.2, 10.2)])
-    for neck in locator_necks(cfg):
-        for k in range(360 // cfg.bottom_bin_angle):
-            deck -= _key_slot(cfg, neck, GRID_ORIGIN_DEG + k * cfg.bottom_bin_angle)
-    for x, y in coupler_bolts(cfg):
-        deck -= Pos(x, y) * Circle(2.7)
-    return deck.face()
-
-
-def rib_sketch(cfg: SorterConfig, keyed: bool = True) -> Face:
-    """A 6 mm deck rib as (radius, height). Its two tabs go through the deck and the locating
-    rings and end flush with them."""
-    low, high = cfg.deck_rib_height, cfg.deck_rib_height + cfg.bottom_deck_thickness + cfg.ply
-    top = []
-    for neck in locator_necks(cfg) if keyed else ():
-        a, b = sum(neck) / 2 - cfg.locator_tab / 2, sum(neck) / 2 + cfg.locator_tab / 2
-        top += [(a, low), (a, high), (b, high), (b, low)]
-    end = cfg.bottom_ring_outer_radius - 4
-    return polygon([(26, 0), (26, low), *top, (end, low), (end, 0)])
-
-
-def _deck(cfg: SorterConfig) -> list:
-    """Ribbed plywood deck: every rib runs under a bin wall, from the shaft to the rim."""
-    sides, z_deck = deck_sides(cfg), cfg.wheel_top + cfg.deck_rib_height
-    deck = Pos(0, 0, z_deck) * extrude(deck_sketch(cfg), amount=cfg.bottom_deck_thickness)
-    ribs, rings = [], []
-    for k in range(sides):
-        turn = 360 / sides * k
-        sketch = rib_sketch(cfg, keyed=turn % cfg.bottom_bin_angle == 0)
-        rib = extrude(Plane.XZ * sketch, amount=cfg.deck_rib_width / 2, both=True)
-        place = Pos(0, 0, cfg.wheel_top) * Rot(0, 0, GRID_ORIGIN_DEG + turn)
-        ribs.append(part(place * rib, "deck_rib", "board"))
-    step = cfg.bottom_bin_angle * cfg.locator_bins
-    for name, sketch in locator_rings(cfg).items():
-        for k in range(360 // step):
-            place = Pos(0, 0, cfg.deck_top) * Rot(0, 0, GRID_ORIGIN_DEG + k * step)
-            rings.append(part(place * extrude(sketch, amount=cfg.ply), name, "ply"))
-    return [part(deck, "bottom_deck", "board"), group("deck_ribs", ribs),
-            group("deck_locators", rings)]
-
-
-# Hubs ----------------------------------------------------------------------------
-
-COLLAR_NUT = 6.0  # from the top of a collar down to its captured nuts
-COLLAR_BOLTS = [(0.0, 16.1), (0.0, -16.1)]  # square to the clamp screws; 3 mm of print on either side of the nut
-
-
-def _collar(cfg: SorterConfig, top: float, ply: float, length: int) -> list:
-    """Printed ring round the 2020 shaft under plywood `ply` mm thick, clamped by two T-slot screws.
-    Two M3 screws through the plywood end in nuts that are captured in pockets from below. Printed
-    upside down, with those pockets open to the top."""
-    z0, r = top - cfg.collar_height, cfg.collar_radius
-    zc = (z0 + top) / 2
-    ring = cyl(r, z0, top)
-    ring = ease(ring, bed(ring, Axis((0, 0, 0), (0, 0, -1)))) - shaft_bore(z0 - 1, top + 1)
-    clamps, holes = _clamp(zc)
-    ring -= [*holes, *_flats(z0 - 1, top + 1)]
-    bolts = []
-    for x, y in COLLAR_BOLTS:
-        ring -= cyl(1.6, z0, top + 1, x, y) + nut_pocket((x, y, top - COLLAR_NUT), (0, 0, -1), 6)
-        bolts += [*bolted((x, y, top + ply), (0, 0, -1), length), nut((x, y, top - COLLAR_NUT), (0, 0, -1))]
-    return [part(ring, "shaft_collar", "print"), *clamps, *bolts]
-
-
-def hook_ring_z(cfg: SorterConfig) -> tuple[float, float]:
-    top = cfg.bin_side_height - cfg.hook_arm_height - cfg.hook_lift_play
-    return top - cfg.ply, top
-
-
-def assembly_gauges(cfg: SorterConfig) -> dict[str, Face]:
-    """Laser-cut tools for setting the plywood rings on the shaft, as (radius, height) with the
-    underside of the bins at 0. They are not part of the machine.
-
-    The comb slips over the rims of one ledge, the hook ring above it and the ledge of the next
-    level. The spacer stands on the deck and carries the lowest ledge."""
-    t, fit, pitch = cfg.ply, cfg.joint_fit, cfg.level_pitch
-    low, high = hook_ring_z(cfg)
-    deep, back = cfg.hub_ledge_radius + 0.5, cfg.hub_ledge_radius + 18
-    edge, tooth, bottom = cfg.hub_step_radius + 5, cfg.hook_ring_radius - 14, cfg.hook_ring_radius + 0.5
-
-    def slot(z0, z1, mouth, end):
-        return [(mouth, z0 - fit), (end, z0 - fit), (end, z1 + fit), (mouth, z1 + fit)]
-
-    outer = [(back, -18), (edge, -18), (tooth, low - 14), (tooth, high + 14), (edge, pitch + 15), (back, pitch + 15)]
-    comb = [(back, -18), (edge, -18), *slot(-t, 0, edge, deep),
-            (edge, low - 14), (tooth, low - 14), *slot(low, high, tooth, bottom),
-            (tooth, high + 14), (edge, high + 14), *slot(pitch - t, pitch, edge, deep),
-            (edge, pitch + 15), (back, pitch + 15)]
-    height = cfg.lowest_upper_z - t - cfg.deck_top
-    spacer = [(50, 0), (90, 0), (90, height), (50, height)]
-    # Two bars that set the 2020 profiles without a rule, pushed between the faces of two of them: a side beam at the
-    # floor and a cross beam, and a side beam at the top and the gantry beam
-    inner, half = cfg.frame_half - cfg.ext / 2, cfg.ext / 2
-    return {"level_gauge": rounded(polygon(comb), 2.5, *outer),
-            "first_level_spacer": rounded(polygon(spacer), 2.5, *spacer),
-            "cross_beam_gauge": Rectangle(25, inner - CROSS_BEAM - half).face(),
-            "gantry_beam_gauge": Rectangle(25, inner - half).face()}
-
-
-def hub_ring_sketches(cfg: SorterConfig) -> dict[str, Face]:
-    """The three plywood rings of one level in plan, with a square bore aligned to the grid and two
-    holes for the screws into the collar below."""
-    bore = Rot(0, 0, GRID_ORIGIN_DEG) * Rectangle(SHAFT_BORE, SHAFT_BORE)
-    for x, y in COLLAR_BOLTS:
-        bore += Pos(x, y) * Circle(1.6)
-    rings = {name: (Circle(radius) - bore).face() for name, radius in (
-        ("hub_ledge", cfg.hub_ledge_radius), ("hub_step", cfg.hub_step_radius),
-        ("hub_hook_ring", cfg.hook_ring_radius))}
-    w0, w1 = cfg.bin_gap / 2 - 0.3, cfg.bin_gap / 2 + cfg.ply + 0.3
-    slots = []
-    for k in range(round(360 / SLOT_DEG)):
-        # The left wall of one bin and the right wall of the next meet at every grid line.
-        for (r1, r2), (y1, y2) in zip(cfg.hook_radii, ((-w1, -w0), (w0, w1))):
-            slots.append(_turned([(r1 - 0.3, y1), (r2 + 0.3, y1), (r2 + 0.3, y2), (r1 - 0.3, y2)],
-                                 GRID_ORIGIN_DEG + k * SLOT_DEG))
-    rings["hub_hook_ring"] = rings["hub_hook_ring"].cut(*slots).face()
-    return rings
-
-
-def _spacer(cfg: SorterConfig):
-    """Printed ring between ledge and step, held by the two screws of the collar below."""
-    ring = cyl(cfg.collar_radius, 0, cfg.hub_step_z)
-    ring = ease(ring, bed(ring)) - shaft_bore(-1, cfg.hub_step_z + 1)
-    for x, y in COLLAR_BOLTS:
-        ring -= cyl(1.7, -1, cfg.hub_step_z + 1, x, y)
-    return part(ring, "hub_spacer", "print")
-
-
-def hub(cfg: SorterConfig) -> Compound:
-    """Hub of one level, z = 0 at the underside of its bins: three plywood rings on two small
-    collars. The shaft itself is the structure between them. The step stands on a spacer, higher than a bin is ever
-    lifted on its way in, so that the back wall cannot end up on top of it."""
-    low = {"hub_ledge": -cfg.ply, "hub_step": cfg.hub_step_z, "hub_hook_ring": hook_ring_z(cfg)[0]}
-    return group("hub", [
-        *(part(Pos(0, 0, low[name]) * extrude(sketch, amount=cfg.ply), name, "ply")
-          for name, sketch in hub_ring_sketches(cfg).items()),
-        _spacer(cfg),
-        *_collar(cfg, low["hub_ledge"], 2 * cfg.ply + cfg.hub_step_z, 30),
-        *_collar(cfg, low["hub_hook_ring"], cfg.ply, 12),
-    ])
-
-
-def _bin(solids, label, z, angle) -> Compound:
-    placed = group(label, [copy(s) for s in solids])
-    placed.location = Location((0, 0, z), (0, 0, angle))
-    return placed
+        extrusion((0, 0, z0), "z", round(z1 - z0, 1), "shaft_2020"), bottom_journal(cfg), top_journal(cfg),
+        part(d_shaft_8(*coupling_z(cfg)), "coupling_shaft", "steel"), group("journal_screws", clamps)])
 
 
 def build_drum(cfg: SorterConfig) -> Compound:
-    levels = [_rotor(cfg)]
-    hub_master = hub(cfg)
-    for number, angle in enumerate(cfg.upper_bin_angles, start=1):
-        z = cfg.level_z(number)
-        solids = bin_solids(cfg, upper_spec(cfg, angle))
-        level_hub = copy(hub_master)
-        level_hub.location = Location((0, 0, z))
-        bins = [_bin(solids, f"bin_L{number}_{i + 1}", z, a)
-                for i, a in enumerate(bin_centers(angle))]
-        levels.append(group(f"level_{number}", [level_hub, *bins]))
-    solids = bin_solids(cfg, bottom_spec(cfg))
-    levels.append(group("bottom_ring", [
-        *_deck(cfg),
-        *(_bin(solids, f"bin_B_{i + 1}", cfg.deck_top, a)
-        for i, a in enumerate(bin_centers(cfg.bottom_bin_angle)))]))
-    drum = group("drum", levels)
+    nodes = [_rotor(cfg)]
+    for level in range(1, cfg.levels + 1):
+        where = Location((0, 0, cfg.level_z(level)))
+        solid = bin_solid(cfg, level)
+        bins = []
+        for i, a in enumerate(bin_centers(cfg, level), start=1):
+            one = copy(solid)
+            one.location = Location((0, 0, cfg.level_z(level)), (0, 0, a))
+            one.label = f"bin_L{level}_{i}"
+            bins.append(one)
+        shelf = group("shelf", _shelf(cfg, level))
+        shelf.location = where
+        nodes.append(group(f"level_{level}", [shelf, group("bins", bins)]))
+    drum = group("drum", nodes)
     RigidJoint("axis", drum, Location((0, 0, 0)))
     return drum
-

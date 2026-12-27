@@ -1,30 +1,59 @@
 """Engineering numbers measured on the solids themselves."""
 
 from dataclasses import dataclass
-from math import acos, asin, atan2, ceil, cos, degrees, hypot, pi, radians, sin, tan
+from math import acos, ceil, cos, pi, radians, sin, tan
 
-from build123d import BoundBox, Compound, GeomType, Location, Plane, Pos, Shape, Solid, Vector, Vertex
+import numpy as np
+from build123d import Axis, BoundBox, Compound, GeomType, Location, Plane, Shape, Solid, Vector, Vertex
 from nanocct.Bnd import Bnd_OBB
+from nanocct.BRep import BRep_Builder, BRep_Tool
+from nanocct.BRepAdaptor import BRepAdaptor_Surface
 from nanocct.BRepBndLib import BRepBndLib
+from nanocct.BRepExtrema import BRepExtrema_DistShapeShape
+from nanocct.BRepGProp import BRepGProp
+from nanocct.BRepLProp import BRepLProp_SLProps
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepTools import BRepTools
 from nanocct.gp import gp_Dir, gp_Lin, gp_Pnt
+from nanocct.GProp import GProp_GProps
 from nanocct.IntCurvesFace import IntCurvesFace_ShapeIntersector
+from nanocct.TopAbs import TopAbs_Orientation
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import TopoDS_Compound
 
-from . import short_helical as short
+try:
+    import manifold3d as _m3d
+except ImportError:
+    _m3d = None
+
+from . import mini_helical as mini
 from .assembly import build_sorter, sub
-from .bins import (
-    BinSpec, bin_centers, bin_panels, bin_solids, bottom_spec, convex_hull, forward_payload,
-    payload, upper_spec,
-)
-from .channels import V2_CHANNELS, build_channel, channel_center, exit_angle, laser_stands, travel
-from .chute import hood_throat, open_flap_face
-from .core import MATERIALS, box, cyl, is_reference, leaves, tube
-from .drum import build_drum, deck_sides, hub, top_collar
+from .bins import bin_centers, bin_solid, payload
+from .channels import LAMP, channel_center, travel
+from .chute import flap_ends
+from .core import MATERIALS, is_module, leaves, pieces
 from .export import laser_sheets
-from .feeder import kits, plate_bolts, tilted_frame
-from .frame import CASTER_AT, CASTER_TRAIL, motor_axis
-from .params import PRESETS, SorterConfig, polar
+from .feeder import tilted_frame
+from .params import PRESETS, SorterConfig
 
 G = 9.81
+BED, PRINTER = (400.0, 300.0), 220.0  # of the laser, and side and height of what the printer takes
+EXACT_OCCT = False  # set True via pytest --exact to run pure OCCT B-rep intersection checks
+MESH_LIN, MESH_ANG = 0.05, 0.25
+_UNBUILT = object()
+_BASE_MESH: dict = {}  # TopoDS_TShape -> (verts_f32, tris_u32, Manifold | None | _UNBUILT)
+_LOCAL_PROPS: dict = {}  # TopoDS_TShape -> (volume, cog_np3, inertia_np3x3)
+_UNSUPPORTED_CACHE: dict = {}  # (TShape, local_up_key, above) -> list
+_MIN_WALL_CACHE: dict = {}  # (TShape, step) -> (thickness, local_spot_np3)
+_IS_VALID: dict = {}  # TopoDS_TShape -> bool
+
+
+def is_valid(solid: Shape) -> bool:
+    """Cached B-rep validity check keyed by TShape."""
+    key = solid.wrapped.TShape()
+    if key not in _IS_VALID:
+        _IS_VALID[key] = solid.is_valid
+    return _IS_VALID[key]
 
 
 # Interference ------------------------------------------------------------
@@ -86,25 +115,326 @@ def common_volume(a: Shape, b: Shape) -> float:
     return sum(s.volume for s in a.intersect(b))
 
 
+def _trsf_mat34(shape: Shape) -> np.ndarray:
+    trsf = shape.wrapped.Location().Transformation()
+    return np.array([[trsf.Value(r, c) for c in range(1, 5)] for r in range(1, 4)], dtype=np.float64)
+
+
+def _face_mesh_np(face) -> tuple[np.ndarray, np.ndarray]:
+    """Read already-computed OCCT triangulation for a single face directly as numpy arrays."""
+    loc = TopLoc_Location()
+    poly = BRep_Tool.Triangulation_s(face.wrapped, loc)
+    if poly is None:
+        return np.empty((0, 3), dtype=np.float64), np.empty((0, 3), dtype=np.int64)
+    nodes = np.asarray(poly.InternalNodes(), dtype=np.float64)
+    if not loc.IsIdentity():
+        trsf = loc.Transformation()
+        mat = np.array([[trsf.Value(r, c) for c in range(1, 5)] for r in range(1, 4)], dtype=np.float64)
+        nodes = nodes @ mat[:, :3].T + mat[:, 3]
+    tris = np.asarray(poly.InternalTriangles(), dtype=np.int64) - 1
+    if face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED:
+        tris = tris[:, [0, 2, 1]]
+    return nodes, tris
+
+
+def _extract_mesh(local_solid: Solid) -> tuple[np.ndarray, np.ndarray]:
+    """Extract concatenated triangles of an already-meshed solid without Python per-vertex loops."""
+    verts_list, tris_list, offset = [], [], 0
+    for face in local_solid.faces():
+        nodes, tris = _face_mesh_np(face)
+        if not len(nodes) or not len(tris):
+            continue
+        verts_list.append(nodes)
+        tris_list.append(tris + offset)
+        offset += len(nodes)
+    if not verts_list:
+        return np.empty((0, 3), dtype=np.float32), np.empty((0, 3), dtype=np.uint32)
+    return np.vstack(verts_list).astype(np.float32, copy=False), np.vstack(tris_list).astype(np.uint32, copy=False)
+
+
+def _local_props(key, local_solid: Solid) -> tuple[float, np.ndarray, np.ndarray]:
+    if key not in _LOCAL_PROPS:
+        gp = GProp_GProps()
+        BRepGProp.VolumeProperties_s(local_solid.wrapped, gp)
+        c = gp.CentreOfMass()
+        m = gp.MatrixOfInertia()
+        mat = np.array([[m.Value(r, k) for k in range(1, 4)] for r in range(1, 4)], dtype=np.float64)
+        _LOCAL_PROPS[key] = (gp.Mass(), np.array([c.X(), c.Y(), c.Z()], dtype=np.float64), mat)
+    return _LOCAL_PROPS[key]
+
+
+def _build_manifold(verts: np.ndarray, tris: np.ndarray, vol_occt: float | None = None):
+    if _m3d is None or not len(verts) or not len(tris):
+        return None
+    try:
+        cand = _m3d.Manifold(_m3d.Mesh(vert_properties=verts, tri_verts=tris).merge())
+        vol_m = cand.volume()
+        if cand.status() != _m3d.Error.NoError or vol_m <= 0:
+            return None
+        if vol_occt is not None and abs(vol_m - vol_occt) / max(vol_occt, 1e-6) >= 0.05:
+            return None
+        return cand
+    except Exception:
+        return None
+
+
+def _warm_meshes(solids) -> None:
+    """Tessellate any uncached unique solid TShapes together in parallel and build watertight Manifold meshes when available."""
+    missing = {}
+    for s in solids:
+        key = s.wrapped.TShape()
+        if key not in _BASE_MESH:
+            missing[key] = Solid(s.wrapped.Located(TopLoc_Location()))
+    if not missing:
+        return
+    BRepMesh_IncrementalMesh(Compound(children=list(missing.values())).wrapped, MESH_LIN, False, MESH_ANG, True)
+    for key, sl in missing.items():
+        verts, tris = _extract_mesh(sl)
+        vol = _local_props(key, sl)[0]
+        mf = _build_manifold(verts, tris, vol) if _m3d is not None else None
+        _BASE_MESH[key] = (verts, tris, mf)
+
+
+def _placed_manifold(solid: Shape, cache: dict):
+    sid = id(solid)
+    if sid in cache:
+        return cache[sid]
+    key = solid.wrapped.TShape()
+    verts, tris, base = _BASE_MESH[key]
+    if base is _UNBUILT:
+        base = _build_manifold(verts, tris)
+        _BASE_MESH[key] = (verts, tris, base)
+    if base is None:
+        val = None
+    elif solid.wrapped.Location().IsIdentity():
+        val = base
+    else:
+        val = base.transform(_trsf_mat34(solid))
+    cache[sid] = val
+    return val
+
+
+def _candidate_pairs(boxes_a, boxes_b, self_mode: bool = False):
+    """Vectorized AABB broadphase returning index pairs whose boxes overlap by more than -1e-6 mm."""
+    na, nb = len(boxes_a), len(boxes_b)
+    if not na or not nb:
+        return []
+    a = np.asarray(boxes_a, dtype=np.float64)
+    b = a if self_mode else np.asarray(boxes_b, dtype=np.float64)
+    m = -1e-6
+    hit = (
+        (a[:, None, 0] <= b[None, :, 3] + m) & (b[None, :, 0] <= a[:, None, 3] + m)
+        & (a[:, None, 1] <= b[None, :, 4] + m) & (b[None, :, 1] <= a[:, None, 4] + m)
+        & (a[:, None, 2] <= b[None, :, 5] + m) & (b[None, :, 2] <= a[:, None, 5] + m)
+    )
+    if self_mode:
+        hit = np.triu(hit, k=1)
+    return list(zip(*np.nonzero(hit)))
+
+
+def _check_overlap(a: Shape, box_a, b: Shape, box_b, meet: _Meet, mf_cache: dict, tolerance: float) -> float:
+    if not EXACT_OCCT and _m3d is not None:
+        ma = _placed_manifold(a, mf_cache)
+        mb = _placed_manifold(b, mf_cache)
+        if ma is not None and mb is not None:
+            if (ma ^ mb).volume() <= 1e-4:
+                return 0.0
+            return common_volume(a, b)
+    return common_volume(a, b) if meet(a, box_a, b, box_b) else 0.0
+
+
 def interferences(first, second, tolerance: float = 1e-3) -> list[tuple[str, str, float]]:
-    """Exact overlaps in mm3 between two sets of solids, filtered by bounding box."""
-    second, meet = _boxes(second), _Meet()
-    found = []
-    for a, box_a in _boxes(first):
-        for b, box_b in second:
-            if meet(a, box_a, b, box_b):
-                volume = common_volume(a, b)
-                if volume > tolerance:
-                    found.append((a.label, b.label, volume))
+    """Exact overlaps in mm3 between two sets of solids: fast watertight Manifold prefilter confirmed by OCCT, or pure OCCT when EXACT_OCCT."""
+    first_b, second_b = _boxes(first), _boxes(second)
+    pairs = _candidate_pairs([b for _, b in first_b], [b for _, b in second_b])
+    if not pairs:
+        return []
+    use_m3d = not EXACT_OCCT and _m3d is not None
+    if use_m3d and len(pairs) > 25:
+        obb_a = {i: _tight(first_b[i][0], -1e-6) for i in {p[0] for p in pairs}}
+        obb_b = {j: _tight(second_b[j][0], -1e-6) for j in {p[1] for p in pairs}}
+        pairs = [(i, j) for i, j in pairs if not obb_a[i].IsOut(obb_b[j])]
+        if not pairs:
+            return []
+    if use_m3d:
+        needed = {first_b[i][0] for i, _ in pairs} | {second_b[j][0] for _, j in pairs}
+        _warm_meshes(needed)
+    meet, mf_cache, found = _Meet(), {}, []
+    for i, j in pairs:
+        a, box_a = first_b[i]
+        b, box_b = second_b[j]
+        volume = _check_overlap(a, box_a, b, box_b, meet, mf_cache, tolerance)
+        if volume > tolerance:
+            found.append((a.label, b.label, volume))
     return found
 
 
 def self_interferences(parts, tolerance: float = 1e-3) -> list[tuple[str, str, float]]:
     """Overlaps among the solids of one set."""
-    boxed, meet = _boxes(parts), _Meet()
-    return [(a.label, b.label, volume) for i, (a, box_a) in enumerate(boxed)
-            for b, box_b in boxed[i + 1:]
-            if meet(a, box_a, b, box_b) and (volume := common_volume(a, b)) > tolerance]
+    boxed = _boxes(parts)
+    pairs = _candidate_pairs([b for _, b in boxed], (), self_mode=True)
+    if not pairs:
+        return []
+    if not EXACT_OCCT and _m3d is not None:
+        needed = {boxed[i][0] for i, _ in pairs} | {boxed[j][0] for _, j in pairs}
+        _warm_meshes(needed)
+    meet, mf_cache, found = _Meet(), {}, []
+    for i, j in pairs:
+        a, box_a = boxed[i]
+        b, box_b = boxed[j]
+        volume = _check_overlap(a, box_a, b, box_b, meet, mf_cache, tolerance)
+        if volume > tolerance:
+            found.append((a.label, b.label, volume))
+    return found
+
+
+class StaticSet:
+    """Pre-boxed stationary solids with lazy mesh warming for fast repeated sweep checks."""
+
+    def __init__(self, solids):
+        self.boxed = _boxes(solids)
+        self.arr = np.asarray([b for _, b in self.boxed], dtype=np.float64) if self.boxed else np.empty((0, 6))
+        self.mf_cache: dict = {}
+
+    def _ensure_static(self, indices) -> None:
+        if EXACT_OCCT or _m3d is None or not indices:
+            return
+        need = [self.boxed[j][0] for j in indices if id(self.boxed[j][0]) not in self.mf_cache]
+        if need:
+            _warm_meshes(need)
+            for s in need:
+                _placed_manifold(s, self.mf_cache)
+
+    def interferences(self, moving, tolerance: float = 1e-3) -> list[tuple[str, str, float]]:
+        moving_b = _boxes(moving)
+        if not moving_b or not self.boxed:
+            return []
+        a = np.asarray([b for _, b in moving_b], dtype=np.float64)
+        b = self.arr
+        m = -1e-6
+        hit = (
+            (a[:, None, 0] <= b[None, :, 3] + m) & (b[None, :, 0] <= a[:, None, 3] + m)
+            & (a[:, None, 1] <= b[None, :, 4] + m) & (b[None, :, 1] <= a[:, None, 4] + m)
+            & (a[:, None, 2] <= b[None, :, 5] + m) & (b[None, :, 2] <= a[:, None, 5] + m)
+        )
+        pairs = list(zip(*np.nonzero(hit)))
+        if not pairs:
+            return []
+        if not EXACT_OCCT and _m3d is not None:
+            _warm_meshes({moving_b[i][0] for i, _ in pairs})
+            self._ensure_static({j for _, j in pairs})
+        meet, mf_cache, found = _Meet(), dict(self.mf_cache), []
+        for i, j in pairs:
+            sa, ba = moving_b[i]
+            sb, bb = self.boxed[j]
+            vol = _check_overlap(sa, ba, sb, bb, meet, mf_cache, tolerance)
+            if vol > tolerance:
+                found.append((sa.label, sb.label, vol))
+        return found
+
+    def check_rotation(self, base_solids, angles_deg, tolerance: float = 1e-3) -> list[tuple[float, str, str, float]]:
+        """Check `base_solids` rotated about Z at every angle in `angles_deg` against this set."""
+        if not base_solids or not self.boxed:
+            return []
+        if EXACT_OCCT or _m3d is None:
+            found = []
+            for angle in angles_deg:
+                loc = Location((0, 0, 0), (0, 0, angle)) if angle else None
+                rotated = [s.moved(loc) for s in base_solids] if loc is not None else list(base_solids)
+                for la, lb, vol in self.interferences(rotated, tolerance):
+                    found.append((angle, la, lb, vol))
+            return found
+        _warm_meshes(base_solids)
+        m0_cache: dict = {}
+        valid_m, fallback_base = [], []
+        for sa in base_solids:
+            m0 = _placed_manifold(sa, m0_cache)
+            if m0 is None:
+                fallback_base.append(sa)
+            else:
+                valid_m.append((sa, m0))
+        b = self.arr
+        m = -1e-6
+        rz_hit = None
+        if valid_m:
+            ra_min, ra_max, za0, za1 = [], [], [], []
+            for sa, _ in valid_m:
+                verts, _, _ = _BASE_MESH[sa.wrapped.TShape()]
+                if not len(verts):
+                    ra_min.append(0.0)
+                    ra_max.append(float("inf"))
+                    za0.append(-float("inf"))
+                    za1.append(float("inf"))
+                    continue
+                wv = verts.astype(np.float64)
+                if not sa.wrapped.Location().IsIdentity():
+                    mat = _trsf_mat34(sa)
+                    wv = wv @ mat[:, :3].T + mat[:, 3]
+                rr = np.hypot(wv[:, 0], wv[:, 1])
+                ra_min.append(float(rr.min()) - MESH_LIN)
+                ra_max.append(float(rr.max()) + MESH_LIN)
+                za0.append(float(wv[:, 2].min()) - MESH_LIN)
+                za1.append(float(wv[:, 2].max()) + MESH_LIN)
+            ra_min_a = np.asarray(ra_min, dtype=np.float64)
+            ra_max_a = np.asarray(ra_max, dtype=np.float64)
+            za0_a = np.asarray(za0, dtype=np.float64)
+            za1_a = np.asarray(za1, dtype=np.float64)
+            rb_max = np.hypot(np.maximum(np.abs(b[:, 0]), np.abs(b[:, 3])), np.maximum(np.abs(b[:, 1]), np.abs(b[:, 4])))
+            rb_min = np.hypot(np.maximum(0.0, np.maximum(b[:, 0], -b[:, 3])), np.maximum(0.0, np.maximum(b[:, 1], -b[:, 4])))
+            rz_full = (
+                (ra_min_a[:, None] <= rb_max[None, :] + 1e-6) & (ra_max_a[:, None] >= rb_min[None, :] - 1e-6)
+                & (za0_a[:, None] <= b[None, :, 5] + 1e-6) & (za1_a[:, None] >= b[None, :, 2] - 1e-6)
+            )
+            keep = np.nonzero(rz_full.any(axis=1))[0]
+            valid_m = [valid_m[i] for i in keep.tolist()]
+            rz_hit = rz_full[keep]
+            bbs = [m0.bounding_box() for _, m0 in valid_m]
+            corners_xy = np.array(
+                [[[x0, y0], [x1, y0], [x0, y1], [x1, y1]] for x0, y0, _, x1, y1, _ in bbs],
+                dtype=np.float64,
+            ) if bbs else np.empty((0, 4, 2), dtype=np.float64)
+            z0_arr = np.array([bb[2] for bb in bbs], dtype=np.float64)
+            z1_arr = np.array([bb[5] for bb in bbs], dtype=np.float64)
+        found = []
+        for angle in angles_deg:
+            loc = Location((0, 0, 0), (0, 0, angle)) if angle else None
+            if fallback_base:
+                fb_rot = [sa.moved(loc) for sa in fallback_base] if loc is not None else list(fallback_base)
+                for la, lb, vol in self.interferences(fb_rot, tolerance):
+                    found.append((angle, la, lb, vol))
+            if not valid_m:
+                continue
+            c, s_ang = cos(radians(angle)), sin(radians(angle))
+            r2 = np.array([[c, -s_ang], [s_ang, c]], dtype=np.float64)
+            rot_xy = corners_xy @ r2.T
+            mn = rot_xy.min(axis=1)
+            mx = rot_xy.max(axis=1)
+            a = np.column_stack((mn[:, 0], mn[:, 1], z0_arr, mx[:, 0], mx[:, 1], z1_arr))
+            hit = rz_hit & (
+                (a[:, None, 0] <= b[None, :, 3] + m) & (b[None, :, 0] <= a[:, None, 3] + m)
+                & (a[:, None, 1] <= b[None, :, 4] + m) & (b[None, :, 1] <= a[:, None, 4] + m)
+                & (a[:, None, 2] <= b[None, :, 5] + m) & (b[None, :, 2] <= a[:, None, 5] + m)
+            )
+            pairs = list(zip(*np.nonzero(hit)))
+            if not pairs:
+                continue
+            rot = np.array([[c, -s_ang, 0.0, 0.0], [s_ang, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], dtype=np.float64)
+            rot_m: dict = {}
+            self._ensure_static({j for _, j in pairs})
+            for ii, j in pairs:
+                sa, m0 = valid_m[ii]
+                if ii not in rot_m:
+                    rot_m[ii] = m0 if angle == 0 else m0.transform(rot)
+                mr = rot_m[ii]
+                sb, _ = self.boxed[j]
+                sm = self.mf_cache[id(sb)]
+                if sm is not None and (mr ^ sm).volume() <= 1e-4:
+                    continue
+                sa_rot = sa.moved(loc) if loc is not None else sa
+                vol = common_volume(sa_rot, sb)
+                if vol > tolerance:
+                    found.append((angle, sa.label, sb.label, vol))
+        return found
 
 
 def clearance(first, second, search: float = 40.0) -> float:
@@ -130,6 +460,41 @@ def clearance(first, second, search: float = 40.0) -> float:
     return best
 
 
+def clearance_to_faces(solids, target_face_boxes, search: float = 40.0) -> float:
+    """Exact smallest distance from `solids` to a prefiltered list of `(face, box)` pairs, up to `search` mm."""
+    boxed = _boxes(solids)
+    if not boxed or not target_face_boxes:
+        return search
+    ubox = (
+        min(b[0] for _, b in boxed), min(b[1] for _, b in boxed), min(b[2] for _, b in boxed),
+        max(b[3] for _, b in boxed), max(b[4] for _, b in boxed), max(b[5] for _, b in boxed),
+    )
+    near_t = [f for f, fb in target_face_boxes if not _apart(fb, ubox, search)]
+    if not near_t:
+        return search
+    builder = BRep_Builder()
+    comp_a, comp_b = TopoDS_Compound(), TopoDS_Compound()
+    builder.MakeCompound(comp_a)
+    builder.MakeCompound(comp_b)
+    for s, _ in boxed:
+        builder.Add(comp_a, s.wrapped)
+    for f in near_t:
+        builder.Add(comp_b, f.wrapped)
+    ext = BRepExtrema_DistShapeShape(comp_a, comp_b)
+    if ext.IsDone() and ext.NbSolution() > 0:
+        return min(search, float(ext.Value()))
+    best = search
+    for a, box_a in boxed:
+        near_a = [g for g in target_face_boxes if not _apart(g[1], box_a, best)]
+        if not near_a:
+            continue
+        for f, box_f in _boxes(a.faces()):
+            for g, box_g in near_a:
+                if not _apart(box_f, box_g, best):
+                    best = min(best, f.distance_to(g))
+    return best
+
+
 # Mass properties ---------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -148,88 +513,135 @@ class MassProps:
 
 
 def solid_props(solid: Shape, density: float) -> MassProps:
-    mass, c = solid.volume * density * 1e-9, solid.center()
-    own = solid.matrix_of_inertia[2][2] * density * 1e-15
-    return MassProps(mass, (c.X * mass, c.Y * mass, c.Z * mass),
-                     own + mass * (c.X**2 + c.Y**2) * 1e-6)
+    key = solid.wrapped.TShape()
+    if key not in _LOCAL_PROPS:
+        local = Solid(solid.wrapped.Located(TopLoc_Location()))
+        _local_props(key, local)
+    vol, lc, li = _LOCAL_PROPS[key]
+    mass = vol * density * 1e-9
+    if solid.wrapped.Location().IsIdentity():
+        cx, cy, cz = lc
+        izz = li[2, 2] * density * 1e-15
+    else:
+        m = _trsf_mat34(solid)
+        rot, t = m[:, :3], m[:, 3]
+        cx, cy, cz = rot @ lc + t
+        izz = float((rot @ li @ rot.T)[2, 2]) * density * 1e-15
+    return MassProps(mass, (float(cx * mass), float(cy * mass), float(cz * mass)),
+                     float(izz + mass * (cx**2 + cy**2) * 1e-6))
 
 
 def mass_props(node: Compound) -> MassProps:
-    return sum((solid_props(s, MATERIALS[s.mat].density) for s in leaves(node) if not is_reference(s)), MassProps())
+    return sum((solid_props(s, MATERIALS[s.mat].density) for s in leaves(node)), MassProps())
 
 
 def envelope(sorter: Compound) -> BoundBox:
-    """Of the machine itself, without the laptop that is only drawn for its size."""
-    return Compound([s for s in leaves(sorter) if not is_reference(s)]).bounding_box()
+    return sorter.bounding_box()
 
 
-def loads(cfg: SorterConfig) -> dict[str, list[MassProps]]:
+def loads(cfg: SorterConfig) -> dict[int, list[MassProps]]:
     """LEGO in every full bin, by level."""
+    density = cfg.lego_density_kg_l * 1000
     out = {}
-    levels = [(f"level_{n}", a, upper_spec(cfg, a), cfg.level_z(n))
-              for n, a in enumerate(cfg.upper_bin_angles, start=1)]
-    levels.append(("bottom_ring", cfg.bottom_bin_angle, bottom_spec(cfg), cfg.deck_top))
-    for name, angle, spec, z in levels:
-        heap = payload(cfg, spec)
-        out[name] = [solid_props(heap.moved(Location((0, 0, z), (0, 0, a))),
-                                 cfg.lego_density_kg_l * 1000) for a in bin_centers(angle)]
+    for level in range(1, cfg.levels + 1):
+        base = solid_props(payload(cfg, level), density)
+        cx0, cy0, cz0 = base.cog
+        z_off = cfg.level_z(level)
+        row = []
+        for a in bin_centers(cfg, level):
+            ca, sa = cos(radians(a)), sin(radians(a))
+            cx, cy, cz = cx0 * ca - cy0 * sa, cx0 * sa + cy0 * ca, cz0 + z_off
+            row.append(MassProps(base.mass, (cx * base.mass, cy * base.mass, cz * base.mass), base.inertia_z))
+        out[level] = row
     return out
 
 
-def motor_margin(cfg: SorterConfig, inertia: float, seconds: float) -> float:
-    """Available over required torque for a 180 deg move, half accelerating, half braking."""
-    needed = inertia * 4 * pi / seconds**2 + cfg.friction_nm
-    return cfg.nema17_holding_nm * cfg.dynamic_torque_fraction * cfg.reduction / needed
-
+# Drive of the drum --------------------------------------------------------------
 
 def loaded_inertia(cfg: SorterConfig) -> float:
     """Of the drum with every bin full, kg m2 about its axis."""
-    return mass_props(build_drum(cfg)).inertia_z + sum(p.inertia_z for level in loads(cfg).values() for p in level)
+    return mass_props(sub(build_sorter(cfg, 0.0), "drum")).inertia_z + sum(p.inertia_z for level in loads(cfg).values() for p in level)
+
+
+def drum_drive(cfg: SorterConfig, inertia: float, seconds: float = 3.0) -> dict:
+    """A move of 180 deg, half accelerating and half braking, with the planetary gearbox. The conservative torque is the share of the
+    holding torque that is still there at speed; the other one is what the motor holds with at rest."""
+    speed_up = 4 * pi / seconds**2
+    # the rotor turns `reduction` times as fast, so it counts with the square of that
+    needed = (inertia + cfg.rotor_inertia_kg_m2 * cfg.reduction**2) * speed_up + cfg.friction_nm
+    holding = cfg.nema17_holding_nm * cfg.reduction * cfg.gear_efficiency
+    return {"torque_needed_nm": round(needed, 3), "torque_running_nm": round(holding * cfg.dynamic_torque_fraction, 2),
+            "torque_holding_nm": round(holding, 2), "margin": round(holding * cfg.dynamic_torque_fraction / needed, 2),
+            "margin_holding": round(holding / needed, 2), "peak_drum_rpm": round(2 * 180 / seconds / 6, 1),
+            "inertia_ratio_at_rotor": round(inertia / cfg.reduction**2 / cfg.rotor_inertia_kg_m2, 1),
+            "rim_mm_per_full_step": round(2 * pi * cfg.drum_outer_radius / (200 * cfg.reduction), 2)}
 
 
 # Local strength and fits, measured on the solids ------------------------------
-
-def collar_min_wall(cfg: SorterConfig) -> float:
-    """Thinnest wall of the top journal: from the corners of the shaft bore to the bearing."""
-    collar = top_collar(cfg)
-    z = collar.bounding_box().max.Z - 3
-    section = collar.intersect(Plane.XY.offset(z)).faces()[0]
-    return section.outer_wire().distance_to(section.inner_wires()[0])
-
 
 def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float, float]]:
     """Thinnest wall of a solid and where it is: from a grid of points on every face, straight in
     along the normal to the first face on the way out. Points within 0.3 mm of an edge are left
     out. A sampled measure: features smaller than `step` are met by the points on their own faces."""
-    rays = IntCurvesFace_ShapeIntersector()
-    rays.Load(solid.wrapped, 1e-6)
-    best, spot = float("inf"), (0.0, 0.0, 0.0)
-    for face in solid.faces():
-        n = max(3, min(24, ceil(max(face.bounding_box().size) / step)))
-        for i in range(n):
-            for j in range(n):
-                p = face.position_at((i + 0.5) / n, (j + 0.5) / n)
-                inward = -face.normal_at(p)
-                rays.PerformNearest(gp_Lin(gp_Pnt(*p), gp_Dir(*inward)), 1e-3, 1e4)
-                if not rays.NbPnt() or rays.WParameter(1) >= best:
-                    continue
-                on_face = face.is_inside(p)  # slower, so only asked about candidates
-                if on_face and min(w.distance_to(Vertex(*p)) for w in face.wires()) >= 0.3:
-                    best, spot = rays.WParameter(1), tuple(round(v, 1) for v in p)
-    return round(best, 6), spot
+    key = (solid.wrapped.TShape(), step)
+    if key not in _MIN_WALL_CACHE:
+        local = Solid(solid.wrapped.Located(TopLoc_Location()))
+        rays = IntCurvesFace_ShapeIntersector()
+        rays.Load(local.wrapped, 1e-6)
+        best, spot = float("inf"), np.zeros(3, dtype=np.float64)
+        for face in local.faces():
+            surf = BRepAdaptor_Surface(face.wrapped)
+            u0, u1, v0, v1 = BRepTools.UVBounds_s(face.wrapped)
+            vm, um = 0.5 * (v0 + v1), 0.5 * (u0 + u1)
+            p_u = [surf.Value(u0 + (u1 - u0) * t, vm) for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
+            p_v = [surf.Value(um, v0 + (v1 - v0) * t) for t in (0.0, 0.25, 0.5, 0.75, 1.0)]
+            du = sum(a.Distance(b) for a, b in zip(p_u, p_u[1:]))
+            dv = sum(a.Distance(b) for a, b in zip(p_v, p_v[1:]))
+            if du <= 1e-3:
+                du = max(face.bounding_box(optimal=False).size)
+            if dv <= 1e-3:
+                dv = max(face.bounding_box(optimal=False).size)
+            nu = max(3, min(24, ceil(du / step)))
+            nv = max(3, min(24, ceil(dv / step)))
+            rev = face.wrapped.Orientation() == TopAbs_Orientation.TopAbs_REVERSED
+            sl = BRepLProp_SLProps(surf, 1, 1e-6)
+            wires = None
+            for i in range(nu):
+                u = u0 + (u1 - u0) * (i + 0.5) / nu
+                for j in range(nv):
+                    sl.SetParameters(u, v0 + (v1 - v0) * (j + 0.5) / nv)
+                    if not sl.IsNormalDefined():
+                        continue
+                    p, n = sl.Value(), sl.Normal()
+                    d = gp_Dir(n.X(), n.Y(), n.Z()) if rev else gp_Dir(-n.X(), -n.Y(), -n.Z())
+                    rays.PerformNearest(gp_Lin(p, d), 1e-3, min(best, 1e4))
+                    if not rays.NbPnt() or rays.WParameter(1) >= best:
+                        continue
+                    pt = (p.X(), p.Y(), p.Z())
+                    if face.is_inside(pt):  # slower, so only asked about candidates
+                        if wires is None:
+                            wires = list(face.wires())
+                        if min(w.distance_to(Vertex(*pt)) for w in wires) >= 0.3:
+                            best, spot = rays.WParameter(1), np.array(pt, dtype=np.float64)
+        _MIN_WALL_CACHE[key] = (round(best, 6), spot)
+    thickness, lspot = _MIN_WALL_CACHE[key]
+    if solid.wrapped.Location().IsIdentity():
+        return thickness, tuple(round(float(v), 1) for v in lspot)
+    m = _trsf_mat34(solid)
+    wspot = m[:, :3] @ lspot + m[:, 3]
+    return thickness, tuple(round(float(v), 1) for v in wspot)
 
 
-# Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed.
-# The pinion is given in the frame of its kit: x is the heading of the tube.
+# Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed. What belongs to the
+# barrel is tilted with it: see `print_up`
 PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
-    "cable_clip_2020": (0, 0, 1),
-    "motor_bracket": (0, 0, -1), "tensioner_slide": (0, 0, -1), "bearing_housing": (0, 0, 1),
-    "as5600_holder": (0, 0, -1), "top_collar": (0, 0, 1), "magnet_cap": (0, 0, -1),
-    "drive_wheel_188t": (0, 0, 1), "bottom_bearing_housing": (0, 0, 1), "bottom_collar": (0, 0, 1), "shaft_coupler": (0, 0, 1), "shaft_collar": (0, 0, -1), "hub_spacer": (0, 0, 1),
-    "chute_flange_left": (1, 0, 0), "chute_flange_right": (1, 0, 0), "chute_bracket": (1, 0, 0),
-    "flap_panel": (0, 0, -1), "servo_standoff": (0, 1, 0),
-    "drive_pinion": short.PINION_UP,
+    "bottom_journal": (0, 0, -1), "top_journal": (0, 0, 1), "shelf_hub": (0, 0, 1),
+    "bottom_bearing_housing": (0, 0, 1), "top_bearing_housing": (0, 0, 1),
+    "chute_top": (-1, 0, 0), "chute_lower": (-1, 0, 0), "servo_standoff": (0, 1, 0),
+    **{f"{kind}_{level}": (0, 1, 0) for kind in ("sill", "flap_panel") for level in (1, 2)},
+    "helical_barrel": (0, 0, 1), "drive_pinion": (0, 0, -1),
 }
+TILTED = ("helical_barrel", "drive_pinion")  # given along the axis of the barrel
 STEEPEST = -0.71  # 45 deg, with a little room for rounding; 1 deg more on the facets of curved faces
 BRIDGED_BORE = 4.0  # radius of a level hole that any printer closes without support
 
@@ -237,74 +649,128 @@ BRIDGED_BORE = 4.0  # radius of a level hole that any printer closes without sup
 def unsupported(solid: Shape, up, above: float = 0.8) -> list[tuple[str, float, tuple]]:
     """Faces that would need support when `up` is up on the print bed: kind, mm2 and place of all that
     face down by more than 45 deg, start more than `above` mm over the bed and measure over 10 mm2.
-    Curved faces are judged facet by facet, and level holes of up to 8 mm are let through."""
-    up = Vector(*up).normalized()
-    floor = min(v.dot(up) for v in solid.tessellate(0.1, 0.1)[0]) + above
-    found = []
-    for face in solid.faces():
-        points, facets = face.tessellate(0.02, 0.05)
-        if face.geom_type == GeomType.CYLINDER and face.radius <= BRIDGED_BORE:
-            continue
-        area, limit = 0.0, STEEPEST if face.geom_type == GeomType.PLANE else -0.72
-        for corners in facets:
-            p, q, r = (points[i] for i in corners)
-            normal = (q - p).cross(r - p)
-            if normal.length > 1e-9 and normal.dot(up) < limit * normal.length and (p + q + r).dot(up) / 3 > floor:
-                area += normal.length / 2
-        if area > 10:
-            found.append((face.geom_type.name.lower(), round(area, 1), tuple(round(v, 1) for v in face.center())))
-    return found
+    Flat and vertical cylindrical faces are handled analytically; curved faces are checked with vectorized numpy."""
+    up_w = np.asarray(tuple(Vector(*up).normalized()), dtype=np.float64)
+    if solid.wrapped.Location().IsIdentity():
+        local_up, rot, trans = up_w, None, None
+    else:
+        m = _trsf_mat34(solid)
+        rot, trans = m[:, :3], m[:, 3]
+        local_up = rot.T @ up_w
+    key = (solid.wrapped.TShape(), tuple(round(float(v), 5) for v in local_up), round(above, 4))
+    if key not in _UNSUPPORTED_CACHE:
+        local = Solid(solid.wrapped.Located(TopLoc_Location()))
+        if float(np.abs(local_up).max()) > 0.9999:
+            ax = int(np.argmax(np.abs(local_up)))
+            b = local.bounding_box(optimal=False)
+            floor = float(tuple(b.min)[ax] if local_up[ax] > 0 else -tuple(b.max)[ax]) + above
+        elif key[0] in _BASE_MESH:
+            verts = _BASE_MESH[key[0]][0].astype(np.float64)
+            floor = float((verts @ local_up).min()) + above
+        else:
+            vs, _ = local.tessellate(0.1, 0.1)
+            verts = np.array([tuple(v) for v in vs], dtype=np.float64)
+            floor = float((verts @ local_up).min()) + above
+        found, curved = [], []
+        for face in local.faces():
+            gt = face.geom_type
+            if gt == GeomType.CYLINDER:
+                if face.radius <= BRIDGED_BORE:
+                    continue
+                ax = BRepAdaptor_Surface(face.wrapped).Cylinder().Axis().Direction()
+                if abs(ax.X() * local_up[0] + ax.Y() * local_up[1] + ax.Z() * local_up[2]) > 0.999:
+                    continue
+            if gt == GeomType.CONE:
+                ax = BRepAdaptor_Surface(face.wrapped).Cone().Axis().Direction()
+                if abs(ax.X() * local_up[0] + ax.Y() * local_up[1] + ax.Z() * local_up[2]) > 0.999:
+                    n = np.asarray(tuple(face.normal_at(face.position_at(0.5, 0.5))), dtype=np.float64)
+                    if float(n @ local_up) >= -0.72:
+                        continue
+            if gt == GeomType.PLANE:
+                n = np.asarray(tuple(face.normal_at()), dtype=np.float64)
+                if float(n @ local_up) >= STEEPEST:
+                    continue
+                fv = np.array([tuple(v) for v in face.vertices()], dtype=np.float64)
+                fh = fv @ local_up
+                if float(fh.max()) <= floor:
+                    continue
+                if float(fh.min()) > floor:
+                    area = face.area
+                    if area > 10:
+                        found.append((gt.name.lower(), round(area, 1), np.asarray(tuple(face.center()), dtype=np.float64)))
+                    continue
+            curved.append((face, gt))
+        if curved and not any(gt == GeomType.PLANE for _, gt in curved) and key[0] in _BASE_MESH:
+            verts, tris, _ = _BASE_MESH[key[0]]
+            if len(tris):
+                pts = verts.astype(np.float64)
+                tri = pts[tris]
+                cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+                lengths = np.linalg.norm(cross, axis=1)
+                heights = tri.mean(axis=1) @ local_up
+                mask = (lengths > 1e-9) & ((cross @ local_up) < -0.718 * lengths) & (heights > floor)
+                if float(lengths[mask].sum() / 2.0) <= 8.0:
+                    curved = []
+        if curved:
+            BRepMesh_IncrementalMesh(local.wrapped, 0.05, False, 0.10, True)
+            for face, gt in curved:
+                pts, idx = _face_mesh_np(face)
+                if not len(idx):
+                    continue
+                tri = pts[idx]
+                cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+                lengths = np.linalg.norm(cross, axis=1)
+                limit = STEEPEST if gt == GeomType.PLANE else -0.72
+                heights = (tri.mean(axis=1)) @ local_up
+                mask = (lengths > 1e-9) & ((cross @ local_up) < limit * lengths) & (heights > floor)
+                area = float(lengths[mask].sum() / 2.0)
+                if area > 10:
+                    found.append((gt.name.lower(), round(area, 1), np.asarray(tuple(face.center()), dtype=np.float64)))
+        _UNSUPPORTED_CACHE[key] = found
+    result = _UNSUPPORTED_CACHE[key]
+    if rot is None:
+        return [(kind, area, tuple(round(float(v), 1) for v in c)) for kind, area, c in result]
+    return [(kind, area, tuple(round(float(v), 1) for v in (rot @ c + trans))) for kind, area, c in result]
 
 
-def hook_ring_ligament(cfg: SorterConfig) -> float:
-    """Narrowest bridge of wood left in the hook ring between slots, bore and rim."""
-    ring = next(s for s in leaves(hub(cfg)) if s.label == "hub_hook_ring")
-    face = ring.faces().sort_by(lambda f: f.center().Z)[-1]
-    wires = [face.outer_wire()]
-    for w in face.inner_wires():
-        c = w.bounding_box().center()  # the pattern repeats every 15 deg
-        if hypot(c.X, c.Y) < 1 or -1 < degrees(atan2(c.Y, c.X)) < 32:
-            wires.append(w)
-    return min(a.distance_to(b) for i, a in enumerate(wires) for b in wires[i + 1:])
+def print_up(cfg: SorterConfig, solid: Shape) -> Vector:
+    up = Vector(*PRINT_ORIENTATION[solid.kind])
+    return tilted_frame(cfg).moved(Location((cfg.chute_x, 0, cfg.feeder_plate_top))).z_dir * up.Z if solid.kind in TILTED else up
 
 
-def hub_print_mass(cfg: SorterConfig) -> float:
-    """Kilograms of printed plastic in the hub of one level."""
-    return sum(solid_props(s, MATERIALS[s.mat].density).mass for s in leaves(hub(cfg))
-               if s.mat.startswith("print"))
+def printed(cfg: SorterConfig, sorter: Compound) -> list[Shape]:
+    """Every part to print; the V2 channels are not ours. `sorter` has to stand with its drum at 0 deg and its flaps closed."""
+    return [s for s in leaves(sorter) if s.mat.startswith("print")]
 
 
-def drop_stream(cfg: SorterConfig) -> Shape:
-    """The straight 90 x 90 mm column from the feeder plate to the bottom bin floor."""
-    h, x = cfg.chute_inner / 2 - 0.001, cfg.chute_x
-    floor = cfg.deck_top + cfg.bin_floor_z + cfg.ply + 0.05
-    column = box(x - h, x + h, -h, h, floor, cfg.feeder_plate_top)
-    column.label = "stream"
-    return column
+def print_size(solid: Shape, up: Vector) -> tuple[float, float, float]:
+    """Width, depth and height on the print bed."""
+    here = solid.moved(Plane(origin=(0, 0, 0), z_dir=up).location.inverse())
+    return tuple(round(v, 1) for v in here.bounding_box().size)
 
 
-def stream_to_divider(cfg: SorterConfig) -> dict:
-    """Gap between the drop column and the bottom dividers with a bin square under the chute.
-    The innermost edge of the column is the tight spot, because the bin narrows inward."""
-    drum = sub(build_sorter(cfg, cfg.bottom_index_deg), "drum")
-    walls = [s for s in leaves(drum)
-             if s.label.startswith("side") and s.center().Z < cfg.lowest_upper_z]
-    gap = clearance([drop_stream(cfg)], walls)
-    inner_r = cfg.chute_x - cfg.chute_inner / 2
-    # turning by d moves the wall at the corner of the column by d times its radius
-    return {"measured_mm": round(gap, 2),
-            "at_radius_mm": round(inner_r, 1),
-            "drum_angle_tolerance_deg": round(degrees(gap / hypot(inner_r, cfg.chute_inner / 2)), 2)}
+def beam_spare(cfg: SorterConfig, beam=(119.0, 8.0, 7.0)) -> float:
+    """What a 1 x 15 beam, flat on the floor of a bin of level 1 and pointing at the axis, leaves free along its length."""
+    rays, spots = IntCurvesFace_ShapeIntersector(), []
+    rays.Load(bin_solid(cfg, 1).wrapped, 1e-6)
+    long, wide, high = beam
+    for y in (-wide / 2, wide / 2):
+        for z in (cfg.cardboard + 0.1, cfg.cardboard + high):
+            free = 0.0
+            for way in (-1, 1):
+                rays.PerformNearest(gp_Lin(gp_Pnt(110, y, z), gp_Dir(way, 0, 0)), 1e-3, 1e4)
+                free += rays.WParameter(1)
+            spots.append(free - long)
+    return round(min(spots), 2)
 
 
-def deck_stiffness_gain(cfg: SorterConfig) -> float:
-    """Bending stiffness of deck plus rib over bare deck, for one rib's strip at 200 mm radius."""
-    b, t = 2 * pi * 200 / deck_sides(cfg), cfg.bottom_deck_thickness
-    w, h = cfg.deck_rib_width, cfg.deck_rib_height
-    a1, a2, y1, y2 = b * t, w * h, h + t / 2, h / 2
-    y = (a1 * y1 + a2 * y2) / (a1 + a2)
-    bare = b * t**3 / 12
-    return (bare + a1 * (y1 - y)**2 + w * h**3 / 12 + a2 * (y2 - y)**2) / bare
+def psu_cuts(sorter: Compound) -> int:
+    """How many parts of the machine cut into the certified power supply, which has to stay whole."""
+    supply = [p.solids for p in pieces(sorter) if p.kind == "power_supply"]
+    if len(supply) != 1:
+        raise ValueError(f"{len(supply)} power supplies")
+    others = [s for p in pieces(sorter) if p.kind != "power_supply" for s in p.solids]
+    return len(interferences(supply[0], others))
 
 
 # Can a ball pass? ------------------------------------------------------------
@@ -321,443 +787,305 @@ def _resample(points, step: float) -> list[Vector]:
     return out
 
 
-def ball_path_upper(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0,
-                    flight: float = 0.0) -> list[Vector]:
-    """Centre of a ball falling down the chute onto the open flap of a level, rolling along flap
-    and lip and dropping into a 45 deg bin, down to its floor. With `flight` (m/s) it leaves the lip
-    at that speed and flies to the back wall instead of rolling over the edge."""
-    r, z0 = diameter / 2 + PLAY, cfg.level_z(level)
-    (nx, nz), (ux, uz) = open_flap_face(cfg)
-    fold, slide = atan2(uz - nz, ux - nx), radians(cfg.lip_slope)
-    nose, tip = Vector(nx, 0, z0 + nz), Vector(cfg.lip_tip_x, 0, z0 + cfg.lip_tip_z)
+def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
+    """Centre of a ball that falls down the middle of what the closed flaps leave free, rolls down the ramp of a level, open flap and
+    lip in one line, tips over the lip and drops to the floor of its bin."""
+    r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
+    near = cfg.chute_near + cfg.chute_wall
+    lines = [min((near + cfg.hinge(1)[0] - cfg.flap_barrel) / 2, cfg.chute_far - r)]
+    if last:  # past the closed flap of the middle level into the narrow end
+        left = near if cfg.levels == 2 else cfg.hinge(level - 1)[0] + cfg.flap_barrel
+        lines.append((left + near + cfg.chute_lower) / 2)
+    x_tip, z_tip = cfg.lip(level)
+    rise = 0.0 if last else 1.0  # of the sliding face of a flap over the line of the lip
+    tip, normal = Vector(x_tip, 0, z_tip + rise), Vector(-sin(a), 0, cos(a))
+    edge = tip + normal * r
 
-    def off(point, slope):
-        return point + Vector(-r * sin(slope), 0, r * cos(slope))
+    def on_ramp(x):
+        return edge.Z + (x - edge.X) * tan(a)
 
-    start = off(nose, fold)
-    on_flap = start.Z + (cfg.chute_x - start.X) * tan(fold)
-    path = [Vector(cfg.chute_x, 0, cfg.feeder_plate_top), Vector(cfg.chute_x, 0, on_flap), start]
-    # over the nose of the flap, which laps the lip, until the ball touches the lip
-    step_down = (nose - tip).dot(Vector(-sin(slide), 0, cos(slide)))
-    last = slide + acos(1 - step_down / r)
-    path += [off(nose, fold + (last - fold) * k / 8) for k in range(1, 9)]
-    edge = off(tip, slide)
-    path.append(edge)
-    floor = z0 + cfg.bin_floor_z + cfg.ply + r
-    if flight:
-        wall = cfg.bin_back_apothem + cfg.ply + r
-        for k in range(1, 200):
-            t = k * 0.002
-            p = edge + Vector(-flight * cos(slide) * t, 0, -flight * sin(slide) * t - G / 2 * t * t) * 1000
-            if p.X < wall or p.Z < floor:
-                break
-            path.append(p)
-    else:
-        for k in range(1, 13):
-            a = slide + (pi / 2 - slide) * k / 12
-            path.append(tip + Vector(-r * sin(a), 0, r * cos(a)))
-        # it drops onto the slanted front of the 45 deg bin and rolls down that to the floor
-        lean, top = radians(cfg.bin_front_slant), z0 + cfg.bin_front_height
-        rim = (cfg.drum_outer_radius - cfg.slot_ligament) * cos(radians(22.5))
-        rim -= (cfg.ply + r) / cos(lean)
-        x = path[-1].X
-        path += [Vector(x, 0, top - (rim - x) / tan(lean)),
-                 Vector(rim - (top - floor) * tan(lean), 0, floor)]
-    path.append(Vector(path[-1].X, 0, floor))
+    path = [Vector(lines[0], 0, cfg.feeder_plate_top + r)]
+    if len(lines) > 1:
+        narrow = cfg.hinge(1)[1] - 40 if cfg.levels == 2 else cfg.hinge(level - 1)[1] + 100
+        path += [Vector(lines[0], 0, narrow), Vector(lines[1], 0, narrow - 20)]
+    elif level > 1:  # between the end of the closed flap of level 1 and the nose of the sill beside it
+        low = flap_ends(cfg, 1)[0]
+        path += [Vector(lines[0] + d, 0, low - 7 * d) for d in (0, 1.5, 3)]
+    path += [Vector(path[-1].X, 0, on_ramp(path[-1].X)), edge]
+    path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
+    path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
     return _resample(path, step)
 
 
-def ball_path_bottom(cfg: SorterConfig, diameter: float, step: float = 4.0) -> list[Vector]:
-    floor = cfg.deck_top + cfg.bin_floor_z + cfg.ply + diameter / 2 + PLAY
-    return _resample([Vector(cfg.chute_x, 0, cfg.feeder_plate_top), Vector(cfg.chute_x, 0, floor)], step)
+def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 3.0) -> list[Vector]:
+    """Centre of a ball that leaves the barrel at the lowest line, tips over the lip under the camera ring and drops into C3."""
+    r, frame = diameter / 2 + PLAY, mini.tube_frame(cfg)
+
+    def inside(z, over):
+        return frame.from_local_coords(Vector(over - mini.INNER, 0, z))
+
+    lip = inside(mini.LENGTH, 0)
+    over = (inside(mini.LENGTH, 1) - lip).normalized()
+    path = [inside(mini.LENGTH - 12, r + 2), lip + over * (r + 1)]
+    path += [lip + (over * cos(a) + Vector(1, 0, 0) * sin(a)).normalized() * (r + 1) for a in (radians(9 * k) for k in range(11))]
+    path.append(Vector(path[-1].X, path[-1].Y, channel_center(cfg, "C3").Z + 18 + r))
+    where = Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * mini.place(cfg)
+    return [(where * Location(tuple(p))).position for p in _resample(path, step)]
 
 
-def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 4.0) -> list[Vector]:
-    """Centre of a ball that goes through a cartridge and falls into C2. The cartridge stands still, so the
-    ball runs along its helix, just ahead of a flight, until that has turned it to the mouth. It leaves near the
-    lowest line, tips over the lip and passes under the camera ring; the last leg is an assumed fall line."""
-    r, frame, low = diameter / 2 + PLAY, short.tube_frame(cfg), 185.0
-    start, z0, rise, free = short.helix()
-    lead = r / cos(atan2(rise, 2 * pi * (free - r))) + 6
+def _point_tri_hits(pts: np.ndarray, verts: np.ndarray, tris: np.ndarray, thresh: float) -> np.ndarray:
+    """Boolean mask of length len(pts): True where exact distance to any triangle is <= thresh."""
+    out = np.zeros(len(pts), dtype=bool)
+    if not len(pts) or not len(tris):
+        return out
+    a, b, c = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
+    tmin = np.minimum(np.minimum(a, b), c)
+    tmax = np.maximum(np.maximum(a, b), c)
+    t2 = thresh * thresh
+    chunk = max(1, 400_000 // max(1, len(tris)))
+    for start in range(0, len(pts), chunk):
+        pblk = pts[start:start + chunk]
+        dx = np.maximum(0.0, np.maximum(tmin[None, :, 0] - pblk[:, None, 0], pblk[:, None, 0] - tmax[None, :, 0]))
+        dy = np.maximum(0.0, np.maximum(tmin[None, :, 1] - pblk[:, None, 1], pblk[:, None, 1] - tmax[None, :, 1]))
+        dz = np.maximum(0.0, np.maximum(tmin[None, :, 2] - pblk[:, None, 2], pblk[:, None, 2] - tmax[None, :, 2]))
+        mi, ti = np.nonzero(dx * dx + dy * dy + dz * dz <= t2)
+        if not len(mi):
+            continue
+        p, ta, tb, tc = pblk[mi], a[ti], b[ti], c[ti]
+        # Exact closest point on triangle (Ericson, Real-Time Collision Detection §5.1.5)
+        ab, ac, ap = tb - ta, tc - ta, p - ta
+        d1 = np.einsum("ij,ij->i", ab, ap)
+        d2 = np.einsum("ij,ij->i", ac, ap)
+        m1 = (d1 <= 0.0) & (d2 <= 0.0)
 
-    def inside(angle, z, radius):
-        return frame.from_local_coords(Vector(radius * cos(radians(angle)), radius * sin(radians(angle)), z))
+        bp = p - tb
+        d3 = np.einsum("ij,ij->i", ab, bp)
+        d4 = np.einsum("ij,ij->i", ac, bp)
+        m2 = ~m1 & (d3 >= 0.0) & (d4 <= d3)
 
-    turns = (short.LENGTH - 20 - lead - z0) // rise + (start - low) % 360 / 360
-    while z0 + rise * turns + lead > short.LENGTH - 2:
-        turns -= 1
-    n = ceil(turns * 72)
-    path = [inside(low + 360 * turns * (1 - k / n), z0 + rise * turns * k / n + lead, free - r) for k in range(n + 1)]
-    lip = inside(low, short.LENGTH, free)
-    over = (inside(low, short.LENGTH, 0) - lip).normalized()
-    path += [lip + over * r - frame.z_dir * 6]
-    path += [lip + (over * cos(a) + Vector(1, 0, 0) * sin(a)).normalized() * (r + 1.5 * sin(a)**4) for a in (radians(5 * k) for k in range(19))]
-    ground = channel_center(cfg, "C2").Z + 18 + r
-    path += [Vector(path[-1].X, path[-1].Y, ground + 14), Vector(min(path[-1].X, -57), path[-1].Y, ground)]
-    where = Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * short.place(cfg)
-    return [(where * Pos(*p)).position for p in _resample(path, step)]
+        vc = d1 * d4 - d3 * d2
+        m3 = ~m1 & ~m2 & (vc <= 0.0) & (d1 >= 0.0) & (d3 <= 0.0)
+
+        cp = p - tc
+        d5 = np.einsum("ij,ij->i", ab, cp)
+        d6 = np.einsum("ij,ij->i", ac, cp)
+        m4 = ~m1 & ~m2 & ~m3 & (d6 >= 0.0) & (d5 <= d6)
+
+        vb = d5 * d2 - d1 * d6
+        m5 = ~m1 & ~m2 & ~m3 & ~m4 & (vb <= 0.0) & (d2 >= 0.0) & (d6 <= 0.0)
+
+        va = d3 * d6 - d5 * d4
+        m6 = ~m1 & ~m2 & ~m3 & ~m4 & ~m5 & (va <= 0.0) & ((d4 - d3) >= 0.0) & ((d5 - d6) >= 0.0)
+
+        m7 = ~(m1 | m2 | m3 | m4 | m5 | m6)
+        closest = np.empty_like(p)
+        closest[m1] = ta[m1]
+        closest[m2] = tb[m2]
+        if m3.any():
+            den = d1[m3] - d3[m3]
+            v = np.where(np.abs(den) > 1e-18, d1[m3] / np.where(np.abs(den) > 1e-18, den, 1.0), 0.0)
+            closest[m3] = ta[m3] + v[:, None] * ab[m3]
+        closest[m4] = tc[m4]
+        if m5.any():
+            den = d2[m5] - d6[m5]
+            w = np.where(np.abs(den) > 1e-18, d2[m5] / np.where(np.abs(den) > 1e-18, den, 1.0), 0.0)
+            closest[m5] = ta[m5] + w[:, None] * ac[m5]
+        if m6.any():
+            num = d4[m6] - d3[m6]
+            den = num + (d5[m6] - d6[m6])
+            w = np.where(np.abs(den) > 1e-18, num / np.where(np.abs(den) > 1e-18, den, 1.0), 0.0)
+            closest[m6] = tb[m6] + w[:, None] * (tc[m6] - tb[m6])
+        if m7.any():
+            s = va[m7] + vb[m7] + vc[m7]
+            ok = np.abs(s) > 1e-18
+            denom = np.where(ok, 1.0 / np.where(ok, s, 1.0), 0.0)
+            v = vb[m7] * denom
+            w = vc[m7] * denom
+            # For degenerate triangles (s ≈ 0), set closest = p so exact OCCT confirms.
+            cand_pt = ta[m7] + v[:, None] * ab[m7] + w[:, None] * ac[m7]
+            closest[m7] = np.where(ok[:, None], cand_pt, p[m7])
+        d2_tri = np.einsum("ij,ij->i", p - closest, p - closest)
+        hit_m = mi[d2_tri <= t2]
+        if len(hit_m):
+            out[start + hit_m] = True
+    return out
 
 
 def ball_passage(path, diameter: float, solids, reach: float = 30.0) -> tuple[list[tuple], float]:
     """Carry a solid ball along a path. Returns its overlaps with the machine in mm3 and its
-    smallest gap, up to `reach`. The ball is intersected with every solid that comes within
-    1 mm of it; anything further away is excluded by the exact distance to its centre."""
+    smallest gap, up to `reach`. Uses an exact vectorized point-to-triangle prefilter confirmed by OCCT."""
     r, ball = diameter / 2, Solid.make_sphere(diameter / 2)
-    boxed, hits, gap = _boxes(solids), [], reach
+    margin = r + reach
+    p_arr = np.array([tuple(p) for p in path], dtype=np.float64)
+    pbox = (*p_arr.min(axis=0), *p_arr.max(axis=0))
+    boxed = [(s, b) for s, b in _boxes(solids) if not _apart(pbox, b, margin)]
+    if not boxed:
+        return [], reach
+    if not EXACT_OCCT:
+        thresh = r + MESH_LIN + 0.01
+        max_step = max(((b - a).length for a, b in zip(path, path[1:])), default=0.0)
+        b_arr = np.asarray([b for _, b in boxed], dtype=np.float64)
+        near_mask = (
+            (p_arr[:, None, 0] >= b_arr[None, :, 0] - thresh) & (p_arr[:, None, 0] <= b_arr[None, :, 3] + thresh)
+            & (p_arr[:, None, 1] >= b_arr[None, :, 1] - thresh) & (p_arr[:, None, 1] <= b_arr[None, :, 4] + thresh)
+            & (p_arr[:, None, 2] >= b_arr[None, :, 2] - thresh) & (p_arr[:, None, 2] <= b_arr[None, :, 5] + thresh)
+        )
+        active = np.nonzero(near_mask.any(axis=0))[0]
+        if len(active):
+            _warm_meshes([boxed[j][0] for j in active])
+        hits = []
+        face_boxes: dict = {}
+        for j in active.tolist():
+            solid, solid_box = boxed[j]
+            p_idx = np.nonzero(near_mask[:, j])[0]
+            verts, tris, _ = _BASE_MESH[solid.wrapped.TShape()]
+            if not len(tris):
+                cand = p_idx.tolist()
+            else:
+                wverts = verts.astype(np.float64)
+                if not solid.wrapped.Location().IsIdentity():
+                    mat = _trsf_mat34(solid)
+                    wverts = wverts @ mat[:, :3].T + mat[:, 3]
+                cand_set = set(p_idx[_point_tri_hits(p_arr[p_idx], wverts, tris, thresh)].tolist())
+                if max_step < r - 0.1:
+                    if 0 in p_idx and 0 not in cand_set and not _apart((*path[0], *path[0]), solid_box, 0):
+                        cand_set.add(0)
+                else:
+                    for i in p_idx.tolist():
+                        if i not in cand_set and not _apart((*path[i], *path[i]), solid_box, 0):
+                            cand_set.add(i)
+                cand = sorted(cand_set)
+            for i in cand:
+                if id(solid) not in face_boxes:
+                    face_boxes[id(solid)] = _boxes(solid.faces())
+                p = path[i]
+                centre, where = Vertex(*p), (*p, *p)
+                near_d = [f.distance_to(centre) for f, fb in face_boxes[id(solid)] if not _apart(where, fb, r)]
+                if near_d:
+                    away = min(near_d) - r
+                elif (i == 0 or max_step >= r - 0.1) and not _apart(where, solid_box, 0) and any(s.is_inside(p) for s in solid.solids()):
+                    away = -r
+                else:
+                    continue
+                if away <= 1e-6:
+                    volume = common_volume(solid, ball.moved(Location(p)))
+                    if volume > 1e-3:
+                        hits.append((f"ball_{i}", solid.label, volume))
+        return hits, 0.0
+    face_boxes = {id(s): _boxes(s.faces()) for s, _ in boxed}
+    hits, gap = [], reach
     for i, p in enumerate(path):
         centre, where = Vertex(*p), (*p, *p)
         for solid, solid_box in boxed:
             if _apart(where, solid_box, r + gap):
                 continue
-            away = solid.distance_to(centre) - r
+            near_d = [f.distance_to(centre) for f, fb in face_boxes[id(solid)] if not _apart(where, fb, r + gap)]
+            if near_d:
+                away = min(near_d) - r
+            elif i == 0 and not _apart(where, solid_box, 0) and any(s.is_inside(p) for s in solid.solids()):
+                away = -r
+            else:
+                continue
             gap = min(gap, away)
-            if away < 1:
+            if away <= 1e-6:
                 volume = common_volume(solid, ball.moved(Location(p)))
                 if volume > 1e-3:
                     hits.append((f"ball_{i}", solid.label, volume))
     return hits, gap
 
 
-# Belt --------------------------------------------------------------------------
-
-def belt(cfg: SorterConfig, inertia: float, seconds: float) -> dict:
-    """Tension while turning a full drum by 180 deg, against the working tension of the belt."""
-    torque = inertia * 4 * pi / seconds**2 + cfg.friction_nm
-    pull = torque / (cfg.wheel_teeth / pi / 1000)
-    rated = cfg.belt_rating_n_per_mm * cfg.belt_width
-    motor = cfg.nema17_holding_nm * cfg.dynamic_torque_fraction / (cfg.pulley_teeth / pi / 1000)
-    return {"width_mm": cfg.belt_width, "tension_n": round(pull, 1), "rated_n": round(rated, 1),
-            "margin": round(rated / pull, 2), "tension_at_motor_limit_n": round(motor, 1),
-            "tension_at_full_holding_torque_n": round(motor / cfg.dynamic_torque_fraction, 1)}
-
-
-def belt_pitch_length_mm(cfg: SorterConfig, shift: float | None = None) -> float:
-    """Exact pitch length of the open belt, with the motor moved `shift` mm along its slots."""
-    if shift is not None:
-        cfg = cfg.with_(motor_shift=shift)
-    centres = hypot(motor_axis(cfg), motor_axis(cfg))
-    big, small = cfg.wheel_teeth / pi, cfg.pulley_teeth / pi  # pitch radii of 2 mm teeth
-    lean = asin((big - small) / centres)
-    return 2 * centres * cos(lean) + pi * (big + small) + 2 * lean * (big - small)
-
-
-def belt_shift_mm(cfg: SorterConfig, length: float) -> float:
-    """Where the motor sits, along its slots, when a belt of this pitch length is taut."""
-    low, high = -50.0, 50.0
-    for _ in range(50):
-        middle = (low + high) / 2
-        low, high = (middle, high) if belt_pitch_length_mm(cfg, middle) < length else (low, middle)
-    return low
-
-
-STOCK_BELTS = {f"{length}-2GT-10": length for length in (950, 960)}
-
-
-def belt_fit(cfg: SorterConfig) -> dict:
-    t = cfg.belt_slot_travel
-    return {"pitch_length_mm": {f"{s:+.0f}": round(belt_pitch_length_mm(cfg, s), 2)
-                                for s in (-t, 0.0, t)},
-            "motor_shift_for_stock_belt_mm": {name: round(belt_shift_mm(cfg, length), 2)
-                                              for name, length in STOCK_BELTS.items()}}
-
-
-# A full bin on a table -----------------------------------------------------------
-
-# How a bin on a table can be loaded; see `forward_payload` for the last three
-LOADS = ("full", "empty", "front_25", "front_50", "front_100")
-
-
-def bin_load(cfg: SorterConfig, spec: BinSpec, load: str) -> Solid | None:
-    if load == "empty":
-        return None
-    return payload(cfg, spec) if load == "full" else forward_payload(cfg, spec, int(load[6:]) / 100)
-
-
-def full_bin(cfg: SorterConfig, spec: BinSpec, load: str = "full") -> MassProps:
-    props = sum((solid_props(s, MATERIALS[s.mat].density) for s in bin_solids(cfg, spec)),
-                MassProps())
-    lego = bin_load(cfg, spec, load)
-    return props + solid_props(lego, cfg.lego_density_kg_l * 1000) if lego else props
-
-
-def bin_on_a_table(cfg: SorterConfig, spec: BinSpec) -> dict[str, dict]:
-    """Every way of loading, with the front margin and the slope of a table that would tip it."""
-    out = {}
-    for load in LOADS:
-        props, lego = full_bin(cfg, spec, load), bin_load(cfg, spec, load)
-        gaps = table_margins(cfg, spec, load)
-        out[load] = {"litres": round(lego.volume / 1e6, 3) if lego else 0.0,
-                     "mass_kg": round(props.mass, 3), "cog_mm": [round(v, 1) for v in props.cog],
-                     "margins_mm": gaps,
-                     "tips_forward_at_deg": round(degrees(atan2(gaps["front"], props.cog.Z)), 1)}
-    return out
-
-
-def table_margins(cfg: SorterConfig, spec: BinSpec, load: str = "full") -> dict[str, float]:
-    """Distances in plan from the centre of gravity to the edges of the base a bin stands on:
-    the convex hull of every panel edge that touches the table."""
-    c = full_bin(cfg, spec, load).cog
-    touching = [(v.X, v.Y) for s in bin_solids(cfg, spec) for v in s.vertices() if abs(v.Z) < 1e-3]
-    hull = convex_hull(touching)
-    gaps = {}
-    for (x0, y0), (x1, y1) in zip(hull, hull[1:] + hull[:1]):
-        dx, dy = x1 - x0, y1 - y0
-        side = "front" if dy > abs(dx) else "back" if -dy > abs(dx) else "side"
-        gap = (dx * (c.Y - y0) - dy * (c.X - x0)) / hypot(dx, dy)
-        gaps[side] = min(gap, gaps.get(side, gap))
-    return {k: round(v, 1) for k, v in gaps.items()}
-
-
-def hook_load(cfg: SorterConfig, spec: BinSpec) -> float:
-    """Pull in newtons on the two hooks of a full bin, whose centre of gravity hangs outside
-    the edge of the ledge it stands on."""
-    props = full_bin(cfg, spec)
-    lever = cfg.bin_side_height - cfg.hook_arm_height - cfg.hook_lift_play - cfg.ply / 2
-    return max(0.0, props.mass * G * (props.cog.X - cfg.hub_ledge_radius) / lever)
-
-
-# Bulk feeders: capacity and drives ---------------------------------------------
-
-def hopper_litres(cfg: SorterConfig) -> float:
-    """What the hopper of C1 holds, level with its rim. For a cartridge, what still tumbles freely."""
-    if cfg.feeder == "c1_c4":  # inside of the bulk cap
-        height = cfg.c1_rim_above_plate - V2_CHANNELS["C1"][1] - cfg.channel_height
-        return round(pi * height * (115**2 + 115 * 120 + 120**2) / 3 / 1e6, 1)
-    return cfg.cartridge_litres
-
+# Drive of the helix -----------------------------------------------------------
 
 def litres_to_the_lip(cfg: SorterConfig) -> float:
-    """What lies still in the cartridge on its cradle before the first piece slides out over the lip,
-    the volume of the helix not taken off."""
-    r, a, n, total = short.LIP, radians(cfg.tube_tilt), 400, 0.0
+    """What lies still in the barrel before the first piece slides out over the lip, the volume of the flight not taken off."""
+    r, a, n, total = mini.INNER, radians(cfg.helical_tilt), 400, 0.0
     for i in range(n):
-        z = short.T + (short.LENGTH - short.T) * (i + 0.5) / n
-        half = acos(max(-1.0, min(1.0, 1 - (short.LENGTH - z) * tan(a) / r)))  # of the segment under the level
-        total += r * r * (half - sin(half) * cos(half)) * (short.LENGTH - short.T) / n
-    return round(total / 1e6, 1)
-
-
-def channel_travel(cfg: SorterConfig) -> dict[str, int]:
-    """Degrees that a piece rides round C2, C3 and C4, from where an 80 mm ball lands in C2 on."""
-    spot = ball_path_discharge(cfg, 80)[-1] - Vector(cfg.chute_x, 0, 0) if laser_stands(cfg) else None
-    return {n: round(travel(cfg, n, (spot.X, spot.Y) if n == "C2" and spot else None)) for n in ("C2", "C3", "C4")}
-
-
-def c1_on_the_bolts(cfg: SorterConfig) -> dict:
-    """Would a V2 C1 stand where the cartridge does, on another sub-plate with the same four bolts? It feeds C2 at V2's
-    centre distance and as far before the exit as in V2. Gaps in mm, 40 being the most that is looked for: of its stator
-    and hopper in space, and of the ring in which its legs stand, on the plate."""
-    v2, c2, r = PRESETS["c1_c4"], channel_center(cfg, "C2"), cfg.channel_od / 2
-    (x1, y1), z1 = V2_CHANNELS["C1"]
-    away = hypot(x1 - V2_CHANNELS["C2"][0][0], y1 - V2_CHANNELS["C2"][0][1])
-    bearing = exit_angle(cfg, "C2") + travel(v2, "C2")
-    x, y = (c + d for c, d in zip((c2.X, c2.Y), polar(away, bearing)))
-    top = cfg.c1_rim_above_plate
-    body = [cyl(r, z1, z1 + cfg.channel_height, x, y), cyl(123, z1 + cfg.channel_height, top, x, y)]
-    ring = [tube(109, 91, 0, z1, x, y)]
-    others = {n: list(leaves(build_channel(cfg, n))) for n in ("C2", "C3", "C4")}
-    stands = {n: kits(cfg)[f"{n.lower()}_stand"].parts() for n in ("C2", "C3")}
-    gaps = {f"body_to_{n}": clearance(body, s) for n, s in others.items()}
-    gaps |= {f"legs_to_{n}": clearance(ring, s + stands.get(n, [])) for n, s in others.items() if n != "C2"}
-    rim = cfg.chute_outer / 2 + 0.5
-    gaps["legs_to_chute_opening"] = clearance(ring, [box(-rim, rim, -rim, rim, -9, 1)])
-    inner, mx = cfg.frame_half - cfg.ext / 2, x + cfg.chute_x  # of the top beams
-    gaps["body_to_beams_in_plan"] = inner - max(abs(mx), abs(y)) - r
-    # the legs may stand at any angle but where C2 or its stand is in the way
-    leg = [[cyl(9, 0, z1, x + dx, y + dy)] for dx, dy in (polar(100, 5 * k) for k in range(72))]
-    near = [*others["C2"], *stands["C2"]]
-    free = [clearance(one, near) for one in leg]
-    chosen = max(range(72), key=lambda k: min(free[(k + d) % 72] for d in (0, 18, 36)))  # 90 deg apart, as in V2
-    return {"centre_x_y_mm": [round(mx, 1), round(y, 1)], "bearing_from_c2_deg": round(bearing % 360, 1), "centre_distance_mm": round(away, 1),
-            "gaps_mm": {k: round(v, 1) for k, v in gaps.items()}, "leg_circle_free_of_c2_deg": 5 * sum(g > 2 for g in free),
-            "v2_legs_at_deg": [(5 * chosen + d) % 360 for d in (0, 90, 180)],
-            "v2_legs_to_c2_mm": round(min(free[(chosen + d) % 72] for d in (0, 18, 36)), 1)}
+        z = mini.LENGTH * (i + 0.5) / n
+        half = acos(max(-1.0, min(1.0, 1 - (mini.LENGTH - z) * tan(a) / r)))  # of the segment under the level
+        total += r * r * (half - sin(half) * cos(half)) * mini.LENGTH / n
+    return round(total / 1e6, 2)
 
 
 def gear_drive(cfg: SorterConfig) -> dict:
-    """Can the pinion turn the loaded cartridge, and does gravity keep the teeth together?
+    """Can the pinion turn the loaded barrel, and does the barrel stay on its rollers?
 
-    LEGO rides up the wall to its angle of repose in motion, so its weight acts off centre. The pinion
-    supplies that moment plus rolling drag through its teeth, whatever dust lies on them. The teeth push
-    the hoop away with the tangent of their pressure angle; only the share of the weight that rests on
-    the pinion holds it down. Both senses of rotation are solved and the worse one is reported."""
-    tilt, a, r = radians(cfg.tube_tilt), radians(short.CONTACT), short.HOOP / 1000
-    frame = tilted_frame(cfg)
-    solids = [s for some in kits(cfg)[cfg.feeder].units()["helical_cartridge"] for s in some]
-    props = sum((solid_props(s.moved(frame.location.inverse()), MATERIALS[s.mat].density) for s in solids), MassProps())
-    lego_kg = cfg.cartridge_litres * cfg.lego_density_kg_l
-    # the load fills a segment of the bore; its level surface puts more of it at the low end
-    bore, length = short.LIP / 1000, short.LENGTH / 1000
-    area = cfg.cartridge_litres / 1000 / length
-    lo, hi = 0.0, pi
+    LEGO rides up the wall to its angle of repose in motion, so its weight acts off centre. The pinion supplies that moment, plus the
+    drag of the three bearings. It sits on the lowest line, so the teeth push the barrel up with the tangent of their pressure angle
+    and sideways with their pull; only weight holds it down, and the empty barrel is the worse case."""
+    tilt, contact, r = radians(cfg.helical_tilt), radians(mini.CONTACT), mini.MODULE * mini.TEETH / 2000
+    own = solid_props(mini.barrel(), MATERIALS["print_wall"].density)
+    lego_kg, bore, length = cfg.helical_litres * cfg.lego_density_kg_l, mini.INNER / 1000, mini.LENGTH / 1000
+    lo, hi, area = 0.0, pi, cfg.helical_litres / 1000 / length  # the load fills a segment of the bore
     for _ in range(50):
         half = (lo + hi) / 2
         lo, hi = (half, hi) if bore**2 * (half - sin(half) * cos(half)) < area else (lo, half)
     centroid = 2 * bore * sin(half)**3 / (3 * (half - sin(half) * cos(half)))
-    lego_z = short.LENGTH * 0.38  # assumed centre of the load along the tube
-    lego, own = lego_kg * G * cos(tilt), props.mass * G * cos(tilt)
-    weight, axial = lego + own, (lego_kg + props.mass) * G * sin(tilt)
+    track, lego_z = sum(mini.TRACK_Z) / 2, 0.4 * mini.LENGTH  # assumed centre of the load along the barrel
 
-    def share(load):  # of the weight on the rolling track, over the rollers of the closed end
-        span = short.HOOP_Z + 2 * short.T
-        # the thrust rollers push below the axis, so they take a little weight off the track
-        lift = (load + own) * tan(tilt) * short.THRUST_R * cos(radians(short.THRUST))
-        return (load * lego_z + own * props.cog.Z - lift) / (load + own) / span
+    def case(load):
+        weight = (load + own.mass) * G * cos(tilt)
+        front = (load * lego_z + own.mass * own.cog.Z) * G * cos(tilt) / track  # on both rollers, over the rear bearing
+        drag = 0.02 * (weight / cos(contact) + (load + own.mass) * G * sin(tilt)) * mini.TRACK / 1000
+        pull = (load * G * cos(tilt) * centroid * sin(radians(cfg.repose_moving_deg)) + drag) / r
+        up, side = pull * tan(mini.PRESSURE), pull
+        least = ((front - up) / cos(contact) - side / sin(contact)) / 2  # on the roller that the pull unloads
+        return pull, front, least
 
-    needed = (lego * centroid * sin(radians(cfg.repose_moving_deg)) + 0.02 * weight / cos(a) * r
-              + 0.02 * axial * short.THRUST_R / 1000)  # the thrust rollers roll as well
-    pull = needed / r
-    held = min(((weight - s * pull * sin(a)) / cos(a) + s * pull * cos(a) / sin(a)) / 2
-               for s in (1, -1)) * share(lego)
-    motor = pull * short.ROLLER / 1000 / 0.9  # efficiency of one open pair of printed on wooden teeth
-    return {
-        "cartridge_kg": round(props.mass, 2), "lego_kg": round(lego_kg, 2),
-        "centre_of_gravity_along_tube_mm": round(props.cog.Z, 1),
-        "gear_ratio": short.TEETH / short.PINION, "gear_module_mm": short.MODULE,
-        "pressure_angle_deg": round(degrees(short.PRESSURE), 1), "contact_ratio": round(short.contact_ratio(), 2),
-        "pinion_tip_mm": round(short.pinion_tip(), 2),
-        "weight_on_geared_hoop": round(share(lego), 2),
-        "torque_needed_nm": round(needed, 2),
-        "tooth_force_n": round(pull, 1),
-        "slip_margin": "no limit: toothed, dust has no effect",
-        "weight_on_pinion_n": round(held, 1),
-        "teeth_hold_down_margin": round(held / (pull * tan(short.PRESSURE)), 1),
-        "thrust_n": round(axial, 1),
-        "nema17_torque_needed_nm": round(motor, 3),
-        "nema17_margin": round(cfg.nema17_holding_nm * cfg.dynamic_torque_fraction / motor, 2),
-    }
+    (pull, front, least), empty = case(lego_kg), case(0.0)
+    motor = pull * mini.MODULE * mini.PINION / 2000 / 0.9
+    margin = cfg.nema17_holding_nm * cfg.dynamic_torque_fraction / motor
+    return {"barrel_kg": round(own.mass, 2), "lego_kg": round(lego_kg, 2), "litres_to_the_lip": litres_to_the_lip(cfg),
+            "gear_ratio": mini.TEETH / mini.PINION, "contact_ratio": round(mini.contact_ratio(), 2), "tooth_force_n": round(pull, 1),
+            "weight_on_front_rollers_n": round(front, 1), "least_roller_load_n": round(min(least, empty[2]), 1),
+            "nema17_torque_needed_nm": round(motor, 3), "nema17_margin": round(margin, 2)}
 
 
 # Report ------------------------------------------------------------------
 
 def tipping(cfg: SorterConfig, props: MassProps, push_height: float) -> dict:
-    """Distance from the centre of gravity to the nearest edge of the square between the casters, all swivelled
-    inwards, and the horizontal push at that height that would start to tip the machine."""
-    c, half = props.cog, cfg.frame_half + cfg.ext / 2 - CASTER_AT - CASTER_TRAIL
-    margin = half - max(abs(c.X), abs(c.Y))
-    return {"cog_mm": [round(v, 1) for v in c], "edge_margin_mm": round(margin, 1),
-            "tipping_push_at_feeder_top_n": round(props.mass * G * margin / push_height, 1)}
-
-
-def loading_height(sorter: Compound) -> float:
-    """Where the LEGO goes in: the rim of the C1 cap. For a cartridge, which is
-    filled on a table, the height its bottom has to be lifted to."""
-    parts = [s for s in leaves(sub(sorter, "feeder"))]
-    if any(s.kind.startswith("cartridge") for s in parts):
-        return min(s.bounding_box().min.Z for s in parts if s.kind.startswith("cartridge"))
-    return next(s for s in parts if s.kind == "C1_bulk_cap").bounding_box().max.Z
-
-
-def bin_mouth(cfg: SorterConfig) -> dict:
-    """Mouth widths of a 45 deg bin, measured on its side walls."""
-    spec = upper_spec(cfg, 45)
-    walls = [p.solid(cfg.ply) for p in bin_panels(cfg, spec) if p.name.startswith("side")]
-    left, right = walls
-    outer = left.bounding_box().max.Y - right.bounding_box().min.Y
-    # clear width where the lip releases the piece
-
-    x = cfg.lip_tip_x
-    cut = [w.intersect(box(x, x + 0.01, -200, 200, 60, 61))[0].bounding_box() for w in walls]
-    clear = min(cut[0].min.Y, cut[0].max.Y) - max(cut[1].min.Y, cut[1].max.Y)
-    return {
-        "outer_mm": round(outer, 1),
-        "margin_vs_96mm_chute": round((outer - cfg.chute_outer) / 2, 1),
-        "clear_at_lip_tip_mm": round(clear, 1),
-        "margin_vs_90mm_stream_at_lip_tip": round((clear - cfg.chute_inner) / 2, 1),
-    }
-
-
-def fdm_parts(sorter: Compound) -> dict[str, tuple[float, float, float]]:
-    """Envelope of every new printed part (the V2 channels are not ours to print)."""
-    return {s.label: tuple(round(v, 1) for v in s.bounding_box().size)
-            for name in ("frame", "shaft_and_drive", "drum", "chute", "feeder")
-            for s in leaves(sub(sorter, name)) if s.mat.startswith("print")}
+    """Distance from the centre of gravity to the nearest edge of the rectangle between the feet, and the horizontal push at that height
+    that would start to tip the machine."""
+    c, (x0, x1) = props.cog, cfg.frame_x
+    margin = min(c.X - x0 - 35, x1 - 35 - c.X, cfg.frame_half - abs(c.Y))
+    return {"cog_mm": [round(v, 1) for v in c], "edge_margin_mm": round(margin, 1), "tipping_push_n": round(props.mass * G * margin / push_height, 1)}
 
 
 def report(name: str, cfg: SorterConfig | None = None) -> dict:
     cfg = cfg or PRESETS[name]
-    stream = stream_to_divider(cfg)  # poses the machine, so it goes before the default pose
-    sorter = build_sorter(cfg)
-    drum = mass_props(sub(sorter, "drum"))
-    full = loads(cfg)
-    lego = sum((p for level in full.values() for p in level), MassProps())
-    bins_l = {k: round(v[0].mass / cfg.lego_density_kg_l, 2) for k, v in full.items()}
-    loaded = drum + lego
-    machine = mass_props(sorter)
-    # Worst cases: every bin of one column full, column turned to each of 24 directions
-    column = [level[-1] for level in full.values()]
-    mouth, worst = loading_height(sorter), None
-    push = sub(sorter, "feeder").bounding_box().max.Z  # worst place to lean on
-    for k in range(24):
-        a = radians(15 * k)
-        turned = MassProps()
-        for p in column:
-            r = hypot(p.moment[0], p.moment[1])
-            turned += MassProps(p.mass, (r * cos(a), r * sin(a), p.moment[2]), 0)
-        case = tipping(cfg, machine + turned, push)
-        if worst is None or case["edge_margin_mm"] < worst["edge_margin_mm"]:
-            worst = case | {"column_direction_deg": 15 * k}
-    bb = envelope(sorter)
-    spec = upper_spec(cfg, 45)
-    sheets = laser_sheets(cfg)
-    printed = {s.label: s for name in ("shaft_and_drive", "drum") for s in leaves(sub(sorter, name))
-               if s.label in ("bearing_housing", "motor_bracket", "tensioner_slide", "top_collar", "magnet_cap", "shaft_coupler", "bottom_bearing_housing")}
-    fdm = fdm_parts(sorter)
-
-    def margins(inertia):
-        return {f"180deg_{s}s": round(motor_margin(cfg, inertia, s), 2) for s in (2, 3)}
-
-    out = {
-        "variant": name,
-        "bins": cfg.bin_count,
-        "bounding_box_mm": [round(v, 1) for v in bb.size],
-        "bounding_box_no_electronics_mm": [round(v, 1) for v in Compound([s for c in sorter.children if c.label != "electronics" for s in leaves(c)]).bounding_box().size],
-        "frame_footprint_mm": 2 * cfg.frame_half + cfg.ext,
-        "feeder_plate_height_mm": cfg.feeder_plate_top,
-        "loading_mouth_height_mm": round(mouth, 1),
-        "machine_mass_empty_kg": round(machine.mass, 2),
-        "feeder_mass_kg": round(mass_props(sub(sorter, "feeder")).mass, 2),
-        "drum_mass_empty_kg": round(drum.mass, 2),
-        "drum_mass_loaded_kg": round(loaded.mass, 2),
-        "lego_litres": round(lego.mass / cfg.lego_density_kg_l, 1),
-        "bin_litres": bins_l,
-        "drum_inertia_empty_kg_m2": round(drum.inertia_z, 3),
-        "drum_inertia_loaded_kg_m2": round(loaded.inertia_z, 3),
-        "belt_reduction": round(cfg.reduction, 2),
-        "nema17_margin_loaded": margins(loaded.inertia_z),
-        "nema17_margin_loaded_3plus1": margins(loaded_inertia(cfg.with_(upper_bin_angles=(45, 45, 45)))),
-        "belt_fit": belt_fit(cfg),
-        "motor_bracket_g": round(printed["motor_bracket"].volume * MATERIALS["print"].density * 1e-6),
-        "belt_180deg_3s": belt(cfg, loaded.inertia_z, 3),
-        "45deg_bin_on_a_table": bin_on_a_table(cfg, spec),
-        "45deg_bin_hook_load_n": round(hook_load(cfg, spec), 2),
-        "printed_per_hub_g": round(hub_print_mass(cfg) * 1000, 1),
-        "tipping_empty": tipping(cfg, machine, push),
-        "tipping_worst_single_column": worst,
-        "direct_drop_into_bottom_ring": cfg.direct_drop,
-        "bottom_stream_to_divider": stream,
-        "bin_mouth_45deg": bin_mouth(cfg),
-        "hood_throat_mm": round(hood_throat(cfg), 1),
-        "level_pitch_mm": cfg.level_pitch,
-        "top_collar_min_wall_mm": round(collar_min_wall(cfg), 2),
-        "min_wall_mm": {k: round(min_wall(s)[0], 2) for k, s in printed.items()},
-        "belt_slot_travel_mm": [-cfg.belt_slot_travel, cfg.belt_slot_travel],
-        "hook_ring_min_ligament_mm": round(hook_ring_ligament(cfg), 2),
-        "ribbed_deck_stiffness_gain": round(deck_stiffness_gain(cfg), 1),
-        "flap_open_slope_deg": round(cfg.flap_slope, 1),
-        "lip_slope_deg": cfg.lip_slope,
-        "laser_sheet_mm": {k: [round(v, 1) for v in tuple(Compound(children=faces).bounding_box().size)[:2]]
-                           for k, faces in sheets.items()},
-        "laser_net_area_cm2": {k: round(sum(f.area for f in faces) / 100, 1)
-                               for k, faces in sheets.items()},
-        "largest_new_printed_part_mm": max(fdm.items(), key=lambda kv: sorted(kv[1])[-2]),
-        "all_new_printed_parts_fit_220mm": all(sorted(v)[-1] <= 220 for v in fdm.values()),
+    sorter = build_sorter(cfg, 0.0)
+    box_, drum, machine = envelope(sorter), mass_props(sub(sorter, "drum")), mass_props(sorter)
+    lego = sum((p for level in loads(cfg).values() for p in level), MassProps())
+    inertia = (drum + lego).inertia_z
+    parts, kinds = list(leaves(sorter)), list(pieces(sorter))
+    prints = printed(cfg, sorter)
+    sizes = {s.label: print_size(s, print_up(cfg, s)) for s in prints}
+    sheets = {n: tuple(round(v, 1) for v in tuple(Compound(children=list(f)).bounding_box().size)[:2]) for n, (f, _) in laser_sheets(cfg).items()}
+    c3 = cfg.feeder_plate_top + cfg.c3_drop
+    motor = max(s.bounding_box().max.Z for s in parts if s.label == "nema17_pg5_motor")
+    weight = (drum + lego).mass * G
+    return {
+        "variant": name, "bins": cfg.bin_count,
+        "envelope_mm": [round(v, 1) for v in box_.size], "bounding_volume_l": round(box_.size.X * box_.size.Y * box_.size.Z / 1e6, 1),
+        "frame_mm": [round(cfg.frame_x[1] - cfg.frame_x[0], 1), 2 * cfg.frame_y],
+        "feeder_plate_height_mm": cfg.feeder_plate_top, "loading_height_mm": round(cfg.feeder_plate_top + mini.lip(cfg).Z, 1),
+        "c3_lamp_top_mm": c3 + LAMP[1], "drive_under_c3_mm": round(c3 - motor, 1),
+        "solids": len(parts), "pieces": len(kinds), "fasteners": sum(s.kind.startswith(("m3_", "m5_", "m8_", "t_slot")) for s in parts),
+        "modules": sum(is_module(n) for n in _nodes(sorter)), "printed_parts": len(prints),
+        "printed_kg": round(sum(solid_props(s, MATERIALS[s.mat].density).mass for s in prints), 2),
+        "largest_print_mm": max(sizes.items(), key=lambda kv: max(kv[1])), "prints_fit": all(max(v) <= PRINTER for v in sizes.values()),
+        "overhang_mm2": round(sum(f[1] for s in prints for f in unsupported(s, print_up(cfg, s))), 1),
+        "dxf_files": len(sheets), "sheets_mm": sheets, "sheets_fit": all(max(v) <= BED[0] and min(v) <= BED[1] for v in sheets.values()),
+        "mass_empty_kg": round(machine.mass, 2), "drum_kg": round(drum.mass, 2), "drum_loaded_kg": round((drum + lego).mass, 2),
+        "bin_litres": {level: round(payload(cfg, level).volume / 1e6, 2) for level in range(1, cfg.levels + 1)},
+        "bearing_load_n": round(weight, 1), "bearing_margin": round(cfg.bearing_static_n / 2 / weight, 1),
+        "inertia_empty_kg_m2": round(drum.inertia_z, 4), "inertia_loaded_kg_m2": round(inertia, 4), "drum_drive_180deg_3s": drum_drive(cfg, inertia),
+        "beam_1x15_spare_mm": beam_spare(cfg), "helical_drive": gear_drive(cfg),
+        "travel_deg": {n: round(travel(cfg, n, tuple(mini.lip(cfg))[:2] if n == "C3" else None)) for n in ("C3", "C4")},
+        "tipping": tipping(cfg, machine, cfg.feeder_plate_top), "psu_cuts": psu_cuts(sorter),
     }
-    out["hopper_litres"] = hopper_litres(cfg)
-    out["channel_travel_deg"] = channel_travel(cfg)
-    if laser_stands(cfg):
-        out["feeder_drive"] = gear_drive(cfg)
-        out["litres_to_the_lip"] = litres_to_the_lip(cfg)
-        out["c1_on_the_same_bolts"] = c1_on_the_bolts(cfg)
-        out["feeder_plate_holes_x_y_d_mm"] = [[round(v, 1) for v in (x, y, 2 * r)] for x, y, r in plate_bolts(cfg)]
-    return out
+
+
+def _nodes(node: Shape):
+    yield node
+    for c in node.children:
+        yield from _nodes(c)

@@ -1,4 +1,4 @@
-"""Command line entry point: build, render, report and bill of materials."""
+"""Command line entry point: build the files of both machines, or report their engineering numbers."""
 
 import argparse
 import json
@@ -12,30 +12,22 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--out", type=Path, default=Path(__file__).parents[2] / "out",
                         help="output folder (default: cad/out)")
     commands = parser.add_subparsers(dest="command", required=True)
-    build = commands.add_parser("build", help="write GLB, DXF, the HTML viewer and the bill of materials")
+    build = commands.add_parser("build", help="write viewer.html and index.html, and GLB and DXF in one folder for each machine")
     build.add_argument("--step", action="store_true", help="also write STEP AP242 (slower)")
-    commands.add_parser("render", help="write the PNG review sheets")
     commands.add_parser("report", help="print engineering numbers as JSON")
-    commands.add_parser("bom", help="write bom.json, bom.html and index.html, and print the totals")
+    for name in ("render", "bom"):
+        commands.add_parser(name, help="not ported to v0.18 yet")
     args = parser.parse_args(argv)
+    if args.command in ("render", "bom"):  # render.py, bom.py and thumbs.py still describe v0.17
+        parser.error(f"`{args.command}` is not ported to the v0.18 desktop machine yet")
 
     # Imported late so that --help does not wait for the CAD kernel
     if args.command == "build":
         from .export import build_all
         for path in build_all(args.out, step=args.step):
-            print(f"{path.name}  {path.stat().st_size / 1e6:.2f} MB")
-    elif args.command == "render":
-        from .render import render_all
-        for path in render_all(args.out / "renders"):
-            print(path.name)
-    elif args.command == "bom":
-        from .bom import build_pages, full_bom, summary, write_bom
-        pages = build_pages()
-        for path in write_bom(pages, args.out):
-            print(path.name)
-        print(summary(full_bom({name: bom for name, (bom, _) in pages.items()})))
+            print(f"{path.relative_to(args.out)}  {path.stat().st_size / 1e6:.2f} MB")
     else:
         from .analysis import report
         from .params import PRESETS
-        with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
+        with ProcessPoolExecutor(max_workers=len(PRESETS), mp_context=multiprocessing.get_context("spawn")) as pool:
             print(json.dumps(list(pool.map(report, PRESETS)), indent=2))

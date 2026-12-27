@@ -1,44 +1,76 @@
-"""GLB, STEP, DXF and the self-contained HTML viewer."""
+"""GLB, STEP, the laser sheets, the self-contained HTML viewer and the page that links them all."""
 
 import base64
 import json
 import multiprocessing
 import struct
-from collections.abc import Iterator
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
+from copy import copy
 from functools import lru_cache
 from importlib.metadata import version
 from importlib.resources import files
+from itertools import groupby
+from math import radians, tan
+from os import fsdecode
 from pathlib import Path
 
-from build123d import Axis, Compound, Face, GeomType, Location, Plane, Pos, Shape, Unit, export_gltf
+from build123d import Compound, Edge, Face, GeomType, Location, Plane, Shape, Solid, Unit, Vector
 from build123d.exporters3d import _create_xde
+from nanocct.BRepMesh import BRepMesh_IncrementalMesh
+from nanocct.BRepTools import BRepTools
 from nanocct.DESTEP import DESTEP_Parameters
 from nanocct.IFSelect import IFSelect_ReturnStatus
+from nanocct.Message import Message, Message_Gravity, Message_ProgressRange
+from nanocct.NCollection import NCollection_IndexedDataMap
+from nanocct.RWGltf import RWGltf_CafWriter
 from nanocct.STEPCAFControl import STEPCAFControl_Writer
+from nanocct.TCollection import TCollection_AsciiString
+from nanocct.TopLoc import TopLoc_Location
 
-from .assembly import SUBASSEMBLIES, build_sorter, electronics_alone, sub
-from .bins import bottom_spec, flat_sheet, grow, nest, upper_spec, write_dxf
-from .chute import chute_panels, crank_pin, hinge, hood_panels, servo_axis
-from .core import MATERIALS, box, cyl, group, is_module, leaves, part, pieces
-from .drum import (
-    assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
-)
-from .electronics import electronics_sheets, psu_cradle
-from .feeder import calibration_coupon, feeder_sheets
-from .frame import bearing_shim_sketch, caster_plate_sketch, electronics_plate_sketch, motor_shim_sketch
+from . import mini_helical as mini
+from .assembly import build_sorter
+from .bins import grow, pattern_sheet, write_dxf
+from .chute import crank_pin, open_angle, servo_axis
+from .core import MATERIALS, is_module, leaves
+from .drum import rib_sketch, shelf_half
+from .electronics import plate_sketch
+from .feeder import calibration_coupon, kits, tilted_frame
+from .frame import feeder_plate_sketches
 from .panels import pack
-from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
+from .params import PRESETS, VIEW_ANGLES, SorterConfig
 
 TOLERANCE, ANGULAR = 0.25, 0.35
-FIGURE_SPOT = Location((-150, 760, 0))
 STEP_PER_MM = 16  # viewer vertices are 16-bit integers, 1/16 mm
+VIEW_HALF_ANGLE = 14.0  # deg, of the camera of the viewer
 
 
 def export_glb(sorter: Compound, path: Path) -> None:
-    if not export_gltf(sorter, str(path), binary=True, linear_deflection=TOLERANCE,
-                       angular_deflection=ANGULAR):
-        raise RuntimeError(f"could not write {path.name}")
+    """Binary GLB via OCCT directly, meshing each unique solid TShape once in parallel instead of re-meshing every assembly node."""
+    original_location = sorter.location
+    unique, seen = [], set()
+    for s in leaves(sorter):
+        key = s.wrapped.TShape()
+        if key not in seen:
+            seen.add(key)
+            unique.append(Solid(s.wrapped.Located(TopLoc_Location())))
+    meshed = Compound(children=unique)
+    sorter.location = Location((0, 0, 0), (1, 0, 0), -90) * original_location
+    try:
+        BRepMesh_IncrementalMesh(meshed.wrapped, TOLERANCE, False, ANGULAR, True)
+        doc = _create_xde(sorter, Unit.MM, auto_naming=False)
+        writer = RWGltf_CafWriter(theFile=TCollection_AsciiString(fsdecode(path)), theIsBinary=True)
+        writer.SetParallel(True)
+        writer.SetForcedUVExport(True)
+        index_map = NCollection_IndexedDataMap[TCollection_AsciiString, TCollection_AsciiString]()
+        messenger = Message.DefaultMessenger_s()
+        for printer in messenger.Printers():
+            printer.SetTraceLevel(Message_Gravity.Message_Fail)
+        if not writer.Perform(doc, index_map, Message_ProgressRange()):
+            raise RuntimeError(f"could not write {path.name}")
+    finally:
+        sorter.location = original_location
+        BRepTools.Clean_s(meshed.wrapped)
 
 
 def export_step_file(sorter: Compound, path: Path) -> None:
@@ -54,64 +86,68 @@ def export_step_file(sorter: Compound, path: Path) -> None:
         raise RuntimeError(f"could not write {path.name}")
 
 
-@lru_cache(maxsize=8)
-def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
-    """Every laser-cut sheet by file name, outlines already grown by half the kerf."""
-    def panels(*names_and_sketches, width):
-        return nest(cfg, names_and_sketches, width)
-
-    def named(source):
-        return [(p.name, p.sketch) for p in source]
-
-    def mouth(source):  # its small panels only fit beside and above the cheeks if some lie down
-        faces = [grow(p.sketch, cfg.kerf / 2) for p in source]
-        for p, face in zip(source, faces):
-            face.label = p.name
-        sheet, = pack(faces)
-        return sheet
-
-    # Turn the ring segments so that they lie along the sheet; half a set fits on one
-    half = -cfg.bottom_bin_angle * cfg.locator_bins / 2
-    rings = [(n, s.rotate(Axis.Z, half)) for n, s in locator_rings(cfg).items()
-             for _ in range(180 // (cfg.bottom_bin_angle * cfg.locator_bins))]
-    ribs = [("deck_rib", rib_sketch(cfg))] * deck_sides(cfg)
-    deck = deck_sketch(cfg).rotate(Axis.Z, 180 / deck_sides(cfg))  # flat sides along the sheet
-    # Three walls of 96 x 396 mm do not fit one bed, so the upper outer wall goes with the cuff
-    upper = [p for p in chute_panels(cfg) if p.name.startswith("chute_upper_side")]
-    lower = [p for p in chute_panels(cfg) if p not in upper]
-    # The small rings stacked beside the ledge: nested upright on 298 mm, then laid along the bed
-    hub_rings = [f.moved(Location((0, 298, 0), (0, 0, -90)))
-                 for f in panels(*hub_ring_sketches(cfg).items(), width=298)]
-    return {
-        "bin_45deg_3mm": flat_sheet(cfg, upper_spec(cfg, 45)),
-        f"bin_{cfg.bottom_bin_angle}deg_bottom_3mm": flat_sheet(cfg, bottom_spec(cfg)),
-        "chute_upper_3mm": panels(*named(upper), width=398),
-        "chute_lower_3mm": panels(*named(lower), width=398),
-        "hood_3mm": mouth(hood_panels(cfg)),
-        "hood_top_3mm": mouth(hood_panels(cfg, True)),
-        "bottom_deck_locators_3mm": panels(*rings, width=398),
-        "bottom_deck_6mm": panels(("bottom_deck", deck), width=610),
-        "deck_ribs_6mm": panels(*ribs, width=398),
-        "hub_rings_3mm": hub_rings,
-        "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch()),
-                                         *[("bearing_shim", bearing_shim_sketch())] * 2, width=398),
-        "caster_plates_6mm": panels(*[("caster_plate", caster_plate_sketch())] * 8, *((k, s) for k, _, _, s in psu_cradle(cfg).sketches()), width=398),
-        "electronics_plate_6mm": panels(("electronics_plate", electronics_plate_sketch()), width=398),
-        **electronics_sheets(cfg),
-        **feeder_sheets(cfg),
-        "calibration_3mm": panels(*calibration_coupon(cfg, cfg.ply).items(), width=98),
-        "calibration_6mm": panels(*calibration_coupon(cfg, cfg.deck_ply).items(), width=98),
-    }
+def birch(cfg: SorterConfig) -> list[tuple[str, float, Face]]:
+    """Name, thickness and outline of every piece of plywood in the machine, as often as it is there."""
+    out = [("shelf_half", cfg.ply, shelf_half(cfg, level)) for level in range(1, cfg.levels + 1) for _ in range(2)]
+    out += [("shelf_rib", cfg.ply, rib_sketch(cfg))] * cfg.bin_count
+    out += [(name, cfg.deck_ply, face) for name, face in feeder_plate_sketches(cfg).items()]
+    out += [("electronics_plate", cfg.deck_ply, plate_sketch(cfg))]
+    return out + [(name, t, face) for kit in kits(cfg).values() for name, t, _, face in kit.sketches()]
 
 
-def human() -> Compound:
-    """1.60 m tall figure used only as a scale reference."""
-    parts = [cyl(48, 0, 780, 0, y) for y in (-75, 75)]
-    parts += [box(-85, 85, -165, 165, 780, 1330)]
-    parts += [cyl(38, 760, 1300, 0, y) for y in (-208, 208)]
-    parts += [cyl(45, 1330, 1390), cyl(88, 1390, 1600)]
-    return group("human_1600mm", [part(p, "human", "feeder") for p in parts])
+@lru_cache(maxsize=None)
+def _grown_face(tshape, face: Face, amount: float) -> Face:
+    return grow(face, amount)
 
+
+@lru_cache(maxsize=None)
+def _coupon_cached(t: float, ply: float, deck_ply: float, dry_fit: float, joint_fit: float) -> dict[str, Face]:
+    cfg = SorterConfig(ply=ply, deck_ply=deck_ply, dry_fit=dry_fit, joint_fit=joint_fit)
+    return calibration_coupon(cfg, t)
+
+
+@lru_cache(maxsize=None)
+def laser_sheets(cfg: SorterConfig) -> dict[str, tuple[list[Face], list[Edge]]]:
+    """Every laser file by name, as outlines already grown by half the kerf, and fold lines. There is one file for each kind of bin,
+    to be cut once for every bin; the birch is nested on beds of 400 x 300 mm."""
+    out = {}
+    for level in range(1, cfg.levels + 1):
+        face, folds = pattern_sheet(cfg, level)
+        out[face.label] = [face], folds
+
+    def cut(name, face):
+        grown = copy(_grown_face(face.wrapped.TShape(), face, cfg.kerf / 2))
+        grown.label = name
+        return grown
+
+    pieces = birch(cfg)
+    grown = {id(face): cut(name, face) for name, _, face in pieces}  # the ribs are one and the same face
+    for t, some in groupby(sorted(pieces, key=lambda b: b[1]), key=lambda b: b[1]):
+        for i, bed in enumerate(pack([grown[id(face)] for *_, face in some]), start=1):
+            out[f"birch_{t:g}mm_{i}"] = bed, []
+    for t in (cfg.ply, cfg.deck_ply):
+        bed, = pack([cut(*item) for item in _coupon_cached(t, cfg.ply, cfg.deck_ply, cfg.dry_fit, cfg.joint_fit).items()])
+        out[f"calibration_{t:g}mm"] = bed, []
+    return out
+
+
+def build_variant(name: str, out: Path, step: bool = False) -> list[Path]:
+    """Files of one machine in a folder of its own: its bins have other heights than those of the other machine."""
+    cfg, folder = PRESETS[name], out / name
+    folder.mkdir(parents=True, exist_ok=True)
+    sorter = build_sorter(cfg)
+    written = [folder / f"tinysorter_{name}.glb"]
+    export_glb(sorter, written[0])
+    if step:
+        written.append(folder / f"tinysorter_{name}.step")
+        export_step_file(sorter, written[1])
+    for sheet, (faces, folds) in laser_sheets(cfg).items():
+        written.append(folder / f"{sheet}.dxf")
+        write_dxf(faces, written[-1], folds)
+    return written
+
+
+# Viewer ------------------------------------------------------------------------------
 
 def edge_segments(shape: Shape) -> list[tuple]:
     """Straight pieces of every B-rep edge, for crisp outlines."""
@@ -122,27 +158,22 @@ def edge_segments(shape: Shape) -> list[tuple]:
         else:
             n = max(12, min(600, int(edge.length / 6)))
             points = [edge @ (i / n) for i in range(n + 1)]
-        out += [(a, b) for a, b in zip(points, points[1:])]
+        out += zip(points, points[1:])
     return out
 
 
 def _pack(solids) -> dict:
-    """Merge solids into one quantised mesh with per-colour draw ranges."""
-    by_material: dict[str, list] = {}
-    for s in solids:
-        by_material.setdefault(s.mat, []).append(s)
+    """Merge solids into one quantised mesh with a draw range for each colour."""
     vertices, triangles, lines, ranges = [], [], [], []
-    for material, members in by_material.items():
+    for material, members in groupby(sorted(solids, key=lambda s: s.mat), key=lambda s: s.mat):
         start = len(triangles)
         for s in members:
             points, faces = s.tessellate(TOLERANCE, ANGULAR)
             base = len(vertices)
-            vertices += [(p.X, p.Y, p.Z) for p in points]
+            vertices += points
             triangles += [base + i for face in faces for i in face]
-            for a, b in edge_segments(s):
-                lines += [(a.X, a.Y, a.Z), (b.X, b.Y, b.Z)]
+            lines += [p for pair in edge_segments(s) for p in pair]
         ranges.append([start, len(triangles) - start, [round(c, 3) for c in MATERIALS[material].rgb]])
-
     if len(vertices) > 65535:
         raise ValueError(f"{solids[0].label}: too many vertices for 16-bit indices")
 
@@ -154,133 +185,79 @@ def _pack(solids) -> dict:
             "i": base64.b64encode(struct.pack(f"<{len(triangles)}H", *triangles)).decode()}
 
 
-def _walker(meshes: list[dict], rows: Iterator[tuple[str, ...]]):
-    """What turns a CAD node into a node of the page. Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
-    in its own frame and appended to `meshes`; only the products in `MODULES`, which nobody
-    takes apart, are one leaf made of several solids, in the frame of the first. Identical meshes, such as the panels of equal
-    bins or screws of one length, are stored once and placed by the matrix of each node. `b` of a leaf are its rows in the bill
-    of materials, for `?focus=`, taken from `rows`: one entry for each of `pieces`."""
-    index = {json.dumps(m): i for i, m in enumerate(meshes)}
+def mesher(meshes: list[dict]) -> Callable[[list[Shape]], int]:
+    """What gives the number of the mesh of some solids, appended to `meshes` if there is none like it. Copies of one solid share
+    their kernel shape, so most are never meshed at all."""
+    by_shape, by_data = {}, {}
 
     def mesh(solids) -> int:
+        key = (solids[0].wrapped.TShape(), solids[0].mat) if len(solids) == 1 else None
+        if key in by_shape:
+            return by_shape[key]
         data = _pack(solids)
-        i = index.setdefault(json.dumps(data), len(meshes))
+        i = by_data.setdefault(json.dumps(data), len(meshes))
         if i == len(meshes):
             meshes.append(data)
+        if key:
+            by_shape[key] = i
         return i
 
-    def walk(node: Compound, parent: Location) -> dict:
-        if node.children and not is_module(node) and node.label != "human_1600mm":
-            here = parent * node.location
-            return {"n": node.label, "c": [walk(c, here) for c in node.children]}
-        first, *rest = leaves(node)
-        t, back = (parent * first.location).wrapped.Transformation(), first.location.inverse()
-        matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4)
-                  for c in range(1, 5) for r in range(1, 5)]
-        ids = next(rows, ())
-        return {"n": node.label, "m": mesh([first.located(Location()), *(s.moved(back) for s in rest)]), "x": matrix} | ({"b": list(ids)} if ids else {})
-
-    return walk
+    return mesh
 
 
-def viewer_scene(cfg: SorterConfig, meshes: list[dict]) -> dict:
-    """The assembly tree with the drum at 0 deg, to be turned by the page, and every flap closed. The electronics are not in
-    it: the page adds one of `viewer_electronics`. A loose tool marks the part that it is used on."""
-    from .bom import row_ids  # here, because they need `laser_sheets`
-    from .thumbs import LOOSE
-    sorter = build_sorter(cfg.with_(electronics="none"), 0.0)
-    walk = _walker(meshes, iter(row_ids(cfg, sorter)))
-    tree = [walk(sub(sorter, name), Location()) for name in SUBASSEMBLIES if name != "electronics"]
-    by_name = {node["n"]: node for node in tree}
-    by_name["drum"]["spin"] = 1
-    for level in range(1, cfg.upper_levels + 1):
-        nodes = {c["n"]: c for c in by_name["chute"]["c"]}
-        linkage = {c["n"]: c for c in nodes[f"linkage_{level}"]["c"]}
-        for node, (x, z) in ((nodes[f"flap_{level}"], hinge(cfg, level)),
-                             (linkage["horn"], servo_axis(cfg, level))):
-            node["flap"], node["pivot"] = level, [x + cfg.chute_x, z]
-        # the pushrod stays level and follows the pins
-        (x0, z0), (x1, z1) = (crank_pin(cfg, a) for a in (0, cfg.flap_open_angle))
-        linkage["pushrod"]["flap"], linkage["pushrod"]["shift"] = level, [x1 - x0, z1 - z0]
-    helix: dict[str, list[float]] = {}
-    if cfg.feeder == "stave_helical":
-        from . import short_helical as sh
-        feeder_node = sub(sorter, "feeder")
-        world = feeder_node.location * sh.place(cfg)
-        cart_plane = Plane(world * sh.tube_frame(cfg).location)
-        pinion_o = (world * Pos(sh.pinion_origin(cfg))).position
-        axis_v = cart_plane.z_dir
-        axis = [round(v, 6) for v in axis_v]
-        helix = {
-            "cart": [round(cart_plane.origin.X, 4), round(cart_plane.origin.Y, 4), round(cart_plane.origin.Z, 4), *axis, 1.0],
-            "pinion": [round(pinion_o.X, 4), round(pinion_o.Y, 4), round(pinion_o.Z, 4), *axis, -sh.TEETH / sh.PINION],
-        }
-        stave_cad = next(c for c in feeder_node.children if c.label == "stave_helical")
-        cradle_cad = next(c for c in stave_cad.children if c.label == "roller_cradle")
-        fast_cad = next(c for c in cradle_cad.children if c.label == "fasteners")
-        acc = feeder_node.location * stave_cad.location * cradle_cad.location * fast_cad.location
-        nut_hits = [
-            c.label for c in fast_cad.children
-            if (c.label == "m3_nut" or c.label.startswith("m3_nut_"))
-            and ((acc * Pos(c.center())).position - pinion_o).cross(axis_v).length < 12.0
-        ]
-        if len(nut_hits) != 1:
-            raise RuntimeError(f"expected 1 pinion m3_nut, found {nut_hits}")
-        stave_tree = next(c for c in by_name["feeder"]["c"] if c["n"] == "stave_helical")
-        kit_nodes = {c["n"]: c for c in stave_tree["c"]}
-        kit_nodes["helical_cartridge"]["helix"] = "cart"
-        cradle_nodes = {c["n"]: c for c in kit_nodes["roller_cradle"]["c"]}
-        cradle_nodes["drive_pinion"]["helix"] = "pinion"
-        fast_nodes = {c["n"]: c for c in cradle_nodes["fasteners"]["c"]}
-        fast_nodes["m3_grub_8"]["helix"] = "pinion"
-        fast_nodes[nut_hits[0]]["helix"] = "pinion"
-    figure = human()
-    figure.location = FIGURE_SPOT
-    tree.append(walk(figure, Location()))
-    scene = {"name": FEEDERS[cfg.feeder], "tree": tree, "flapAngle": cfg.flap_open_angle, "levels": cfg.upper_levels,
-             "upperIndex": cfg.upper_index_deg, "bottomIndex": cfg.bottom_index_deg,
-             "tools": {k: v for k, v in LOOSE.items() if k in laser_sheets(cfg)}}
-    if helix:
-        scene["helix"] = helix
-    return scene
+def _node(node: Compound, parent: Location, mesh) -> dict:
+    """A node of the page with the label and nesting of the CAD assembly. Every part is a leaf with a mesh in its own frame, placed by its
+    matrix; a product of `MODULES`, which nobody takes apart, is one leaf in the frame of its first solid."""
+    if node.children and not is_module(node):
+        here = parent * node.location
+        return {"n": node.label, "c": [_node(c, here, mesh) for c in node.children]}
+    first, *rest = leaves(node)
+    t, back = (parent * first.location).wrapped.Transformation(), first.location.inverse()
+    matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4) for c in range(1, 5) for r in range(1, 5)]
+    return {"n": node.label, "m": mesh([first.located(Location()), *(s.moved(back) for s in rest)]), "x": matrix}
 
 
-def viewer_electronics(meshes: list[dict]) -> dict[str, dict]:
-    """The tree of every choice of electronics. They stand in the same place under either feeder."""
-    from .bom import own_row
-    nodes = {name: electronics_alone(name) for name in ELECTRONICS_CONFIGS}
-    walk = _walker(meshes, (own_row(p) for node in nodes.values() if node for p in pieces(node)))
-    return {name: {"name": ELECTRONICS_CONFIGS[name], "tree": [walk(node, Location())] if node else []} for name, node in nodes.items()}
+def viewer_scene(cfg: SorterConfig, mesh: Callable[[list[Shape]], int]) -> dict:
+    """The assembly tree with the drum at 0 deg and every flap closed, and how the page moves it: `spin` turns with the drum, `flap` turns
+    about a `pivot` (x, z) or moves by a `shift` (x, z), and `helix` names an axis of the scene and its ratio."""
+    sorter = build_sorter(cfg, 0.0)
+    tree = [_node(c, Location(), mesh) for c in sorter.children]
+
+    def find(*path):
+        nodes = tree
+        for name in path:
+            node = next(n for n in nodes if n["n"] == name)
+            nodes = node.get("c", ())
+        return node
+
+    find("drum")["spin"] = 1
+    for level in range(1, cfg.levels):
+        for path, pivot in (((f"flap_{level}",), cfg.hinge(level)), ((f"linkage_{level}", "horn"), servo_axis(cfg, level))):
+            find("chute", *path).update(flap=level, pivot=pivot)
+        # the pushrod stays parallel to itself and follows the pins
+        (x0, z0), (x1, z1) = (crank_pin(cfg, level, turn) for turn in (0, open_angle(cfg)))
+        find("chute", f"linkage_{level}", "pushrod").update(flap=level, shift=[x1 - x0, z1 - z0])
+
+    axis = Plane(Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * tilted_frame(cfg).location)
+    pinion = axis.from_local_coords(Vector(-mini.AXES, 0, 0))
+    screws = [n for n in find("feeder", "mini_helical", "roller_cradle", "fasteners")["c"] if n["n"].startswith(("m3_grub", "m3_nut"))
+              and (Vector(*n["x"][12:15]) - pinion).cross(axis.z_dir).length < 12]
+    if len(screws) != 2:
+        raise RuntimeError(f"expected the grub screw of the pinion and its nut, found {[n['n'] for n in screws]}")
+    find("feeder", "mini_helical", "helical_barrel")["helix"] = "barrel"
+    for n in (find("feeder", "mini_helical", "roller_cradle", "drive_pinion"), *screws):
+        n["helix"] = "pinion"
+
+    box = sorter.bounding_box()
+    return {"name": title(cfg), "tree": tree, "flapAngle": open_angle(cfg), "flaps": cfg.levels - 1,
+            "snaps": [cfg.index_deg(level) for level in range(1, cfg.levels + 1)],
+            "helix": {"barrel": [*axis.origin, *axis.z_dir, 1], "pinion": [*pinion, *axis.z_dir, -mini.TEETH / mini.PINION]},
+            # as far off that the diagonal of the machine just fits, from wherever one looks
+            "center": [round(v, 1) for v in box.center()], "dist": round(box.diagonal / 2 / tan(radians(VIEW_HALF_ANGLE)))}
 
 
-def write_viewer(scenes: dict[str, dict], meshes: list[dict], path: Path, electronics: dict[str, dict] | None = None) -> None:
-    """The page with its data. Sub-assemblies that several machines share are written once."""
-    page = files("tinysorter_cad").joinpath("viewer.html").read_text(encoding="utf-8")
-    trees: dict[str, int] = {}
-    scenes, electronics = ({name: scene | {"tree": [trees.setdefault(json.dumps(n, separators=(",", ":")), len(trees))
-                                                    for n in scene["tree"]]} for name, scene in some.items()}
-                           for some in (scenes, electronics or {}))
-    page = page.replace("<!--VERSION-->", version("tinysorter-cad"))
-    for name, value in (("SCENES", scenes), ("ELECTRONICS", electronics), ("TREES", [json.loads(t) for t in trees]), ("MESHES", meshes)):
-        page = page.replace(f"/*{name}*/null", json.dumps(value, separators=(",", ":")))
-    path.write_text(page, encoding="utf-8")
-
-
-def _build_variant(name: str, out: Path, step: bool) -> tuple[list[Path], dict, list[dict], tuple]:
-    from .bom import page_data  # here, because it needs `laser_sheets`
-    cfg, meshes = PRESETS[name], []
-    sorter = build_sorter(cfg)
-    written = [out / f"tinysorter_{name}.glb"]
-    export_glb(sorter, written[0])
-    if step:
-        written.append(out / f"tinysorter_{name}.step")
-        export_step_file(sorter, written[1])
-    return written, viewer_scene(cfg, meshes), meshes, page_data(name)
-
-
-def _build_electronics() -> tuple[dict, list[dict]]:
-    meshes: list[dict] = []
-    return viewer_electronics(meshes), meshes
+def title(cfg: SorterConfig) -> str:
+    return f"{cfg.levels} levels · {cfg.bin_count} bins"
 
 
 def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
@@ -288,47 +265,70 @@ def merge_scene(scene: dict, own: list[dict], shared: list[dict]) -> dict:
     known = {json.dumps(m): i for i, m in enumerate(shared)}
     where = []
     for m in own:
-        i = known.setdefault(json.dumps(m), len(shared))
-        if i == len(shared):
+        where.append(known.setdefault(json.dumps(m), len(shared)))
+        if where[-1] == len(shared):
             shared.append(m)
-        where.append(i)
 
     def fix(node):
         if "m" in node:
             node["m"] = where[node["m"]]
-        for child in node.get("c", ()):
-            fix(child)
+        for c in node.get("c", ()):
+            fix(c)
 
     for node in scene["tree"]:
         fix(node)
     return scene
 
 
-def all_laser_sheets() -> dict[str, list[Face]]:
-    """Every laser-cut sheet across all presets (shared machine sheets and preset feeder sheets) and all choices of electronics."""
-    sheets = {name: faces for cfg in PRESETS.values() for name, faces in laser_sheets(cfg).items()}
-    return sheets | {name: faces for choice in ELECTRONICS_CONFIGS for name, faces in electronics_sheets(SorterConfig(electronics=choice)).items()}
+def _page(name: str, marks: dict[str, str], path: Path) -> Path:
+    page = files("tinysorter_cad").joinpath(name).read_text(encoding="utf-8")
+    for mark, text in marks.items():
+        if mark not in page:
+            raise ValueError(f"{name} has no {mark}")
+        page = page.replace(mark, text)
+    path.write_text(page, encoding="utf-8", newline="\n")
+    return path
+
+
+def build_viewer(scenes: dict[str, dict], meshes: list[dict], out: Path) -> Path:
+    """The page with all of its data in it."""
+    data = {"SCENES": scenes, "MESHES": meshes, "VIEWS": VIEW_ANGLES, "HALF_ANGLE": VIEW_HALF_ANGLE}
+    return _page("viewer.html", {"<!--VERSION-->": version("tinysorter-cad")}
+                 | {f"/*{name}*/null": json.dumps(value, separators=(",", ":")) for name, value in data.items()}, out / "viewer.html")
+
+
+def _sheet_notes(cfg: SorterConfig) -> dict[str, str]:
+    """What the page says about each laser file: the bins come first there, in the order of their levels."""
+    out = {}
+    for i, (name, (faces, _)) in enumerate(laser_sheets(cfg).items()):
+        size = Compound(children=[copy(f) for f in faces]).bounding_box().size
+        stock = f"corrugated cardboard up to {cfg.cardboard:g} mm" if i < cfg.levels else f"{name.split('_')[1].removesuffix('mm')} mm birch plywood"
+        out[f"{name}.dxf"] = f"{size.X:.0f} × {size.Y:.0f} mm, {stock} · cut {cfg.bin_counts[i] if i < cfg.levels else 1}×"
+    return out
+
+
+def build_index(written: dict[str, list[Path]], notes: dict[str, dict[str, str]], out: Path) -> Path:
+    """The page that links the viewer and every file of both machines."""
+    kinds = {".glb": "3D model for any glTF viewer", ".step": "3D model for CAD, STEP AP242"}
+    rows = []
+    for name, paths in written.items():
+        rows += [f"  <h2>{title(PRESETS[name])} <small>{name}</small></h2>", "  <ul>"]
+        rows += [f'    <li><a href="{p.relative_to(out).as_posix()}" download>{p.name}</a><span>{notes[name].get(p.name) or kinds[p.suffix]}</span></li>' for p in paths]
+        rows.append("  </ul>")
+    bins = " or ".join(str(PRESETS[name].bin_count) for name in written)
+    return _page("index.html", {"<!--VERSION-->": version("tinysorter-cad"), "<!--BINS-->": bins, "<!--FILES-->": "\n".join(rows)}, out / "index.html")
+
+
+def _build_job(name: str, out: Path, step: bool) -> tuple[list[Path], dict[str, str], dict, list[dict]]:
+    cfg, meshes = PRESETS[name], []
+    return build_variant(name, out, step), _sheet_notes(cfg), viewer_scene(cfg, mesher(meshes)), meshes
 
 
 def build_all(out: Path, step: bool = False) -> list[Path]:
-    """One process per variant, as they share nothing until the pages are written. Each does everything
-    for its machine, because building the solids and nesting the sheets takes longest."""
-    from .bom import CONFIGS, page_data, write_bom  # here, because it needs `laser_sheets`
-    out.mkdir(parents=True, exist_ok=True)
-    written, scenes, meshes, pages = [], {}, [], {}
-    with ProcessPoolExecutor(max_workers=4, mp_context=multiprocessing.get_context("spawn")) as pool:
-        jobs = {name: pool.submit(_build_variant, name, out, step) for name in PRESETS}
-        choices = pool.submit(_build_electronics)
-        others = {name: pool.submit(page_data, name) for name in CONFIGS if name not in PRESETS}
-        sheets = {out / f"{name}.dxf": faces for name, faces in all_laser_sheets().items()}
-        for path, faces in sheets.items():
-            write_dxf(faces, path)
-        for name, job in jobs.items():
-            paths, scene, own, pages[name] = job.result()
-            written += paths
+    """One process for each machine, as they share nothing until the pages are written."""
+    written, notes, scenes, meshes = {}, {}, {}, []
+    with ProcessPoolExecutor(max_workers=len(PRESETS), mp_context=multiprocessing.get_context("spawn")) as pool:
+        for name, job in {name: pool.submit(_build_job, name, out, step) for name in PRESETS}.items():
+            written[name], notes[name], scene, own = job.result()
             scenes[name] = merge_scene(scene, own, meshes)
-        electronics, own = choices.result()
-        electronics = {name: merge_scene(scene, own, meshes) for name, scene in electronics.items()}
-        pages |= {name: job.result() for name, job in others.items()}
-    write_viewer(scenes, meshes, out / "viewer.html", electronics)
-    return [*written, *sheets, out / "viewer.html", *write_bom(pages, out)]
+    return [*(p for paths in written.values() for p in paths), build_viewer(scenes, meshes, out), build_index(written, notes, out)]

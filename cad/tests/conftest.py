@@ -1,89 +1,279 @@
-"""Speed only: every process needs the same machine, and building it takes longer than most of the tests."""
+"""Speed only: cache built B-rep solids via compact BinTools bundles with shared TShapes, across runs and workers."""
 
+import io
 import pickle
+import shutil
 import sys
 import time
 from functools import lru_cache
 from hashlib import sha256
+from pathlib import Path
 
+import build123d
 import pytest
+from build123d import Axis, Color, Compound, Location, RevoluteJoint, RigidJoint, Solid
+from nanocct.BinTools import BinTools, BinTools_FormatVersion
+from nanocct.BRep import BRep_Builder
+from nanocct.gp import gp_Trsf
+from nanocct.TopAbs import TopAbs_Orientation
+from nanocct.TopLoc import TopLoc_Location
+from nanocct.TopoDS import TopoDS_Compound, TopoDS_Iterator, TopoDS_Shape
 
-from tinysorter_cad import analysis, assembly, bom, export, feeder, thumbs
+from tinysorter_cad import analysis, assembly, core, export, feeder, mini_helical
 from tinysorter_cad.params import PRESETS
 
-FOLDER = None  # shared by the processes of this run alone, so nothing is ever left over from an older model
+SRC_DIR = Path(__file__).resolve().parents[1] / "src" / "tinysorter_cad"
+CACHE_DIR = Path(__file__).resolve().parents[1] / ".pytest_cache" / "cad_build_cache"
+BARREL_SOURCES = ("core.py", "panels.py", "mini_helical.py")
+NON_GEOM_SOURCES = {"analysis.py", "cli.py", "bom.py", "render.py", "thumbs.py"}
+_USE_BUILD_CACHE = True
 
 
-def pytest_collection_modifyitems(items):
-    """Tests that need the same things run next to each other."""
-    def block(item):
-        if item.get_closest_marker("bom") or item.get_closest_marker("export"):
-            return 0  # the bills of materials and the viewer
-        if item.get_closest_marker("feeder"):
-            return 1  # the cartridge
-        return 2 if "stave_helical" in item.name else 3  # the whole machine; the drum and the chute
-
-    items.sort(key=lambda item: ("-feeder]" not in item.name, block(item), not item.get_closest_marker("slow")))  # the longest first
+def _source_digest(paths) -> str:
+    h = sha256()
+    h.update(f"{sys.version}|{build123d.__version__}|".encode())
+    for p in sorted(paths, key=lambda x: x.name):
+        h.update(p.name.encode())
+        h.update(p.read_bytes())
+    return h.hexdigest()[:16]
 
 
-def _file(build, key):
-    return FOLDER / f"{build.__name__}_{sha256(repr(key).encode()).hexdigest()[:16]}.pickle"
+def pytest_addoption(parser):
+    parser.addoption("--exact", action="store_true", default=False, help="use pure OCCT B-rep intersection checks instead of Manifold prefilter")
+    parser.addoption("--no-build-cache", action="store_true", default=False, help="bypass the on-disk SHA-256 build cache")
 
 
-def _make(build, key) -> bool:
-    """Build one thing for all, unless another process is at it. If that one fails, its lock goes all the same."""
-    path = _file(build, key)
+def pytest_configure(config):
+    global _USE_BUILD_CACHE
+    analysis.EXACT_OCCT = bool(config.getoption("--exact"))
+    clear = bool(getattr(config.option, "cacheclear", False))
+    no_cache = bool(config.getoption("--no-build-cache"))
+    _USE_BUILD_CACHE = not no_cache
+    if (clear or no_cache) and not hasattr(config, "workerinput") and CACHE_DIR.exists():
+        shutil.rmtree(CACHE_DIR, ignore_errors=True)
+
+
+def _cached_bytes(path: Path, make_bytes) -> bytes:
+    """Atomically read or build a cache file across xdist workers."""
+    path.parent.mkdir(parents=True, exist_ok=True)
     lock = path.with_suffix(".lock")
-    try:
-        lock.mkdir()
-    except OSError:
-        return False
-    try:
-        if not path.exists():
-            path.with_suffix(".part").write_bytes(pickle.dumps(build(key), -1))
-            path.with_suffix(".part").replace(path)
-    finally:
-        lock.rmdir()
-    return True
+    while not path.exists():
+        try:
+            lock.mkdir()
+        except FileExistsError:
+            if lock.exists() and time.time() - lock.stat().st_mtime > 120:
+                shutil.rmtree(lock, ignore_errors=True)
+            else:
+                time.sleep(0.05)
+            continue
+        try:
+            if not path.exists():
+                data = make_bytes()
+                part = path.with_suffix(f".{id(data)}.part")
+                part.write_bytes(data)
+                part.replace(path)
+                return data
+        finally:
+            lock.rmdir()
+    return path.read_bytes()
 
 
-PARTS = {n: getattr(assembly, n) for n in ("_drum", "_chute", "_drive", "_frame", "_feeder", "_electronics")}
-JOBS = [(build, cfg) for build in PARTS.values() for cfg in PRESETS.values()
-        if build.__name__ == "_feeder" or cfg == PRESETS["c1_c4"]]
-
-
-def once(build):
-    """Like `lru_cache`, for a function of one argument and all processes."""
+def once(build, folder: Path, tag: str):
+    """Like `lru_cache`, persisted on disk under `tag` (SHA-256 of sources) and shared across runs and workers."""
+    safe_name = "".join(c if c.isalnum() or c in "_-" else "_" for c in build.__name__)
     @lru_cache(maxsize=None)
     def get(key):
-        if FOLDER is None:  # a single process
+        if not _USE_BUILD_CACHE:
             return build(key)
-        path = _file(build, key)
-        while not path.exists():
-            if not _make(build, key):  # another one makes it: meanwhile, make something else that will be needed
-                spare = next((j for j in JOBS if j != (build, key) and not _file(*j).exists() and not _file(*j).with_suffix(".lock").exists()), None)
-                if build not in PARTS.values() or not spare or not _make(*spare):
-                    time.sleep(0.05)
-        return pickle.loads(path.read_bytes())
+        path = folder / f"{safe_name}_{tag}_{sha256(repr(key).encode()).hexdigest()[:16]}.pickle"
+        return pickle.loads(_cached_bytes(path, lambda: pickle.dumps(build(key), -1)))
     return get
 
 
+def _trsf_tuple(loc: TopLoc_Location) -> tuple[float, ...] | None:
+    if loc.IsIdentity():
+        return None
+    t = loc.Transformation()
+    return tuple(t.Value(r, c) for r in range(1, 4) for c in range(1, 5))
+
+
+def _tuple_to_loc(vals: tuple[float, ...] | None) -> TopLoc_Location:
+    if vals is None:
+        return TopLoc_Location()
+    t = gp_Trsf()
+    t.SetValues(*vals)
+    return TopLoc_Location(t)
+
+
+def _pack_roots(roots_list: list[list[Compound]]) -> bytes:
+    """Serialize one or more lists of build123d Compound trees via a single BinTools compound of unique TShapes."""
+    unique_map: dict = {}
+    unique_bases: list[TopoDS_Shape] = []
+    unique_is_print: list[bool] = []
+    all_leaves: list[Solid] = []
+
+    def pack_node(node):
+        if node.children:
+            joints_meta = []
+            for jname, j in getattr(node, "joints", {}).items():
+                if isinstance(j, RigidJoint):
+                    joints_meta.append(("rigid", jname, _trsf_tuple(j.relative_location.wrapped)))
+                elif isinstance(j, RevoluteJoint):
+                    ref = tuple(j.angle_reference) if getattr(j, "_angle_reference_provided", False) else None
+                    joints_meta.append(("rev", jname, tuple(j.relative_axis.position), tuple(j.relative_axis.direction), ref, tuple(j.angular_range)))
+                else:
+                    raise TypeError(f"Unsupported joint type: {type(j)}")
+            return ("C", node.label, getattr(node, "kind", None), _trsf_tuple(node.wrapped.Location()), joints_meta, [pack_node(c) for c in node.children])
+        all_leaves.append(node)
+        ts = node.wrapped.TShape()
+        idx = unique_map.get(ts)
+        if idx is None:
+            idx = len(unique_bases)
+            unique_map[ts] = idx
+            unique_bases.append(node.wrapped.Located(TopLoc_Location()).Oriented(TopAbs_Orientation.TopAbs_FORWARD))
+            unique_is_print.append(False)
+        if node.mat.startswith("print"):
+            unique_is_print[idx] = True
+        return ("S", node.label, node.kind, node.mat, node.stock, _trsf_tuple(node.wrapped.Location()), int(node.wrapped.Orientation().value), idx)
+
+    trees_meta = [[pack_node(root) for root in roots] for roots in roots_list]
+    analysis._warm_meshes(all_leaves)
+
+    builder = BRep_Builder()
+    comp = TopoDS_Compound()
+    builder.MakeCompound(comp)
+    unique_data = []
+    for base, is_print in zip(unique_bases, unique_is_print):
+        builder.Add(comp, base)
+        ts = base.TShape()
+        bm = analysis._BASE_MESH.get(ts)
+        lp = analysis._LOCAL_PROPS.get(ts)
+        valid = analysis.is_valid(Solid(base)) if is_print else None
+        unique_data.append((bm[0], bm[1], lp, valid) if bm is not None else (None, None, lp, valid))
+    brep_bytes = BinTools.Write_s(comp, False, False, BinTools_FormatVersion.BinTools_FormatVersion_VERSION_4)
+    return pickle.dumps((brep_bytes, unique_data, trees_meta), -1)
+
+
+def _unpack_roots(blob: bytes) -> list[list[Compound]]:
+    brep_bytes, unique_data, trees_meta = pickle.loads(blob)
+    raw = TopoDS_Shape()
+    BinTools.Read_s(raw, io.BytesIO(brep_bytes))
+    base_shapes: list[TopoDS_Shape] = []
+    it = TopoDS_Iterator(raw)
+    while it.More():
+        base_shapes.append(it.Value())
+        it.Next()
+    for base, (verts, tris, lp, valid) in zip(base_shapes, unique_data):
+        ts = base.TShape()
+        if verts is not None and ts not in analysis._BASE_MESH:
+            analysis._BASE_MESH[ts] = (verts, tris, analysis._UNBUILT)
+        if lp is not None and ts not in analysis._LOCAL_PROPS:
+            analysis._LOCAL_PROPS[ts] = lp
+        if valid is not None and ts not in analysis._IS_VALID:
+            analysis._IS_VALID[ts] = valid
+
+    def unpack_node(meta):
+        if meta[0] == "C":
+            _, label, kind, loc_vals, joints_meta, kids = meta
+            node = Compound(label=label, children=[unpack_node(c) for c in kids])
+            if loc_vals is not None:
+                node.location = Location(_tuple_to_loc(loc_vals))
+            if kind is not None:
+                node.kind = kind
+            for jmeta in joints_meta:
+                if jmeta[0] == "rigid":
+                    _, jname, jloc = jmeta
+                    RigidJoint(jname, node, Location(_tuple_to_loc(jloc)))
+                else:
+                    _, jname, pos, direction, ref, ang_range = jmeta
+                    RevoluteJoint(jname, node, axis=Axis(pos, direction), angle_reference=ref, angular_range=ang_range)
+            return node
+        _, label, kind, mat, stock, loc_vals, ori_val, idx = meta
+        solid = Solid(base_shapes[idx].Oriented(TopAbs_Orientation(ori_val)).Located(_tuple_to_loc(loc_vals)))
+        solid.label = label
+        solid.kind = kind
+        solid.mat = mat
+        solid.color = Color(*core.MATERIALS[mat].rgb)
+        solid.stock = stock
+        return solid
+
+    return [[unpack_node(meta) for meta in roots] for roots in trees_meta]
+
+
+def _find_barrel(roots_list: list[list[Compound]]) -> Solid | None:
+    for roots in roots_list:
+        for root in roots:
+            for s in core.leaves(root):
+                if s.kind == "helical_barrel":
+                    base = Solid(s.wrapped.Located(TopLoc_Location()))
+                    base.label = s.label
+                    base.kind = s.kind
+                    base.mat = s.mat
+                    base.color = Color(*core.MATERIALS[s.mat].rgb)
+                    base.stock = s.stock
+                    return base
+    return None
+
+
 @pytest.fixture(scope="session", autouse=True)
-def build_once(tmp_path_factory, worker_id):
-    global FOLDER
-    if worker_id != "master":
-        FOLDER = tmp_path_factory.getbasetemp().parent
-        for name, build in PARTS.items():
-            setattr(assembly, name, once(build))
-        sheets = once(export.laser_sheets)
-        for user in (analysis, bom, export, thumbs, sys.modules["test_geometry"]):
-            user.laser_sheets = sheets
-        turned = feeder.short_helical
+def build_once():
+    barrel_tag = _source_digest(SRC_DIR / n for n in BARREL_SOURCES)
+    geom_tag = _source_digest(p for p in SRC_DIR.glob("*.py") if p.name not in NON_GEOM_SOURCES)
+    orig_barrel = mini_helical.barrel
+    orig_gear = mini_helical.gear
+    orig_parts = assembly._parts
+    orig_build_feeder = feeder.build_feeder
+    orig_laser_sheets = export.laser_sheets
 
-        def cartridge(cfg):  # as it is shown, with the solids of its boards
-            kit = turned(cfg)
-            kit.units()
-            return kit
+    def _barrel(_):
+        return orig_barrel()
 
-        shown = once(cartridge)
-        feeder.short_helical = lambda cfg, turn=0.0: turned(cfg, turn) if turn else shown(cfg)
+    def _gear(args):
+        return orig_gear(*args)
+
+    shared_barrel = once(_barrel, CACHE_DIR, barrel_tag)
+    shared_gear = once(_gear, CACHE_DIR, barrel_tag)
+    bundle_barrel: list[Solid | None] = [None]
+
+    def get_barrel():
+        if bundle_barrel[0] is not None:
+            return bundle_barrel[0].moved(Location())
+        return shared_barrel(None)
+
+    low, high = PRESETS["desktop_2lvl"], PRESETS["desktop_3lvl"]
+    bundle_path = CACHE_DIR / f"presets_bundle_{geom_tag}.pickle"
+
+    @lru_cache(maxsize=None)
+    def load_bundle(_):
+        if not _USE_BUILD_CACHE:
+            roots = [list(orig_parts(low)), list(orig_parts(high))]
+        else:
+            blob = _cached_bytes(bundle_path, lambda: _pack_roots([list(orig_parts(low)), list(orig_parts(high))]))
+            roots = _unpack_roots(blob)
+        bundle_barrel[0] = _find_barrel(roots)
+        return tuple(roots[0]), tuple(roots[1])
+
+    @lru_cache(maxsize=None)
+    def get_tree(name: str, cfg):
+        if not _USE_BUILD_CACHE:
+            return orig_parts(cfg) if name == "parts" else orig_build_feeder(cfg)
+        key = sha256(repr(cfg).encode()).hexdigest()[:16]
+        path = CACHE_DIR / f"{name}_{geom_tag}_{key}.pickle"
+        if name == "parts":
+            blob = _cached_bytes(path, lambda: _pack_roots([list(orig_parts(cfg))]))
+            return tuple(_unpack_roots(blob)[0])
+        blob = _cached_bytes(path, lambda: _pack_roots([[orig_build_feeder(cfg)]]))
+        return _unpack_roots(blob)[0][0]
+
+    def get_parts(cfg):
+        if cfg == low:
+            return load_bundle(None)[0]
+        if cfg == high:
+            return load_bundle(None)[1]
+        return get_tree("parts", cfg)
+
+    mini_helical.barrel = get_barrel
+    mini_helical.gear = lambda teeth, backlash: shared_gear((teeth, backlash))
+    assembly._parts = get_parts
+    feeder.build_feeder = lambda cfg: get_tree("feeder", cfg)
+    analysis.laser_sheets = export.laser_sheets = once(orig_laser_sheets, CACHE_DIR, geom_tag)
