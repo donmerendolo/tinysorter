@@ -27,31 +27,28 @@ from build123d import (
 
 from .bins import grow
 from .channels import channel_center
-from .core import bolted, box, countersink, csk_screw, cyl, group, locknut, part, t_slot_bolt, tube, washer
-from .panels import Board, Kit, facing_x, facing_y, oblong, outline, pack
+from .core import bolted, box, child, countersink, csk_screw, cyl, group, locknut, module, part, t_slot_bolt, tube, washer
+from .panels import TAB, Board, Kit, facing_x, facing_y, oblong, outline, pack
 from .params import SorterConfig
 
 ELECTRONICS = (396.0, 296.0)  # width and height of the mounting plate
-HOST, PSU, HUB = (96.0, 185.0), (120.0, 55.0), (305.0, 55.0)  # middle of every bay
-BOARD, PICOS, SERVOS, BUCK = (296.0, 216.0), ((259.0, 216.0), (333.0, 216.0)), (256.0, 132.0), (332.0, 132.0)
+HOST, PSU, HUB = (88.0, 184.0), (114.5, 54.0), (328.0, 47.0)  # middle of every bay
+BOARD, PICOS, SERVOS, BUCK = (294.5, 204.0), ((257.5, 204.0), (331.5, 204.0)), (249.2, 128.0), (331.4, 124.0)
 VESA = 50.0  # half of the 100 mm square, M4
 # Half the hole pattern of each board, all M3
 M3_BOARDS = {"orange_pi_5": (47.0, 28.0), "raspberry_pi_5": (29.0, 24.5), "mainboard_5axis": (51.0, 38.0),
              "skr_pico": (24.5, 38.0), "pca9685": (28.0, 9.5)}
-TIES = [(x, y) for (u, v), a, b in ((PSU, 40, 39), (HUB, 35, 26), (BUCK, 19, 22)) for x in (u - a, u + a) for y in (v - b, v + b)]
-TIES += [(x, y + d) for x in (205, 380) for y in (130, 190, 250) for d in (-5, 5)]  # wires
-# M3 screws of both covers, from the back of the plate: the first and last u and v of each four
-BOX_SCREWS, COVER_SCREWS = ((218.0, 368.0), (108.0, 270.0)), ((34.0, 158.0), (145.0, 225.0))
+# Ways for cables into the controller box, by the wall: u of the lower and upper ones, and v of those on the left
+BOX_WAYS = {"bottom": (222.0, 246.0, 270.0), "top": (235.0, 294.5, 354.0), "left": (134.0, 160.0, 186.0)}
+COIL, COIL_R = (243.0, 42.5), 30.0  # middle and radius of the loops that take up the rest of the 1.2 m of 24 V lead
+TIES = [(u, v) for (u0, v0), a, low, up in ((PSU, 40, 42, 39), (HUB, 35, 26, 26), (BUCK, 19, 22, 22)) for u in (u0 - a, u0 + a) for v in (v0 - low, v0 + up)]
+TIES += [(186.0, v + d) for v in BOX_WAYS["left"] for d in (-5, 5)]  # wires on their way in
+TIES += [(COIL[0], COIL[1] + s * COIL_R + d) for s in (-1, 1) for d in (-5, 5)]
+TIES += [(u, 110.0 + d) for u in (110.0, 180.0) for d in (-10, 10)]  # lever connectors and adapter of the 24 V, which are not modelled
 PORT, PORT_BORE, PORT_SCREWS = (180.0, 218.0), 12.0, (9.5, 12.0)  # Neutrik D-type cutout: middle, radius, and from there to its two M3 screws
 STANDOFF, PCB = 8.0, 1.6  # height of a nylon standoff, and thickness of every board
 CARRIERS = [-36.0 + 18 * i for i in range(5)]  # u of the driver sockets, from the middle of the mainboard
 
-# Row of the bill of materials -> how the names of its solids begin. The body of each unit, its `_pcb` or `_case`, is what is counted
-ROWS = {"e_board": "mainboard_5axis", "e_tmc2209": "tmc2209", "e_pca9685": "pca9685", "e_skr_pico": "skr_pico", "e_opi5": "orange_pi_5",
-        "e_minipc": "mini_pc", "e_psu": "power_supply", "e_buck": "buck_24v_5v",
-        "e_buck_servo": "buck_servo_6v", "e_fan": "fan_4010_24v", "e_usb": "usb_hub", "e_usb_panel": "usb_panel_port",
-        "v2_camera": r"C\d_camera"}
-BODY = "(pcb|case)"
 # Laser file -> the names of the boards on it
 SHEETS = {"electronics_box_3mm": "controller_box_.*|servo_buck_.*", "opi_box_3mm": "opi_cover_.*", "laptop_shelf_6mm": "laptop_shelf|laptop_lip"}
 
@@ -61,12 +58,12 @@ SCREEN, SCREEN_THICK, SCREEN_TILT = 205.0, 6.0, 105.0  # C2 stands right behind 
 
 
 def plate_holes() -> list[tuple[float, float, float]]:
-    """u, v and radius of the holes for every board and for the panel port."""
+    """u, v and radius of the holes for every board and for the panel port. Those for covers and cradle come from `on_the_plate`."""
     spots = [(HOST, (a, a), 2.25) for a in (37.5, VESA)] + [(HOST, M3_BOARDS[k], 1.6) for k in ("raspberry_pi_5", "orange_pi_5")]
     spots += [(BOARD, M3_BOARDS["mainboard_5axis"], 1.6), (SERVOS, M3_BOARDS["pca9685"], 1.6), *((p, M3_BOARDS["skr_pico"], 1.6) for p in PICOS)]
     out = [(u + sx * a, v + sy * b, r) for (u, v), (a, b), r in spots for sx, sy in product((-1, 1), (-1, 1))]
     out += [(*PORT, PORT_BORE), *((PORT[0] + s * PORT_SCREWS[0], PORT[1] + s * PORT_SCREWS[1], 1.6) for s in (-1, 1))]
-    return out + [(u, v, 1.6) for us, vs in (BOX_SCREWS, COVER_SCREWS) for u, v in product(us, vs)]
+    return out
 
 
 def plate_face(cfg: SorterConfig) -> Plane:
@@ -117,8 +114,8 @@ def _power_supply() -> list:
 def _usb_hub() -> list:
     case = box(-47.5, 47.5, -21, 21, 0, 18)
     case = case.fillet(2, case.edges().filter_by(Axis.Z))
-    for x in (-33, -11, 11, 33):  # USB-A ports, up towards the wire slot
-        case -= box(x - 6.75, x + 6.75, 9, 22, 5.5, 12.5)
+    for x in (-33, -11, 11, 33):  # USB-A ports, down past the lower edge of the plate into free air
+        case -= box(x - 6.75, x + 6.75, -22, -9, 5.5, 12.5)
     return [("case", "plastic", case)]
 
 
@@ -215,10 +212,14 @@ def _fan() -> list:
 
 # Covers ---------------------------------------------------------------------------
 
-FAN, FAN_BOLT = (296.0, 232.0), 16.0  # middle of the fan, over the drivers of either controller, and half its bolt square
-VENT, WALL, FOOT = 4.0, 3.0, 5.85  # width of a vent, finger-safe; thickness of the covers; and from a screw of a cover to the end of its foot
+FAN, FAN_BOLT = (294.5, 220.0), 16.0  # middle of the fan, over the drivers of either controller, and half its bolt square
+VENT, WALL = 4.0, 3.0  # width of a vent, finger-safe, and thickness of the covers
+LIP = 3.2  # of the lid past the walls: wood round every slot, and more than the 1.7 mm that a nut stands out of a wall
+WAY = 17.0  # height of a way for cables: over a standoff, a board and the plug on it
+BOX, OPI_COVER = ((199.0, 390.0), (84.0, 276.0)), ((HOST[0] - 66.2, HOST[0] + 66.2), (HOST[1] - 52.4, HOST[1] + 52.4))  # u and v of the lids
+CRADLE, CRADLE_PLAY, CHEEK = 32.0, 0.5, (2.0, 36.0)  # how far it stands out under the power supply, play at either end, and v of the cheeks
 SERVO_BUCK, SERVO_TIES = (306.5, 505.0), (-13.5, 13.5)  # x and z of the middle of the converter on the chute post, and its two lengthwise ties
-SERVO_BOLTS, SERVO_SCREW = 45.0, -5.5  # screws into the post, from the middle; and across, where the cover is screwed on from behind
+SERVO_BOLTS = 60.0  # screws into the post, from the middle: clear of the lid
 
 
 def _row(low: float, high: float, n: int) -> list[float]:
@@ -233,61 +234,58 @@ def _vents(board: Board, spots, a: float, b: float, along: str = "y") -> None:
         board.cuts.append(oblong(*(Vector(*p) for p in ends), r))
 
 
-def _cover(kit: Kit, base: Board, name: str, x, y, high: float, at, foot: float = 0.0) -> dict[str, Board]:
-    """Four walls and a lid, glued with tabs that lie open at the edges, and screwed on as one from behind `base`, whose face
-    is z = 0. x and y are the outside of the box. The nuts sit in both walls that run along y, at the places `at`. If those
-    are near its corners, these walls have a `foot` past either end."""
-    (x0, x1), (y0, y1), t = x, y, WALL
-    inner, low = high - t, 14.0 if foot else 0.0  # top of the walls and of the feet
-    side = [(y0, low), (y0 - foot, low), (y0 - foot, 0), (y1 + foot, 0), (y1 + foot, low), (y1, low)] if foot else [(y0, 0), (y1, 0)]
-    side, end = outline([*side, (y1, inner), (y0, inner)], 0.5), outline([(x0 + t, 0), (x1 - t, 0), (x1 - t, inner), (x0 + t, inner)], 0)
-    walls = {"left": (facing_x(x0), side), "right": (facing_x(x1 - t), side), "bottom": (facing_y(y0 + t), end), "top": (facing_y(y1), end),
-             "lid": (Plane.XY.offset(inner), outline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 0.5))}
+def _cover(kit: Kit, base: Board, name: str, x, y, high: float, at, sides, ends: dict, corner, tab=(TAB, TAB)) -> dict[str, Board]:
+    """Four walls on `base`, whose face is z = 0, and a lid; x and y are the outside of the lid. Nothing is glued: the walls stand
+    with tabs in closed slots of base, lid and one another, `LIP` inside the edge. Countersunk screws, at the places `at` along the
+    left and right wall, hold these to the base from behind and the lid to them from the front. The other two walls are locked
+    between them, with the lid off too. `sides` and `ends` are the places of the tabs at base and lid, `tab` their
+    lengths, and `corner` the height and length of those between walls."""
+    (x0, x1), (y0, y1), t, inner = x, y, WALL, high - WALL
+    a0, a1, b0, b1 = x0 + LIP, x1 - LIP, y0 + LIP, y1 - LIP
+    side, end = (outline([(p, 0), (q, 0), (q, inner), (p, inner)], 0.5) for p, q in ((y0, y1), (a0 + t, a1 - t)))
+    walls = {"left": (facing_x(a0), side), "right": (facing_x(a1 - t), side), "bottom": (facing_y(b0 + t), end), "top": (facing_y(b1), end),
+             "lid": (Plane.XY.offset(inner), outline([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], 1.5))}
     b = {k: kit.board(f"{name}_{k}", t, *v) for k, v in walls.items()}
-    across = (b["bottom"], y0 + t / 2), (b["top"], y1 - t / 2)
-    for wall, sx in ((b["left"], x0 + t / 2), (b["right"], x1 - t / 2)):
-        for other, ey in across:
-            kit.join(wall, other, (sx, ey, 0), (sx, ey, inner), tabs=((low + inner) / 2,), tab=min(14.0, inner - low - 6))
-        kit.join(b["lid"], wall, (sx, y0, inner), (sx, y1, inner), tabs=[(y1 - y0) * k for k in (0.25, 0.75)])
-        kit.join(base, wall, (sx, -999, 0), (sx, 999, 0), screws=[999 + v for v in at])
-    for wall, ey in across:
-        kit.join(b["lid"], wall, (x0, ey, inner), (x1, ey, inner), tabs=[(x1 - x0) * k for k in (0.25, 0.75)])
-        for k in (x0, x1) if foot else ():  # room for the corners of the nuts
-            wall.cut([(k - 6, -1), (k + 6, -1), (k + 6, 10), (k - 6, 10)])
+    for other, z in ((base, 0), (b["lid"], inner)):
+        for k, sx in (("left", a0 + t / 2), ("right", a1 - t / 2)):
+            kit.join(other, b[k], (sx, y0, z), (sx, y1, z), tabs=[v - y0 for v in sides], screws=[v - y0 for v in at], flush=True, tab=tab[0])
+        for k, ey in (("bottom", b0 + t / 2), ("top", b1 - t / 2)):
+            kit.join(other, b[k], (x0, ey, z), (x1, ey, z), tabs=[u - x0 for u in ends[k]], tab=tab[1])
+    for k, ey in (("bottom", b0 + t / 2), ("top", b1 - t / 2)):
+        for s, sx in (("left", a0 + t / 2), ("right", a1 - t / 2)):
+            kit.join(b[s], b[k], (sx, ey, 0), (sx, ey, inner), tabs=corner[:1], tab=corner[1])
     return b
 
 
 def _notch(board: Board, middle: float, wide: float, high: float) -> None:
-    """Way for cables at the foot of a wall: open towards the plate, so that a cover comes off over them."""
+    """Way for cables at the foot of a wall: open towards the plate, so that a wall goes on over them."""
     board.cut([(middle - wide / 2, -2), (middle + wide / 2, -2), (middle + wide / 2, high), (middle - wide / 2, high)])
 
 
-def _plate_cover(cfg: SorterConfig, name: str, screws, high: float) -> tuple[Kit, dict[str, Board]]:
-    """A cover on the electronics plate, with a screw through the plate into each foot of its side walls."""
-    (u0, u1), (v0, v1) = screws
+def _plate_kit(cfg: SorterConfig) -> Kit:
+    """For boards on the electronics plate, as (u, v, w). Their slots and screw holes gather in `kit.plate`, from which frame.py cuts them."""
     kit = Kit(cfg.with_(dry_fit=cfg.joint_fit), plate_face(cfg).location)
-    plate = Board("plate", cfg.deck_ply, Plane.XY.offset(-cfg.deck_ply), [(0, 0), (1, 0), (1, 1)])  # drawn in frame.py, with these holes
-    return kit, _cover(kit, plate, name, (u0 - WALL / 2, u1 + WALL / 2), (v0 - 4, v1 + 4), high, (v0, v1), FOOT - 4)
+    kit.plate = Board("plate", cfg.deck_ply, Plane.XY.offset(-cfg.deck_ply), [(0, 0), (1, 0), (1, 1)])
+    return kit
 
 
 @lru_cache(maxsize=4)
 def controller_box(cfg: SorterConfig) -> Kit:
     """Over mainboard, drivers, servo board and converter, with a 24 V fan under its lid. Air comes in through the lid and
-    leaves at the top and at the bottom."""
-    kit, b = _plate_cover(cfg, "controller_box", BOX_SCREWS, 50)
+    leaves at the top and at the bottom. Every row of terminals or pins has 22 mm or more to the walls."""
+    kit = _plate_kit(cfg)
+    b = _cover(kit, kit.plate, "controller_box", *BOX, 50, (98, 262), (113.5, 247), {"bottom": (305, 355), "top": (264.75, 324.25)}, (23.5, 14))
     u, v = FAN
     for du, half in ((-15, 8), (-7.5, 14.5), (0, 16), (7.5, 14.5), (15, 8)):
         _vents(b["lid"], [u + du], v - half, v + half)
-    _vents(b["lid"], _row(232, 354, 13), 120, 150)
+    _vents(b["lid"], _row(232, 357, 13), 105, 150)
     for wall in (b["top"], b["bottom"]):
-        _vents(wall, _row(232, 354, 13), 15, 40)
-    for middle in (238, 293, 348):  # lead of the supply and USB from below, motors and sensors from above
-        _notch(b["bottom"], middle, 12, 9)
-        _notch(b["top"], middle, 12, 9)
-    for side in (b["left"], b["right"]):  # beside the ties of the wires
-        _vents(side, _row(125, 253, 9), 22, 38)
-        for middle in (130, 190, 250):
-            _notch(side, middle, 12, 9)
+        _vents(wall, _row(232, 357, 13), 21, 41)
+    for side in (b["left"], b["right"]):
+        _vents(side, _row(125, 245, 9), 21, 37)
+    for wall, spots in BOX_WAYS.items():  # 24 V, 5 V and USB from below, motors and sensors from above, the host from the left
+        for middle in spots:
+            _notch(b[wall], middle, 12, WAY)
     for sx, sy in product((-FAN_BOLT, FAN_BOLT), (-FAN_BOLT, FAN_BOLT)):
         kit.bolt((u + sx, v + sy, 50), (0, 0, -1), 16, grip=WALL + 10, through=[b["lid"]], flush=True)
     for what, mat, s in _fan():
@@ -298,16 +296,37 @@ def controller_box(cfg: SorterConfig) -> Kit:
 @lru_cache(maxsize=4)
 def opi_cover(cfg: SorterConfig) -> Kit:
     """Over an Orange Pi 5, cooled by the draught through it. The openings for its plugs reach down to the plate."""
-    kit, b = _plate_cover(cfg, "opi_cover", COVER_SCREWS, 33)
-    (u, v), low = HOST, STANDOFF + PCB
+    kit, (u, v), low = _plate_kit(cfg), HOST, STANDOFF + PCB
+    b = _cover(kit, kit.plate, "opi_cover", *OPI_COVER, 33, (v - 32, v + 32), (v - 44.6, v + 44.6),
+               {"bottom": (u + 10, u + 32), "top": (u - 30, u + 30)}, (15, 10), (9, TAB))
     _vents(b["lid"], _row(u - 34, u + 36, 9), v - 27, v + 29)
     _vents(b["top"], _row(u - 48, u + 48, 13), 9, 25)
     _vents(b["left"], (13, 21), v - 24, v + 24, "x")
-    _notch(b["right"], v + 0.5, 54, low + 16.5)  # Ethernet and both USB stacks
-    _notch(b["bottom"], u - 31.5, 11, low + 9)  # USB-C, 5 V
-    _notch(b["bottom"], u - 12.5, 20, low + 11)  # HDMI
+    _notch(b["right"], v, 52, low + 16.5)  # Ethernet and both USB stacks
+    _notch(b["bottom"], u - 20, 37, low + 11)  # USB-C, 5 V, and HDMI, with room for the sleeves of both plugs
     _vents(b["bottom"], _row(u + 10, u + 46, 5), 9, 25)
     return kit
+
+
+@lru_cache(maxsize=4)
+def psu_cradle(cfg: SorterConfig) -> Kit:
+    """Carries the 0.6 kg of the power supply: a ledge under it between two cheeks, which stop it at either end when the mains plug goes
+    in or out. 6 mm birch without glue: the ledge is locked in closed slots of plate and cheeks, and a screw from behind the plate
+    holds each cheek. Inlet, plug and lead pass over the cheeks; the zip ties only keep the supply against the plate."""
+    kit, t, (u, v) = _plate_kit(cfg), cfg.deck_ply, PSU
+    rest, (low, high), half = v - 33.5, CHEEK, 83.5 + CRADLE_PLAY
+    ledge = kit.board("psu_cradle_ledge", t, facing_y(rest), [(u - half, 0, 0), (u + half, 0, 0), (u + half, CRADLE, 0), (u - half, CRADLE, 0)])
+    kit.join(kit.plate, ledge, (u - half, rest - t / 2, 0), (u + half, rest - t / 2, 0), tabs=[half + d for d in (-60, 0, 60)])
+    for name, at in (("left", u - half - t), ("right", u + half)):
+        cheek = kit.board(f"psu_cradle_{name}", t, facing_x(at), [(low, 0, 1), (high, 0, 1), (high, CRADLE, 6), (low, CRADLE, 6)])
+        kit.join(kit.plate, cheek, (at + t / 2, low, 0), (at + t / 2, high, 0), tabs=[28 - low], screws=[8.5 - low], flush=True, tab=10)
+        kit.join(cheek, ledge, (at + t / 2, rest - t / 2, 0), (at + t / 2, rest - t / 2, CRADLE), tabs=(20,))
+    return kit
+
+
+def on_the_plate(cfg: SorterConfig) -> list[Board]:
+    """Everything that is cut or sunk in the electronics plate for covers and cradle, whichever electronics are chosen."""
+    return [make(cfg).plate for make in (controller_box, opi_cover, psu_cradle)]
 
 
 @lru_cache(maxsize=4)
@@ -317,19 +336,20 @@ def servo_mount(cfg: SorterConfig) -> Kit:
     chute and its cuff come out past it."""
     x, z = SERVO_BUCK
     kit = Kit(cfg.with_(dry_fit=cfg.joint_fit), Plane(origin=(x, cfg.ext / 2 + WALL, z), x_dir=(0, 0, 1), z_dir=(0, 1, 0)).location)
-    mount = kit.board("servo_buck_mount", WALL, Plane.XY.offset(-WALL), [(-52.5, -21.5), (52.5, -21.5), (52.5, 21.5), (-52.5, 21.5)])
+    mount = kit.board("servo_buck_mount", WALL, Plane.XY.offset(-WALL), [(-66, -21.5), (66, -21.5), (66, 21.5), (-66, 21.5)])
     post = cfg.frame_half - x
     for s in (-1, 1):
         mount.drill((s * SERVO_BOLTS, post, 0), 2.75)
         for y in SERVO_TIES:
             mount.cuts.append(outline([(s * 33 + a, y + b) for a, b in ((-1.25, -2.5), (1.25, -2.5), (1.25, 2.5), (-1.25, 2.5))], 0, 0))
         kit.hardware.extend(t_slot_bolt((s * SERVO_BOLTS, post, -WALL - cfg.ext / 2), (0, 0, 1), (1, 0, 0), cfg.ext / 2 + WALL))
-    b = _cover(kit, mount, "servo_buck_cover", (-39, 39), (-21.5, 21.5), 23, (SERVO_SCREW,))
-    _vents(b["lid"], _row(-28, 28, 8), -14, 14)
+    b = _cover(kit, mount, "servo_buck_cover", (-54, 54), (-21.5, 21.5), 28, (-2,), (-13,), dict.fromkeys(("bottom", "top"), (-40.8, 40.8)), (17.5, 7), (10, 6.4))
+    _vents(b["lid"], _row(-28, 28, 8), -11.5, 11.5)
     for wall in (b["bottom"], b["top"]):
-        _vents(wall, _row(-24, 24, 7), 5, 15)
+        _vents(wall, _row(-24, 24, 7), 6, 19)
+        wall.cut([(-36, -1), (36, -1), (36, 2.4), (-36, 2.4)])  # the board is wider than the space between them, and lies under both
     for wall in (b["left"], b["right"]):  # 24 V from above, 6 V to both servos below
-        _notch(wall, 9, 12, 8)
+        _notch(wall, 9.5, 11, 11)
     for what, mat, s in _buck():
         kit.add(part(s, f"buck_servo_6v_{what}", mat))
     return kit
@@ -390,7 +410,7 @@ def _camera(cfg: SorterConfig, name: str) -> Compound:
     """OV9732 module in the ring over a channel, lens down."""
     c, label = channel_center(cfg, name), f"{name}_camera"
     at = Pos(c.X + cfg.chute_x, c.Y, c.Z + cfg.feeder_plate_top)
-    return group(label, [part(at * _pcb(38, 38, None, 204), f"{label}_pcb", "pcb"), part(at * cyl(7, 186, 204), f"{label}_lens", "chip")])
+    return module(label, [part(at * _pcb(38, 38, None, 204), f"{label}_pcb", "pcb"), part(at * cyl(7, 186, 204), f"{label}_lens", "chip")])
 
 
 def _laptop(cfg: SorterConfig) -> Compound:
@@ -412,39 +432,42 @@ def build_electronics(cfg: SorterConfig) -> Compound | None:
         return None
     face, ply = plate_face(cfg), cfg.deck_ply
 
-    def unit(name, spot, solids, label=None):
-        return group(label or name, [part(face * Pos(*spot, 0) * s, f"{name}_{what}", mat) for what, mat, s in solids])
+    def unit(name, spot, solids):
+        return module(name, [part(face * Pos(*spot, 0) * s, f"{name}_{what}", mat) for what, mat, s in solids])
 
-    def mounted(name, spot, solids, label=None):
-        """With its four standoffs and screws, heads on the back of the plate."""
-        node, (u, v), hardware = unit(name, spot, solids, label), spot, []
+    def mounted(name, spot, solids):
+        """A module beside its fasteners: four standoffs and screws, heads on the back of the plate."""
+        (u, v), hardware = spot, []
         for sx, sy in product((-1, 1), (-1, 1)):
             x, y = u + sx * M3_BOARDS[name][0], v + sy * M3_BOARDS[name][1]
             hardware.append(part(face * tube(3, 1.6, 0, STANDOFF, x, y), "pcb_standoff", "nylon"))
             hardware += bolted(face.from_local_coords((x, y, -ply)), face.z_dir, 20, grip=ply + STANDOFF + PCB)
-        return group(node.label, [*node.children, group("fasteners", hardware)])
+        return group(f"{name}_mount", [unit(name, spot, solids), group("fasteners", hardware)])
 
     nodes = [unit("power_supply", PSU, _power_supply()), unit("usb_hub", HUB, _usb_hub()), unit("buck_24v_5v", BUCK, _buck()),
              group("cameras", [_camera(cfg, name) for name in ("C2", "C3", "C4")])]
     if cfg.electronics == "opi_dual_pico":
-        nodes += [mounted("skr_pico", spot, _skr_pico(), f"skr_pico_{i}") for i, spot in enumerate(PICOS, start=1)]
+        for i, spot in enumerate(PICOS, start=1):
+            nodes.append(mounted("skr_pico", spot, _skr_pico()))
+            child(nodes[-1], "skr_pico").label = f"skr_pico_{i}"
     else:
         nodes += [mounted("mainboard_5axis", BOARD, _mainboard()),
-                  group("tmc2209_drivers", [unit("tmc2209", BOARD, _tmc2209(x), f"tmc2209_{i}") for i, x in enumerate(CARRIERS, start=1)]),
+                  group("tmc2209_drivers", [unit("tmc2209", BOARD, _tmc2209(x)) for x in CARRIERS]),
                   mounted("pca9685", SERVOS, _pca9685())]
     if cfg.electronics == "laptop_5axis":
         nodes.append(_laptop(cfg))
-        port = unit("usb_panel_port", PORT, _usb_panel_port(ply))
         screws = [s for k in (-1, 1) for s in bolted(face.from_local_coords((PORT[0] + k * PORT_SCREWS[0], PORT[1] + k * PORT_SCREWS[1], -ply - 3)),
                                                      face.z_dir, 16, grip=ply + 3, flush=True)]
-        nodes.append(group("usb_panel_port", [*port.children, group("fasteners", screws)]))
+        nodes.append(group("usb_panel_port_mount", [unit("usb_panel_port", PORT, _usb_panel_port(ply)), group("fasteners", screws)]))
     elif cfg.electronics == "minipc_5axis":
         nodes.append(unit("mini_pc", HOST, _mini_pc(ply)))
     else:
         nodes.append(mounted("orange_pi_5", HOST, _orange_pi_5()))
     for name, kit in covers(cfg).items():
         solids, screws = kit.units()["structure"]
-        nodes.append(group(name, [*solids, group("fasteners", screws)]))
+        bought = {"controller_box": "fan_4010_24v", "servo_buck": "buck_servo_6v"}.get(name)  # what sits in it
+        inside = [s for s in solids if bought and s.kind.startswith(bought)]
+        nodes.append(group(name, [*(s for s in solids if s not in inside), *([module(bought, inside)] if inside else []), group("fasteners", screws)]))
     out = group("electronics", nodes)
     RigidJoint("mount", out, Location((0, 0, 0)))
     return out

@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from itertools import product
-from math import pi, sqrt
+from math import hypot, pi, sqrt
 
 from build123d import (
     Axis, Circle, Compound, Cone, Face, GeomType, Location, Plane, Pos, Rectangle, RectangleRounded, RegularPolygon, RevoluteJoint, RigidJoint,
@@ -10,12 +10,12 @@ from build123d import (
 )
 
 from .core import (
-    MID, MIN, TIE, WASHER, bed, bolted, box, cap_screw, countersink, csk_screw, cyl, ease, extrusion, group, locknut, nut, nut_pocket,
+    MID, MIN, TIE, WASHER, bed, bolted, box, cap_screw, countersink, csk_screw, cyl, ease, extrusion, group, locknut, module, nut, nut_pocket,
     part, polygon, prism, rounded, screw_bore, screw_length, t_slot_bolt, t_slot_screw, tube, upright, washer,
 )
 from .chute import plate_holes
 from .drum import BEARING_FIT, CAP_BOSS, MAGNET_PROUD, SUSAN_SPLIT, bearing_z, magnet_top
-from .electronics import ELECTRONICS, SERVO_BUCK, SHELF_BOLTS, TIES, plate_face, plate_holes as electronics_holes
+from .electronics import BOX_WAYS, ELECTRONICS, SERVO_BUCK, SHELF_BOLTS, TIES, on_the_plate, plate_face, plate_holes as electronics_holes, psu_cradle
 from .feeder import plate_bolts
 from .panels import NEMA17_BOLTS, nema17
 from .params import CROSS_BEAM, SorterConfig, polar
@@ -72,28 +72,20 @@ BOARD = 120.0  # half the side of the base board
 
 # Casters ---------------------------------------------------------------------------
 
-CORNER, CORNER_PLY = 70.0, 6.0  # side and thickness of the two birch plates glued together under each corner
+CORNER, CORNER_PLY = 70.0, 6.0  # side and thickness of the two equal birch plates under each corner
 CASTER_AT = 45.0  # swivel axis from both outer sides of the frame: in the pocket between post and beams
 CASTER_BOLT, CASTER_TRAIL = 16.0, 18.0  # half the bolt square of the caster, and from its swivel to its axle
 CORNER_SCREWS = [p for a in (32.0, 60.0) for p in ((10.0, a), (a, 10.0))]  # into the bottom slots of the two beams
 
 
-def caster_plate_sketches() -> dict[str, Face]:
-    """Both plates of a corner, from the outer corner of the frame. They are mirrored about its diagonal, so all four
-    corners are alike. The upper one is screwed to the beams; the larger holes of the lower one hide those heads.
-    The hole in the middle is for a rubber foot in place of the caster."""
-    at, out = CASTER_AT, {}
-    for name, hole in (("caster_plate_upper", 2.75), ("caster_plate_lower", 5.75)):
-        shape = Pos(CORNER / 2, CORNER / 2) * RectangleRounded(CORNER, CORNER, 4) - Pos(at, at) * Circle(2.75)
-        for x, y in CORNER_SCREWS:
-            shape -= Pos(x, y) * Circle(hole)
-        for sx, sy in product((-1, 1), (-1, 1)):
-            shape -= Pos(at + sx * CASTER_BOLT, at + sy * CASTER_BOLT) * Circle(2.75)
-        out[name] = shape.face()
-    return out
+def caster_plate_sketch() -> Face:
+    """Either plate of a corner, from the outer corner of the frame. It is mirrored about its diagonal, so all eight are the
+    same part and none can be put on the wrong way. The hole in the middle is for a rubber foot in place of the caster."""
+    spots = [(CASTER_AT, CASTER_AT), *CORNER_SCREWS, *((CASTER_AT + sx * CASTER_BOLT, CASTER_AT + sy * CASTER_BOLT) for sx, sy in product((-1, 1), (-1, 1)))]
+    return (Pos(CORNER / 2, CORNER / 2) * RectangleRounded(CORNER, CORNER, 4) - [Pos(*p) * Circle(2.75) for p in spots]).face()
 
 
-def _caster(top: float) -> list:
+def _caster(top: float) -> Compound:
     """Swivel caster with a 40 mm wheel under `top`, swivel axis at the origin, trailing along +x: everything of steel
     as one solid, and the wheel. A pedal over the wheel locks both wheel and swivel."""
     b, r, x = CASTER_BOLT, 20.0, CASTER_TRAIL
@@ -106,26 +98,28 @@ def _caster(top: float) -> list:
     axle = Plane(origin=(x, 0, r), z_dir=(0, 1, 0))
     steel += axle * cyl(3, -12, 12)
     steel += box(x, x + 28, -8, 8, top - 13, top - 10.5)
-    return [part(steel, "caster_frame", "steel"), part(axle * tube(r, 3.2, -8, 8), "caster_wheel", "rubber")]
+    return module("caster", [part(steel, "caster_frame", "steel"), part(axle * tube(r, 3.2, -8, 8), "caster_wheel", "rubber")])
 
 
 def _casters(cfg: SorterConfig) -> list:
-    """Four corner sandwiches of 2 x 6 mm birch, screwed under post and beams, and their casters. The bolts of a caster
-    end in locknuts in the open pocket of the corner, clear of the profiles, so nothing is drilled or tapped."""
+    """Four corner sandwiches of 2 x 6 mm birch under post and beams, and their casters. Countersunk screws go up through both
+    plates into the slots, so no glue holds them. The lower one is countersunk by hand: M5 x 16 is the longest that stays clear
+    of the floor of the slot, 5.7 mm deep, and its tip is 2 mm into the T-nut. The bolts of a caster end in locknuts in the
+    open pocket of the corner, clear of the profiles, so nothing is drilled or tapped."""
     out, edge, top = [], cfg.frame_half + cfg.ext / 2, cfg.feet - 2 * CORNER_PLY
-    sketches = caster_plate_sketches()
+    sketch, sinks = caster_plate_sketch(), [countersink((x, y, 0), (0, 0, 1), 5, CORNER_PLY + 1) for x, y in CORNER_SCREWS]
     for k in range(4):
         corner = Rot(0, 0, 90 * k) * Pos(-edge, -edge, 0)
-        for name, z in (("caster_plate_upper", top + CORNER_PLY), ("caster_plate_lower", top)):
-            out.append(part(corner * Pos(0, 0, z) * extrude(sketches[name], amount=CORNER_PLY), name, "ply"))
+        plate = extrude(sketch, amount=CORNER_PLY)  # anew for every corner: a STEP file has one name for all copies of a solid
+        out += [part(corner * Pos(0, 0, z) * s, "caster_plate", "ply") for s, z in ((plate, top + CORNER_PLY), (plate - sinks, top))]
 
         def spot(x, y, z):
             return (corner * Pos(x, y, z)).position
 
-        out += [s.moved(corner * Pos(CASTER_AT, CASTER_AT, 0)) for s in _caster(top)]
+        out.append(_caster(top).moved(corner * Pos(CASTER_AT, CASTER_AT, 0)))
         for x, y in CORNER_SCREWS:
             along = spot(*((0, 1, 0) if x < y else (1, 0, 0))) - spot(0, 0, 0)
-            out += t_slot_bolt(spot(x, y, cfg.feet + cfg.ext / 2), (0, 0, -1), along, cfg.ext / 2 + CORNER_PLY)
+            out.append(t_slot_screw(spot(x, y, cfg.feet + cfg.ext / 2), (0, 0, -1), along, cfg.ext / 2 + 2 * CORNER_PLY, "csk"))
         for sx, sy in product((-1, 1), (-1, 1)):
             x, y = CASTER_AT + sx * CASTER_BOLT, CASTER_AT + sy * CASTER_BOLT
             out += [cap_screw(spot(x, y, top - 2.5), (0, 0, 1), 25, 5), washer(spot(x, y, cfg.feet), (0, 0, 1), 5),
@@ -141,18 +135,22 @@ WIRE_SLOT = (-275.0, -210.0, 22.0, 65.0)  # in the feeder plate: x, y, width and
 
 def electronics_plate_sketch() -> Face:
     """Seen from the drum, from the lower corner at the post. One plate for every host and controller of `electronics.py`: holes for
-    their boards, and slots for zip ties round the power supply, the USB hub, the converter and the wires."""
+    their boards, slots for the tabs of covers and cradle, and for zip ties round the power supply, the USB hub, the converter and the wires."""
     wide, high = ELECTRONICS
     notch = [(0, 0), (wide, 0), (wide, high), (24, high), (24, high - 54), (0, high - 54)]  # round a corner bracket
     cuts = [Pos(x, y) * Circle(r) for x, y, r in [*((*p, 2.75) for p in ELECTRONICS_SCREWS), *electronics_holes()]]
+    cuts += [c for board in on_the_plate(SorterConfig()) for c in board.cuts]
     return (rounded(polygon(notch), 4, *notch) - [*cuts, *(Pos(x, y) * Rectangle(*TIE) for x, y in TIES)]).face()
 
 
 def _electronics(cfg: SorterConfig) -> list:
-    """The plate hangs inside the frame on the -X side, on the faces of a post and of the top beam."""
-    half, low = cfg.frame_half, cfg.under_plate - 1 - ELECTRONICS[1]
-    side = Plane(origin=(cfg.ext / 2 - half, -half - cfg.ext / 2, low), x_dir=(0, 1, 0), z_dir=(1, 0, 0))
-    out = [part(extrude(side * electronics_plate_sketch(), amount=cfg.deck_ply), "electronics_plate", "ply")]
+    """The plate hangs inside the frame on the -X side, on the faces of a post and of the top beam, with the cradle of the power
+    supply, which every choice of electronics needs. The screws of cradle and covers are sunk into its back by hand."""
+    half, low, face = cfg.frame_half, cfg.under_plate - 1 - ELECTRONICS[1], plate_face(cfg)
+    plate = extrude(face * electronics_plate_sketch(), amount=-cfg.deck_ply)
+    for sink in (s for board in on_the_plate(cfg) for s in board.sinks):
+        plate -= sink.moved(face.location)
+    out = [part(plate, "electronics_plate", "ply"), *psu_cradle(cfg).parts()]
     for y, z in ELECTRONICS_SCREWS:
         along = (0, 0, 1) if y < cfg.ext else (0, 1, 0)
         out += t_slot_bolt((-half, y - half - cfg.ext / 2, z + low), (1, 0, 0), along, cfg.ext / 2 + cfg.deck_ply)
@@ -205,6 +203,9 @@ def _cable_clips(cfg: SorterConfig) -> list:
 SADDLE_TAB, SADDLE_SCREW = 3.0, 3.2  # thickness of its foot, and from its middle to the screw
 # x and y of the middle of each saddle: the lead of the encoder to the electronics plate, and the 24 V and the signals of the servos to the chute post
 SADDLES = [(-120.0, -20.0), (-220.0, -60.0), (-140.0, 100.0), (150.0, 110.0)]
+# On top of the plate, x and y of the screw and the direction of the wires, away from the slot. The stands of C2 and C3 are walls: C4 and C3 come
+# in at the first, between them and the chute opening, and the way goes on between C2 and the sub-plate. C2 joins at the third, C1 or the cradle there or at the last
+DECK_SADDLES = [(125.0, -2.0, 35.0), (55.0, -28.0, 30.0), (-30.0, -95.0, 37.0), (-150.0, -185.0, 25.0)]
 
 
 def _saddle_screws() -> list[tuple[float, float]]:
@@ -212,13 +213,16 @@ def _saddle_screws() -> list[tuple[float, float]]:
 
 
 def _cable_saddles(cfg: SorterConfig) -> list:
-    """Bought nylon saddles, 15 x 10 x 7 mm, screwed under the feeder plate where no profile runs. A zip tie goes through the arch."""
-    out, low = [], cfg.under_plate
-    for (x, y), at in zip(SADDLES, _saddle_screws()):
-        body = box(-7.5, 7.5, -5, 5, -SADDLE_TAB, 0) + box(1.2, 7.5, -5, 5, -7, 0) - box(2.6, 6.1, -6, 6, -5, -2.2)
-        body = Pos(x, y, low) * (body - cyl(1.6, -8, 1, -SADDLE_SCREW, 0))
-        out += [part(body, "cable_tie_saddle", "nylon"),
-                *bolted((*at, cfg.feeder_plate_top), (0, 0, -1), 16, grip=cfg.feeder_plate_thickness + SADDLE_TAB, flush=True)]
+    """Bought nylon saddles, 15 x 10 x 7 mm, screwed under the feeder plate where no profile runs, and on top of it along the way to the
+    wire slot. A zip tie goes through the arch. Every screw is flush in the other face of the plate."""
+    body = box(-7.5, 7.5, -5, 5, 0, SADDLE_TAB) + box(1.2, 7.5, -5, 5, 0, 7) - box(2.6, 6.1, -6, 6, 2.2, 5)
+    body = Pos(SADDLE_SCREW, 0, 0) * body - cyl(1.6, -1, 8)
+    seats = [Plane(origin=(*at, cfg.under_plate), x_dir=(1, 0, 0), z_dir=(0, 0, -1)) for at in _saddle_screws()]
+    seats += [Plane(origin=(x, y, cfg.feeder_plate_top), x_dir=(*polar(1, turn), 0), z_dir=(0, 0, 1)) for x, y, turn in DECK_SADDLES]
+    out = []
+    for seat in seats:
+        out += [part(seat * body, "cable_tie_saddle", "nylon"), *bolted(seat.from_local_coords((0, 0, -cfg.feeder_plate_thickness)), seat.z_dir, 16,
+                                                                       grip=cfg.feeder_plate_thickness + SADDLE_TAB, flush=True)]
     return out
 
 
@@ -226,15 +230,15 @@ def wire_routes(cfg: SorterConfig) -> dict[str, tuple[list, tuple]]:
     """Middle lines of the two leads under the feeder plate, for their length and the review sheet, and a colour each: from the
     encoder, and from the controller box to the converter of the servos. Cut them 0.1 m longer."""
     face, hang, a, b = plate_face(cfg), cfg.under_plate - 11, *SADDLES[:2]
-    c, d, (x, z) = *SADDLES[2:], SERVO_BUCK
+    c, d, (x, z), (_, way, last) = *SADDLES[2:], SERVO_BUCK, BOX_WAYS["top"]
 
     def on_plate(u, v):
         return tuple(face.from_local_coords((u, v, 5)))
 
     deep = 60  # how far they go into the controller box, and over the converter
-    encoder = [(-12, 0, _board_z(cfg) + 1), (-39, 0, _board_z(cfg) + 1), (*a, hang), (*b, hang), on_plate(293, 287), on_plate(293, 274 - deep)]
-    servos = [on_plate(348, 274 - deep), on_plate(348, 287), (*c, hang), (*d, hang), (cfg.frame_half + CLIP_AXIS, 0, hang),
-              (cfg.frame_half + CLIP_AXIS, 0, 620), (x + 8, cfg.ext / 2 + 8, z + 45), (x + 8, cfg.ext / 2 + 8, z + 45 - deep)]
+    encoder = [(-12, 0, _board_z(cfg) + 1), (-39, 0, _board_z(cfg) + 1), (*a, hang), (*b, hang), on_plate(way, 287), on_plate(way, 274 - deep)]
+    servos = [on_plate(last, 274 - deep), on_plate(last, 287), (*c, hang), (*d, hang), (cfg.frame_half + CLIP_AXIS, 0, hang),
+              (cfg.frame_half + CLIP_AXIS, 0, 620), (x + 9, cfg.ext / 2 + 8, z + 56), (x + 9, cfg.ext / 2 + 8, z + 56 - deep)]
     return {"encoder": (encoder, (0, 110, 160)), "servos": (servos, (180, 60, 20))}
 
 
@@ -286,6 +290,8 @@ def build_frame(cfg: SorterConfig) -> Compound:
         plate -= cyl(2.75, under_plate - 1, top_z + 1, x, y)
     for x, y in _saddle_screws():
         plate -= countersink((x, y, top_z), (0, 0, -1), depth=10)
+    for x, y, _ in DECK_SADDLES:
+        plate -= countersink((x, y, under_plate), (0, 0, 1), depth=10)
     x, y, wide, long = WIRE_SLOT
     plate -= Pos(x, y, under_plate - 1) * Rot(0, 0, 90) * extrude(SlotOverall(long, wide), amount=top_z - under_plate + 2)
     for x, y in _susan_bolts():
@@ -369,11 +375,13 @@ def motor_shim_sketch() -> Face:
 # one at y = -frame_half. The first leaves room for the key of the tensioner.
 LEGS = ((262.0, 204.0), (284.0, 204.0))
 PLATE_EDGE = 214.0  # inner sides of the motor plate, 4 mm clear of the washers on the screws of the motor
-# Belt guard, one with the plate: a nose of the plate over the belt, and a skirt on either side of it. u and v as in `beside`
-GUARD_CLEAR, GUARD_END = 305.5, 336.0  # radius at which it begins: the bottom ring turns at 300 mm; and end of its skirts
-GUARD_WALL, GUARD_SIDE = 4.0, 24.0  # thickness of a skirt, and from the belt axis to its inner side
-RIB, ROOT = 8.0, 2.5  # thickness of the ribs under the plate, and radius of the fillets at their roots
-RIB_TIP = 258.0  # where they run out under the plate
+# Belt guard, one with the plate: a nose of the plate over the belt, and a skirt on either side of it that bends into the rib
+GUARD_CLEAR = 305.5  # radius at which it begins: the bottom ring turns at 300 mm
+GUARD_WALL, GUARD_SIDE = 4.2, 24.0  # thickness of a skirt, and from the belt axis to its inner side
+BEND, BEND_IN = 40.0, 50.0  # outer and inner radius of the bend, in which the wall grows from a skirt to a rib
+TIP, TIP_IN = 2.2, 1.6  # radii of the free edges of a skirt
+RIB, ROOT = 6.0, 2.5  # thickness of the ribs under the plate, and radius of the fillets at their roots
+KNEE = 292.0, 25.0  # where the level underside of skirt and rib turns down to the foot of the leg, and the radius there
 
 # Belt tensioner. The screw runs parallel to the belt axis but 22 mm beside it, so that a straight
 # key passes the corner post.
@@ -402,43 +410,54 @@ def _belt_slot(cfg: SorterConfig, width: float, z0: float, z1: float, u: float =
     return slot.rotate(Axis.Z, -135)
 
 
+def _rim(v: float) -> tuple[float, float]:
+    """x and y on the arc of the nose, beside the belt axis."""
+    return _plan(sqrt(GUARD_CLEAR**2 - v**2), v)
+
+
+def _bracket_plan(outer: float) -> tuple[Face, Face]:
+    """Outline of the motor plate with its nose, and of the hollow under it. What the hollow leaves are two walls, a skirt that
+    bends into a rib each, with the same outer side as the plate."""
+    wide, front = GUARD_SIDE + GUARD_WALL, GUARD_CLEAR - 6
+
+    def shape(v: float, edge: float, far: float, radius: float) -> Face:  # sides at v beside the belt axis, and at x or y = -edge
+        x, y = bend = -edge - v * sqrt(2), -edge  # where the two meet
+        face = polygon([(-far, -far), (-far, y), bend, _plan(front, v), _plan(front, -v), (y, x), (y, -far)])
+        return rounded(face, radius, bend, (y, x))
+
+    plate = (shape(wide, PLATE_EDGE, outer, BEND) - Circle(GUARD_CLEAR)).face()
+    return rounded(plate, TIP, _rim(wide), _rim(-wide)), shape(GUARD_SIDE, PLATE_EDGE + RIB, outer + 1, BEND_IN)
+
+
 def _motor_bracket(cfg: SorterConfig):
     """Printed corner bracket standing on two base beams. The motor stands on its plate, over a birch shim.
 
     Four slots let it slide along the belt, and the hub of the pulley turns in a fifth. The plate is flat and
-    lies on the print bed. Triangular ribs under it run down to the foot of both legs, clear of belt, pulley and
+    lies on the print bed. Ribs under it run down to the foot of both legs, clear of belt, pulley and
     screws. The four screws go down through the whole height of the legs, so that they press its layers together.
     A nose of the plate and two skirts under it keep fingers and bricks off the belt between the bottom ring and the pulley.
-    No wall under 4 mm."""
+    Each skirt bends into a rib, flush with the edge of the plate: one wall from the nose to the leg. No wall under 4 mm."""
     inner, outer = cfg.frame_half - cfg.ext / 2, cfg.frame_half + cfg.ext / 2
     low, foot = bracket_z(cfg)[0], cfg.base_top
     top = low + PLATE
-    body = box(-outer, -PLATE_EDGE, -outer, -PLATE_EDGE, low, top)
-    wide = GUARD_SIDE + GUARD_WALL
-    body += beside(GUARD_CLEAR - 5, GUARD_END, -wide, wide, low, top)
-    for a, b in ((-wide, -GUARD_SIDE), (GUARD_SIDE, wide)):
-        body += beside(GUARD_CLEAR - 5, GUARD_END, a, b, cfg.belt_z[0] - 10, low)
-    body -= cyl(GUARD_CLEAR, foot, top + 1)
+    plate, hollow = _bracket_plan(outer)
+    body = Pos(0, 0, foot) * extrude(plate, amount=top - foot) - Pos(0, 0, foot - 1) * extrude(hollow, amount=low + 1 - foot)
+    # Underside of either wall, drawn as (x, height): level round the bend, where it could not be square to the wall
+    # otherwise, and only then down to the foot of the leg
+    knee, edge = (-KNEE[0], cfg.belt_z[0] - 10), PLATE_EDGE + RIB
+    under = polygon([(-inner, foot), knee, (-150, knee[1]), (-150, foot - 5), (-inner, foot - 5)])
+    under = Plane.XZ.offset(150) * extrude(rounded(under, KNEE[1], knee), amount=edge + ROOT - 150)
+    # fillets where a wall meets the leg, up to the print bed: beside the plate as well
+    cove = box(-inner - 1, ROOT - inner, -edge - ROOT, ROOT - PLATE_EDGE, foot, top) - under
+    for y in (-edge - ROOT, ROOT - PLATE_EDGE):
+        cove -= cyl(ROOT, 0, top + 1, ROOT - inner, y)
+    other = Plane(origin=(0, 0, 0), z_dir=(1, -1, 0))  # either wall is the mirror image of the other
+    body = body - [under, under.mirror(other)] + [cove, cove.mirror(other)]
     body += box(-outer, -inner, -LEGS[0][0], -LEGS[0][1], foot, top)
     body += box(-LEGS[1][0], -LEGS[1][1], -outer, -inner, foot, top)
-
-    def rib(centre, plane):  # drawn as (distance from the drum axis, height)
-        def wedge(half, high):
-            return prism([(-inner - 1, foot), (-inner, foot), (-RIB_TIP, low), (-RIB_TIP, high),
-                          (-inner - 1, high)], plane.offset(centre), half, both=True)
-
-        # fillets where it meets the leg, cut from a wider wedge, up to the print bed: beside the plate as well
-        cove = wedge(RIB / 2 + ROOT, top) & plane.offset(centre) * box(
-            -inner - 1, ROOT - inner, 0, top, -RIB / 2 - ROOT, RIB / 2 + ROOT)
-        for side in (-1, 1):
-            cove -= plane.offset(centre) * Plane(
-                origin=(ROOT - inner, 0, side * (RIB / 2 + ROOT)), z_dir=(0, 1, 0)) * cyl(ROOT, 0, top + 1)
-        return wedge(RIB / 2, low + 1) + cove
-
-    body += rib(PLATE_EDGE + RIB / 2, Plane(origin=(0, 0, 0), x_dir=(1, 0, 0), z_dir=(0, -1, 0)))
-    body += rib(-PLATE_EDGE - RIB / 2, Plane(origin=(0, 0, 0), x_dir=(0, 1, 0), z_dir=(1, 0, 0)))
     # boss of the tensioner: hangs from the plate and grows into the first leg
     boss = beside(HEAD_SEAT - 11.5, HEAD_SEAT, SCREW_SIDE - 9, 60, low - SCREW_DROP - 10, low + 1)
+    boss += beside(HEAD_SEAT - 25, HEAD_SEAT, SCREW_SIDE + 14, 60, low - SCREW_DROP - 10, low + 1)  # the yoke ends 4 mm before this
     body += boss & box(-outer, 0, -outer, 0, 0, top)
 
     body -= box(-outer - 1, -inner + 0.2, -outer - 1, -inner + 0.2, 0, top + 1)  # corner post
@@ -463,15 +482,17 @@ def _soften_bracket(cfg: SorterConfig, body):
     body = body.fillet(2.5, upright(body, (-outer, -a1), (-inner, -a1), (-b1, -outer), (-b1, -inner), (-b0, -outer)))
 
     def root(e) -> bool:
-        """An edge under the plate, along a leg or a rib, or the arc between them."""
+        """An edge under the plate, along the inner side of a leg, of a rib or of a skirt, or an arc between them."""
         x, y = -e.center().X, -e.center().Y
         if abs(e.center().Z - low) > 1e-3 or e.bounding_box().size.Z > 1e-3 or max(x, y) > inner + 0.01:
             return False
         if e.geom_type == GeomType.CIRCLE:
-            return abs(e.radius - ROOT) < 1e-3
-        return any(abs(v - s) < 1e-3 for v, s in ((x, inner), (y, inner), (x, PLATE_EDGE + RIB), (y, PLATE_EDGE + RIB)))
+            return min(abs(e.radius - r) for r in (ROOT, BEND_IN)) < 1e-3
+        return abs(abs(x - y) - GUARD_SIDE * sqrt(2)) < 1e-3 or any(abs(v - s) < 1e-3 for v, s in ((x, inner), (y, inner), (x, PLATE_EDGE + RIB), (y, PLATE_EDGE + RIB)))
 
     body = body.fillet(2, body.edges().filter_by(root))
+    corners = [_rim(v) for v in (-GUARD_SIDE, GUARD_SIDE)]  # of the skirts: only now, because the fillets run out between them
+    body = body.fillet(TIP_IN, [e for e in body.edges().filter_by(Axis.Z) if min(hypot(e.center().X - x, e.center().Y - y) for x, y in corners) < 1e-3])
     return ease(body.solids()[0], body.faces().filter_by(Axis.Z).sort_by(Axis.Z)[-1])
 
 
@@ -630,8 +651,8 @@ def _sensor_head(cfg: SorterConfig) -> list:
         pcb -= cyl(1.1, board - 1, board + 2, x, y)
         hardware.append(cap_screw((x, y, board + 1.6), (0, 0, -1), 6, 2))  # ends 1 mm off the cone of the magnet cap
     return [
-        group("as5600_module", [part(pcb, "as5600_pcb", "pcb"),
-                                part(box(-2.5, 2.5, -2, 2, chip, board), "as5600_chip", "chip")]),
+        module("as5600_module", [part(pcb, "as5600_pcb", "pcb"),
+                                 part(box(-2.5, 2.5, -2, 2, chip, board), "as5600_chip", "chip")]),
         part(holder, "as5600_holder", "print"),
         group("head_screws", [*hardware, *(
             s for side in (-1, 1) for s in t_slot_bolt((0, side * EAR_SCREW, beam), (0, 0, -1), (0, 1, 0), beam - _housing_low(cfg), "cap"))])]

@@ -13,11 +13,11 @@ from dataclasses import dataclass, field
 from heapq import heapify, heappop, heappush
 from math import cos, dist, hypot, radians, sin, sqrt
 
-from build123d import Compound, Face, Plane, Pos, Vector
+from build123d import Compound, Face, Location, Plane, Pos, Vector
 
 from .analysis import PRINT_ORIENTATION
-from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, is_reference, leaves, locknut, nut, own_leaves, part, profile_2020, t_nut, washer
-from .electronics import PSU, ROWS, plate_face
+from .core import MATERIALS, STOCK_CODE, box, cap_screw, csk_screw, cyl, grub_screw, is_reference, locknut, nut, own_pieces, part, pieces, profile_2020, t_nut, washer
+from .electronics import PSU, plate_face
 from .export import ANGULAR, TOLERANCE, laser_sheets
 from .feeder import kits, tilted_frame
 from .params import SorterConfig
@@ -360,6 +360,11 @@ ICONS = {name: _icon(body) for name, body in {
         '<path d="M43 66c0 22 34 14 34-6s8-20 14-20" fill="none" stroke-width="3"/>',
     "e_wire": '<g fill="none" stroke-width="3"><path d="M8 30c30 0 30 34 62 34" stroke="#b3261e"/><path d="M8 40c30 0 30 32 62 32" stroke="#1d2733"/>'
         '<path d="M8 50c30 0 30 30 62 30" stroke="#14606b"/></g><path d="M70 58h16v28H70z" fill="#fff"/><path d="M80 64h6M80 72h6M80 80h6"/>',
+    "e_din4_adapter": '<path d="M6 48h16" fill="none" stroke-width="5"/><circle cx="38" cy="48" r="19" fill="#5c6b78"/><circle cx="38" cy="48" r="13" fill="#1d2733"/>'
+        '<path d="M33 43h.1M43 43h.1M33 53h.1M43 53h.1" stroke="#fff" stroke-width="5"/><path d="M57 34h29v28H57z" fill="#4f9d5b"/>'
+        '<circle cx="65" cy="48" r="4.5" fill="#cdd5dc"/><circle cx="78" cy="48" r="4.5" fill="#cdd5dc"/>',
+    "e_wago_24v": '<path d="M10 40h76v30H10z" fill="#e6ebef"/><path d="M10 40l6-14h64l6 14z" fill="#f28a1c"/><path d="M25 26v14M40 26v14M56 26v14M71 26v14"/>'
+        '<path d="M18 70v14M33 70v14M48 70v14M63 70v14M78 70v14" stroke="#b3261e" stroke-width="4"/>',
     "e_guard": '<path d="M14 30l34-14 34 14v38L48 84 14 68z" fill="#d5ebf2"/><path d="M14 30l34 14 34-14M48 44v40" fill="none"/>'
         '<path d="M42 56h12v14H42z" fill="#f2b61c"/><path d="M45 56v-5a3 3 0 0 1 6 0v5" fill="none"/>',
     "c_tape": '<path d="M48 78h40v-6H54" fill="#f3f5f7"/><circle cx="42" cy="48" r="30" fill="#f3f5f7"/><circle cx="42" cy="48" r="17" fill="#cdd5dc"/>'
@@ -377,18 +382,19 @@ ICONS = {name: _icon(body) for name, body in {
 }.items()}
 
 
-# The bought units with more than one solid, by the kinds of their parts: patterns for `re.fullmatch`
+# Rows that are more than one piece of the tree, by the kinds of their solids: patterns for `re.fullmatch`
 UNITS = {
-    "caster_frame": r"caster_(frame|wheel)",  # one of the four, see `part_picture`
     "lazy_susan_lower": r"lazy_susan_lower|turntable_upper",
-    "as5600_pcb": r"as5600_pcb|as5600_chip",
     **{f"v2_c{n}": rf"C{n}_(?!nema17|leg|camera_(pcb|lens)).*" + (rf"|C{n}_leg" if n != 1 else "") for n in range(1, 5)},
-    **{row: rf"{name}_(?!ring|mast).*" for row, name in ROWS.items()},
 }
+# Which side of a piece is up in its picture, where it is not +z: chips and lenses point down, and so do motor and saddle.
+# Whatever else is on the electronics plate faces the drum, and the panel port the other way
+UP = {**dict.fromkeys(("as5600_module", "v2_camera", "drum_nema17", "cable_tie_saddle"), (0, 0, -1)), "pcb_standoff": (1, 0, 0),
+      "e_buck_servo": (0, 1, 0), "e_usb_panel": (-1, 0, 0)}
 
 
 def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[str, str]:
-    """The picture of one row and a remark. `own` are its solids before the machine is posed, `parts`
+    """The picture of one row and a remark. `own` are its pieces before the machine is posed, `parts`
     all solids of the machine."""
     key = row["id"]
     if key in ICONS:
@@ -400,25 +406,16 @@ def part_picture(cfg: SorterConfig, row: dict, own: list, parts: list) -> tuple[
     if STOCK_CODE.fullmatch(key):
         return (_bar(row["length_mm"]) if key.startswith("2020_") else picture([_fastener(key)], View(PART_TILT))), ""
     if key in UNITS:
-        # chip and lenses point down, boards on the electronics plate away from it, and the panel port out of the machine
-        up = (0, 0, -1) if key in ("as5600_pcb", "v2_camera") else (0, 1, 0) if key == "e_buck_servo" else (-1, 0, 0) if key == "e_usb_panel" else (1, 0, 0) if key in ROWS else (0, 0, 1)
-        unit = [s for s in parts if re.fullmatch(UNITS[key], s.kind)]
-        if key == "caster_frame":  # frame and wheel stand next to each other in the tree
-            unit = unit[:2]
-        elif key in ROWS:
-            unit = unit[:len(unit) // row["qty"]]
-        return picture(unit, View(PART_TILT, up)), ""
+        return picture([s for s in parts if re.fullmatch(UNITS[key], s.kind)], View(PART_TILT)), ""
     if not own:
         raise ValueError(f"no picture for {key}: neither modelled nor drawn")
-    up = Vector(*PRINT_ORIENTATION.get(key, (0, 0, -1 if key in ("drum_nema17", "cable_tie_saddle") else 1)))  # both hang down
-    if key == "pcb_standoff":
-        up = Vector(1, 0, 0)
+    up = Vector(*PRINT_ORIENTATION.get(key) or UP.get(key) or ((1, 0, 0) if key.startswith("e_") else (0, 0, 1)))
     if key == "drive_pinion":  # lies in the frame of the cartridge
         place = kits(cfg)[cfg.feeder].place
         up = (place * Pos(up)).position - place.position
     elif row["category"] == "Feeder drive and hardware":  # round parts on tilted axles
         up = tilted_frame(cfg).z_dir
-    return picture(own[:1], View(PART_TILT, tuple(up))), ""
+    return picture(own[0].solids, View(PART_TILT, tuple(up))), ""
 
 
 # Where it goes --------------------------------------------------------------------
@@ -433,11 +430,17 @@ def _zones(cfg: SorterConfig, parts: list) -> dict[str, list]:
 
     half, face = 330, plate_face(cfg)
     x, y, z = face.from_local_coords((PSU[0] - 83.5, PSU[1], 17.5))  # the inlet of the power supply
+
+    def on_plate(u, v, wide, high, deep):
+        (x0, y0, z0), (x1, y1, z1) = (face.from_local_coords((u + s * wide / 2, v + s * high / 2, (s + 1) * deep / 2)) for s in (-1, 1))
+        return zone(x0, x1, y0, y1, z0, z1)
+
     guard = zone(-half - 20, half + 20, -half - 20, half + 20, 0, cfg.feeder_plate_top)
-    plug, lead = zone(x - 10, x + 10, y - 50, y, z - 14, z + 14), zone(x - 4, x + 4, y - 58, y - 50, 0, z + 4)  # out past the post and down
+    plug, lead = zone(x - 10, x + 10, y - 28, y, z - 14, z + 14), zone(x - 4, x + 4, y - 24, y - 16, 0, z - 14)  # a right-angle plug, and down inside the frame
     return {"e_mains": [plug, lead], "e_wire": like("electronics_plate|cable_clip_2020|cable_tie_saddle"), "e_guard": [guard],
+            "e_din4_adapter": [on_plate(180, 110, 45, 14, 14)], "e_wago_24v": [on_plate(110, 100, 30, 9, 19), on_plate(110, 111, 30, 9, 19)],
             "c_tape": like("hood_cheek_(left|right)|chute_upper_side_(left|right)"),
-            "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|caster_plate_(upper|lower)|controller_box_.*|servo_buck_cover_.*|laptop_lip"),
+            "c_glue": like("floor|hood_sill|deck_rib|locator_(inner|outer)|laptop_lip"),
             "c_ties": like("chute_upper_side_left|chute_bracket|electronics_plate|cable_tie_saddle|servo_buck_mount"), "c_cyanoacrylate": like("magnet_cap"),
             "c_threadlocker": like("pulley_20t|crank_arm|rod_collar|drum_nema17|drive_pinion"), "v2_bearings": like(r"C\d_rotor"),
             **{tool: like(kind) for tool, (kind, _) in LOOSE.items()}}
@@ -529,14 +532,16 @@ def locator(solids: list[Placed], approximate: bool = False) -> str:
 
 
 def visuals(cfg: SorterConfig, sorter: Compound, rows: list[dict], row_ids: list[tuple[str, ...]]) -> dict:
-    """The backdrop of one machine, and for every row its part, its place, how many solids are marked
-    and what to say about either picture. `row_ids` are the rows of each of `leaves(sorter)`."""
-    parts, own = list(leaves(sorter)), list(own_leaves(sorter))
-    marked, before = defaultdict(list), defaultdict(list)
-    for solid, first, ids in zip(parts, own, row_ids, strict=True):
+    """The backdrop of one machine, and for every row its part, its place, how many pieces are marked
+    and what to say about either picture. `row_ids` are the rows of each of `pieces(sorter)`."""
+    placed_, marked, before = list(pieces(sorter)), defaultdict(list), defaultdict(list)
+    for piece, first, ids in zip(placed_, own_pieces(sorter), row_ids, strict=True):
         for i in ids:
-            marked[i].append(solid)
+            marked[i].append(piece)
             before[i].append(first)
+    parts = [s for p in placed_ for s in p.solids]
+    for s in parts:  # a mesh stays with its solid: made in place, those of equal bins would differ, and the viewer could not share them
+        s.located(Location()).mesh(TOLERANCE, ANGULAR)
     if lost := set(marked) - {r["id"] for r in rows}:
         raise ValueError(f"modelled, but without a row: {sorted(lost)}")
     zones, out = _zones(cfg, parts), {}
@@ -544,7 +549,7 @@ def visuals(cfg: SorterConfig, sorter: Compound, rows: list[dict], row_ids: list
     for r in rows:
         key = r["id"]
         image, remark = part_picture(cfg, r, before[key], parts)
-        solids = marked[key] or zones.get(key)
+        solids = [s for p in marked[key] for s in p.solids] or zones.get(key)
         if not solids:
             raise ValueError(f"no place in the machine for {key}")
         where = "" if marked[key] else LOOSE.get(key, ("", ZONE))[1]

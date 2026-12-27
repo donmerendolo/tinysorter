@@ -77,13 +77,13 @@ single repo link, with no external scripts, styles or assets).
 **Setting the centre.** Double-tap a point on a touch screen: it pulses once and the view glides until it is in the middle, just as
 after a click of the middle mouse button. With a part selected, the `Center` button at the lower left does the same for the middle of that part.
 
-The header shows the version of the model, such as `v0.15.0`. It comes from the installed package, so the page cannot claim another one.
+The header shows the version of the model, such as `v0.16.0`. It comes from the installed package, so the page cannot claim another one.
 
 ### Specification tree
 
 The tree on the left is the real assembly tree, with the labels used in the GLB and STEP files. Every part
-that is made or bought is a leaf of its own, with one material, grouped by sub-assembly. Only units that nobody
-takes apart, such as a servo or the sensor board, are one leaf in two colours. Open a branch with `▸`. A checkbox hides or shows everything below it, and shows a dash when only some of it is
+that is made or bought is a leaf of its own, with one material, grouped by sub-assembly. Only products that are
+bought as one and that nobody takes apart, such as a caster, a circuit board or the power supply, are one leaf in all their colours; their screws are leaves beside them. Open a branch with `▸`. A checkbox hides or shows everything below it, and shows a dash when only some of it is
 visible, so you can hide one bin, a level, a hood or a feeder channel. Hovering or clicking a name
 highlights the part; clicking a part in the view finds it in the tree.
 
@@ -124,18 +124,28 @@ All of them have the certified 24 V 120 W supply, a USB hub, a 24 to 5 V convert
 ventilated box over the controller and three OV9732 cameras in the rings of C2, C3 and C4.
 `electronics_plate_6mm.dxf` takes any of the four, and a Raspberry Pi 5 as well, with 6.25 mm of wood or more between any two cuts of different
 parts. Only inside the D-type cutout there is less, 1.7 mm from its bore to its own screw holes: that is the standard, and the flange of the coupler covers it. Boards stand on 8 mm nylon
-standoffs with M3 × 20 screws; supply, hub and converters are tied on. The plate hangs 124 mm from the drum and 162 mm over the bottom ring, and
+standoffs with M3 × 20 screws; hub and converters are tied on, and the supply stands on a birch cradle. The plate hangs 124 mm from the drum and 162 mm over the bottom ring, and
 74 mm are left to the drum in front of the controller box. `detail_electronics.png` shows all of it, and `bom.html` compares the prices.
 
 - **The boards are envelopes** with the usual hole patterns, not copies of one product. Measure yours before you cut the plate.
-- **Controller box.** Five panels of 3 mm birch in `electronics_box_3mm.dxf`, 153 × 170 × 50 mm, glued to one cover. Four M3 × 16 screws from behind the plate go into nuts
-  in its side walls: undo them and it comes off over the wires, whose openings reach down to the plate. A 40 × 40 × 10 mm 24 V fan under the lid blows on the
-  stepper drivers from 5 mm away, and the air leaves at the top and at the bottom. No vent is wider than 4 mm.
-- **Cover of the Orange Pi 5.** `opi_box_3mm.dxf`, 127 × 88 × 33 mm, held in the same way. It has no fan, and openings for Ethernet, USB, HDMI and USB-C.
+- **The three covers need no glue.** Every wall of `controller_box`, `opi_cover` and `servo_buck_cover` stands with 3 mm tabs in closed slots of the board behind it, of the lid and of
+  its neighbours, so wood carries every sideways push. Countersunk M3 screws and nuts in T-slots pull it together. The lid comes off from the front: four M3 × 12 screws for either cover on the plate, two
+  for the servo converter. Walls stay where they are. Four M3 × 16 screws from behind the plate (two M3 × 12 for the servo converter) hold them: countersink those holes by hand, Ø6 mm, in the back.
+  Heads are flush, and the lid stands 3.2 mm past the walls, so no nut sticks out. Order: slide the four walls together, push them into the plate, screw them from behind, then the lid.
+  74 mm are left in front of the box, so use a short 2 mm hex key.
+- **Controller box.** 191 × 192 × 50 mm, in `electronics_box_3mm.dxf`. From every terminal and pin header to the nearest wall there are 22 mm or more, and 20 mm or more to those of the next board. Nine ways for cables,
+  12 mm wide and 17 mm high, are open towards the plate: three below, three above, three on the left. A 40 × 40 × 10 mm 24 V fan under the lid blows on the
+  stepper drivers from 5 mm away, and the air leaves at the top and at the bottom. No vent is wider than 4 mm. Leave the lead of the fan 150 mm of slack.
+- **Cover of the Orange Pi 5.** `opi_box_3mm.dxf`, 132 × 105 × 33 mm. It has no fan, and openings for Ethernet, USB, HDMI and USB-C.
   Supply, hub and mini-PC have closed cases of their own and stay uncovered.
+- **The power supply stands on `psu_cradle`.** A 6 mm birch ledge carries its 0.6 kg, and a cheek at either end, 0.5 mm away, stops it when you push the mains plug in or pull it. Two M3 × 16 screws from behind hold the cheeks,
+  and the ledge is locked in closed slots between them: no glue. The zip ties only keep the supply against the plate. The three boards share `caster_plates_6mm.dxf` with the casters, so they cost no extra bed.
+- **Mains and 24 V.** Take a mains lead with a 90° right-angle C13 plug: 31 mm are free beside the inlet, inside the frame, and the lead runs straight down. At the other end 60 mm are free past the grommet for the stiff 24 V lead.
+  Two pairs of slots hold the rest of its 1.2 m in a coil of Ø60 mm. Do not cut the plug off: a DIN 4-pin adapter (`e_din4_adapter`) takes it, and two WAGO 221-415 (`e_wago_24v`), one for +24 V and one for GND, share it out.
+  Slots for zip ties above the supply hold these three. They are not modelled. The USB ports of the hub look down, past the edge of the plate into free air.
 - **The servos have a converter of their own**, 24 to 6 V and 5 A, on the +Y side of the chute post, 13 cm at most from each servo. Their peaks never reach the 5 V
-  of the logic and of an Orange Pi 5, which takes up to 4 A. Set it to 6 V before you connect a servo. Two M5 screws in the slot of the post hold its birch mount, two zip ties the
-  board, and two M3 × 12 screws from behind the vented cover. Chute and cuff come out past it.
+  of the logic and of an Orange Pi 5, which takes up to 4 A. Set it to 6 V before you connect a servo; later, two screws in front open its vented cover to the trimpot. Two M5 screws in the slot of the post hold its
+  birch mount, 132 × 43 mm, and two zip ties the board. Screw the walls to the mount before you screw the mount to the post. Chute and cuff come out past it.
 - **Panel USB port.** With a laptop, `usb_panel_port` sits in the plate 88 mm under the feeder plate, in a standard Neutrik D-type cutout: a Ø24 mm bore and two M3 holes
   19 × 24 mm apart. One cable goes from the laptop to it, and the lead of the hub plugs in behind. Choose USB-C or USB-B, female to female, or a USB-A female rear if your
   hub has a fixed USB-A lead. Two M3 × 16 countersunk screws hold it. The other choices leave the cutout open, and nothing for it is in their price; it also takes an RJ45 Ethernet
@@ -159,9 +169,9 @@ end, the gear, the baffles and the drum drive from close up.
 | Closed end | - | 3 mm cap, four M3, outside the 280 mm |
 | Loading height | 1232 mm | 833 mm |
 | Hopper | 8.5 L | 2.2 L that tumble, 2.8 L up to the lip |
-| Whole machine, exact count [E] | 519 € | 526 € |
-| Whole machine, small hardware in packs with spares [E] | 543 € | 560 € |
-| Whole machine in packs and kits [E] | 452 € | 458 € |
+| Whole machine, exact count [E] | 525 € | 532 € |
+| Whole machine, small hardware in packs with spares [E] | 548 € | 567 € |
+| Whole machine in packs and kits [E] | 458 € | 463 € |
 | New prints for the feeder | 0 g | 19 g, 1.3 h |
 | V2 prints [E] | 3.30 kg, 236 h | 1.55 kg, 111 h |
 | Parts over 235 mm | 8 | 3 |
@@ -170,7 +180,7 @@ end, the gear, the baffles and the drum drive from close up.
 | Torque margin of the feeder motor | - | 3.5 |
 | Jam risk | Low to medium | Low to medium |
 
-[E] are estimates. Print time is at 14 g/h, preparation and slow walls included. Every machine also needs 757 g (54 h) of prints below
+[E] are estimates. Print time is at 14 g/h, preparation and slow walls included. Every machine also needs 759 g (54 h) of prints below
 the plate. Beds are 400 × 300 mm. C2 is measured from where an Ø80 ball lands. Pieces that ride 35° up the wall land about 35° closer to the exit.
 
 - **`c1_c4`** is V2 as published, with its bulk cap on C1. Space claims only. Its printed bulk cap could be an eight-sided birch
@@ -251,8 +261,20 @@ before its exit, where it also stands in `c1_c4`, the centre of C1 is at x 94.1,
 | Legs | Chute opening | 25.8 mm |
 | Legs | C2 and its stand | free over 295° of the circle; V2's three legs 90° apart fit at 185°, 275° and 5°, with over 40 mm |
 
-**Holes of the frame parts.** Two groups of holes in the feeder plate are not on the drill template: four of Ø5.5 mm for the laptop shelf, at x −290 and −194, y −134 and +170 mm, and four of
-Ø3.2 mm, countersunk, for the zip-tie saddles, at x −223.2, −143.2, −123.2 and 146.8, y −60, 100, −20 and 110 mm.
+**Holes of the frame parts.** Three groups of holes in the feeder plate are not on the drill template: four of Ø5.5 mm for the laptop shelf, at x −290 and −194, y −134 and +170 mm, and twice four of
+Ø3.2 mm for the zip-tie saddles. Those of the saddles under the plate are countersunk from above, those of the saddles on top from below:
+
+| Saddle | Screw at x, y | Wires run at | Takes |
+|---|---|---|---|
+| Under the plate | −123.2, −20 and −223.2, −60 | 0° | AS5600 |
+| Under the plate | −143.2, 100 and 146.8, 110 | 0° | 24 V and PWM to the servo converter |
+| On top, 1 | 125, −2 | 35° | C4 and C3 |
+| On top, 2 | 55, −28 | 30° | the same |
+| On top, 3 | −30, −95 | 37° | and C2 |
+| On top, 4 | −150, −185 | 25° | and C1 or the motor of the cradle, then the wire slot at −275, −210 |
+
+The angle is that of the long side of the saddle to the x axis, with its arch at the upper end. The stands of C2 and C3 are walls on the plate: the way goes round the end of the stand of C2, between it and the sub-plate.
+It is free under both feeders, with a V2 C1 on the four bolts, and under the cartridge as you lift it.
 
 **Drill template.** `drill_template_3mm.dxf` is a tool, cut once in 3 mm birch. Join its two halves by the dovetails, lay them on the feeder plate over the
 91 × 91 mm chute opening, and push the three keys through the slots into the opening: two side by side and one across, they centre it and keep it square. Mark or drill
@@ -271,7 +293,7 @@ The V2 channels are not part of this.
 
 | Part | On the bed | Material | Thinnest wall | What makes it work |
 |---|---|---|---|---|
-| `motor_bracket` | upside down, motor plate down | PETG | 4.0 mm | flat plate with the belt guard, whose skirts grow straight from it, birch shim round the motor boss, 45° screw seats |
+| `motor_bracket` | upside down, motor plate down | PETG | 4.0 mm | flat plate with the belt guard, whose skirts grow straight from it and bend into the ribs, birch shim round the motor boss, 45° screw seats |
 | `tensioner_slide` | upside down, sliding face down | PETG | 3.7 mm | nut slot ends in a 45° V |
 | `bearing_housing` | as it hangs, slab down | PETG | 5.5 mm | columns from the bed, cone over the bearing, screws from below |
 | `as5600_holder` | upside down, flat top down | PETG | 3.0 mm roof | nuts sit on 45° cones, conical hollow |
@@ -307,6 +329,21 @@ It adds one `level_pitch` of 194 mm to every height above the lowest level (plat
 and changes nothing below it. The tests build it for both feeders and check interference, the Ø48 mm ball at every
 mouth and the engineering report. The long upper walls of the chute then grow to 592 mm and no longer fit a 400 mm bed.
 
+## What changed in v0.16
+
+- Corner plates of the casters: eight equal ones, held by flush M5 × 16 screws through both into the slots. No glue and no washers. The outline of the plates changed;
+  the four upper ones of v0.15 are the same as these, the four lower ones are not.
+- `motor_bracket`: skirts, ribs and the edge of the plate are one wall that bends from the nose to the legs, with round free edges.
+- The covers over controller, Orange Pi 5 and servo converter need no glue. Their walls stand in closed slots, and flush screws open every lid from the front.
+- The controller box is larger, with 22 mm or more round every terminal and pin header, and its ways for cables are 17 mm high instead of 9 mm.
+- The power supply stands on a birch cradle. Hub, supply and boards moved, the USB ports look down, and there are slots for a coil of the 24 V lead.
+  **`electronics_plate_6mm.dxf`, `electronics_box_3mm.dxf` and `opi_box_3mm.dxf` changed: a plate cut from v0.15 does not fit.**
+- `caster_plates_6mm.dxf` also has the three boards of the cradle.
+- Four more zip-tie saddles, on top of the feeder plate, lead the wires of the feeders to the wire slot.
+- Parts list: a right-angle mains lead, a DIN 4-pin adapter and two WAGO 221-415 for the 24 V.
+- What is bought as one thing is one leaf of the viewer and one piece of the parts list: casters, boards, supply, hub, fan, converters, panel port and cameras. Their screws stay apart.
+  The rows `caster_frame` and `as5600_pcb` are now `caster` and `as5600_module`, also in `?focus=`.
+
 ## What changed in v0.15
 
 - A bolted birch shelf with a lip carries the whole base of the laptop. It is cut only for that choice.
@@ -333,7 +370,7 @@ mouth and the engineering report. The long upper walls of the chute then grow to
 - Cartridge: staves held inwards at both ends, a last baffle that reaches the mouth, and a 12 mm rolling track.
 - Cradle: two thrust rollers on radial axles instead of the post, washers on every M8 bolt, stringers keyed into the sub-plate, slots for zip ties.
 - Drum: a round deck, and a hub step 14 mm higher on a printed spacer.
-- Frame: four locking casters under glued birch corner plates, a guard over the belt, a birch plate for the electronics and cable clips.
+- Frame: four locking casters under birch corner plates, a guard over the belt, a birch plate for the electronics and cable clips.
   The machine stands 58 mm higher for the casters, and nothing in it is tapped.
 - Feeder plate at 727 mm, 11 mm higher over the chute. The closed top flap ends 2.24 mm under the plate, less than the thinnest LEGO plate of
   3.2 mm, and 11.24 mm under C4; it was 0.24 mm. The chute walls now end under the plate, and its 91 × 91 mm opening is flush with the bore.
@@ -374,13 +411,13 @@ Three V2 parts exceed a 235 × 235 mm printer bed: the 240 mm `stator`, the `lay
 | 2+1 machine | `c1_c4` | `stave_helical` |
 |---|---|---|
 | 2020 extrusion | 10.59 m | 10.59 m |
-| 3 mm birch, parts / blanks | 2.09 / 4.68 m² | 2.32 / 5.16 m² |
-| 6 mm birch, parts / blanks | 0.56 / 0.84 m² | 0.80 / 1.68 m² |
+| 3 mm birch, parts / blanks | 2.11 / 4.68 m² | 2.34 / 5.16 m² |
+| 6 mm birch, parts / blanks | 0.57 / 0.84 m² | 0.81 / 1.68 m² |
 | Sawn boards | 0.51 m² | 0.51 m² |
-| Printed, PLA / PETG | 175 / 582 g | 175 / 600 g |
-| Fasteners, washers and T-nuts included, Used | 647 | 832 |
-| All small hardware, Used / Order | 695 / 965 | 897 / 1275 |
-| Parts, all sections, Used / Order [E] | about 519 / 543 € | about 526 / 560 € |
+| Printed, PLA / PETG | 175 / 584 g | 175 / 603 g |
+| Fasteners, washers and T-nuts included, Used | 653 | 838 |
+| All small hardware, Used / Order | 705 / 1005 | 907 / 1310 |
+| Parts, all sections, Used / Order [E] | about 525 / 548 € | about 532 / 567 € |
 
 **Pictures.** `thumbs.py` draws them as vectors straight from the triangles of the solids; nothing has to be installed for it, and the
 page still needs no network. On the left is the part in the colours of the model, printed parts as they lie on the bed; for a DXF, its nested outlines
@@ -391,9 +428,9 @@ A row that cannot be drawn or placed stops the build. The pictures are only in `
 once for all, about 1.5 MB in all. `bom.json` stays short and readable.
 
 **Packs and kits [E].** The rows of the list stay exact, piece by piece. Below them `bom.html` shows the same machine bought in packs, and counts
-a pack only if it is cheaper for one machine: about 458 € instead of 526 € for `stave_helical`. One pack of five NEMA 17 for 20 € covers
+a pack only if it is cheaper for one machine: about 463 € instead of 532 € for `stave_helical`. One pack of five NEMA 17 for 20 € covers
 every stepper: C2, C3, C4, the roller and the drum. The optional cuts (cardboard bins, no corner brackets, a hub you
-have) bring it to about 435 €. Full sheets of birch and M3 assortments only pay from the second or third machine on.
+have) bring it to about 440 €. Full sheets of birch and M3 assortments only pay from the second or third machine on.
 **The certified external 24 V 120 W power supply is never on a list of cuts,** and a test checks it. A machine for a
 classroom always has its guard and interlock.
 
@@ -409,7 +446,9 @@ A test checks that a fastener touches every part that is not glued, pressed in o
   cross slots, have wide ones, `m3_penny` (DIN 9021). Countersunk heads and nuts held in a pocket have none. A test checks that each nut is full of thread.
 
 - **Boards.** The feeder plate and the base board have countersunk M5 screws, flush with the top.
-- **Casters.** Four M5 × 25 cap screws with washers and locknuts hold each caster to its two glued 6 mm corner plates, which hang on four T-nuts in the base beams. Nothing is tapped.
+- **Casters.** Four M5 × 25 cap screws with washers and locknuts hold each caster to its two 6 mm corner plates. Four flush M5 × 16 screws go up through both plates
+  into T-nuts in the base beams, so nothing is glued or tapped. All eight plates are alike: countersink the four holes over the beams in the lower one of each pair, Ø10 mm, until the heads are flush.
+  Do not take longer screws: M5 × 16 ends 1.7 mm off the floor of the slot, 2 mm deep in the T-nut, and M5 × 18 would already touch it.
 - **Drive wheel.** Its four M5 screws are countersunk because the belt runs 2.5 mm above them. Clamp the wheel on the shaft
   before the deck goes on: the deck covers its two T-slot screws.
 - **Turntable.** Drill four Ø5.5 holes in each ring. The outer edge of the turning ring has to overhang the fixed one, so
@@ -429,7 +468,7 @@ A test checks that a fastener touches every part that is not glued, pressed in o
 | `channels.py` | Envelopes of the V2 channels, and the birch stands of C2 and C3 |
 | `short_helical.py` | The stave cartridge, its gear and track, cradle, thrust rollers, sub-plate and table sieve |
 | `feeder.py` | Picks the feeder of a preset, its sheets, its holes in the plate and the drill template for them |
-| `electronics.py` | Boards, power supply, cameras and hosts of the four choices, the holes that they need in their plate, their covers, the servo converter and the laptop shelf |
+| `electronics.py` | Boards, power supply, cameras and hosts of the four choices, the holes that they need in their plate, their covers, the cradle of the power supply, the servo converter and the laptop shelf |
 | `assembly.py` | Joins the sub-assemblies through joints; sets drum angle and open flap |
 | `analysis.py` | Interference, clearance, mass, inertia, motor, belt, feeder drives, tipping and ball paths |
 | `export.py`, `viewer.html` | GLB, STEP, DXF and HTML viewer |
@@ -469,11 +508,11 @@ that design would need a ramp.
 | `bottom_deck_6mm.dxf` | Round deck with its key slots, from a 600 × 600 mm blank | 598 × 598 mm | once |
 | `hub_rings_3mm.dxf` | Ledge Ø200, step Ø143.4 and hook ring Ø143 of one upper level | 349 × 292 mm | twice (three times for 3+1) |
 | `hub_assembly_gauge_3mm.dxf` | Four assembly gauges, and the shims of the motor and the bearing | 300 × 260 mm | once |
-| `caster_plates_6mm.dxf` | Four upper and four lower corner plates for the casters | 371 × 145 mm | once |
+| `caster_plates_6mm.dxf` | Eight equal corner plates for the casters, two under each corner, and the three boards of the cradle of the power supply | 378 × 255 mm | once |
 | `electronics_plate_6mm.dxf` | Mounting plate for any of the four choices of electronics | 396 × 296 mm | once |
-| `electronics_box_3mm.dxf` | Controller box, and mount and cover of the servo converter | 394 × 284 mm | once |
+| `electronics_box_3mm.dxf` | Controller box, and mount and cover of the servo converter | 388 × 288 mm | once |
 | `laptop_shelf_6mm.dxf` | Shelf and lip, only with a laptop | 340 × 277 mm | once |
-| `opi_box_3mm.dxf` | Cover of an Orange Pi 5, only with one | 297 × 127 mm | once |
+| `opi_box_3mm.dxf` | Cover of an Orange Pi 5, only with one | 193 × 287 mm | once |
 | `feeder_stands_6mm.dxf` | Stands of C2 and C3 | 398 × 296 mm | once |
 | `feeder_subplate_6mm.dxf` | Sub-plate under the cradle | 176 × 172 mm | once |
 | `table_sieve_3mm.dxf` | Loose sieve for filling the cartridge, a tool | 210 × 210 mm | once |
@@ -566,8 +605,10 @@ The whole chute, with its mouths, flaps and servos:
 | 6 V to the servos | from the converter along the post and the ears of the chute | the servos' own leads |
 | Drum motor | up the post beside it, two clips | 1.5 m |
 | Index sensor | along the lower -X beam, two clips, then with the drum motor | 1.5 m |
-| Motors of C4 and C1 | through the wire slot | 1.5 m |
-| Cameras, USB | through the wire slot to the hub | 1.5 to 2.0 m |
+| Motors of C4 and C1 | over the four saddles on the feeder plate and through the wire slot | 1.5 m |
+| Cameras, USB | the same way, to the hub | 1.5 to 2.0 m |
+| Mains | from a right-angle plug straight down inside the frame | your own length |
+| 24 V of the supply | coil under its plug, DIN adapter, two WAGO 221-415 | its own 1.2 m, uncut |
 | USB of a laptop | to `usb_panel_port`, and from its back to the hub | the lead of the hub, and one of your own |
 | 24 V to the mainboard, 5 V to an Orange Pi 5 | on the electronics plate | 16–18 AWG |
 
@@ -616,9 +657,9 @@ The margin is against 0.20 N·m, half of the 0.40 N·m holding torque. Three sec
   and 40 % infill, and print the bracket with the motor plate on the bed: it then needs no support under the plate.
 - **Four M5 screws** hold it to T-nuts in the two base beams, two in each. All are reached from above through the legs.
 - **Ribs.** One at the outer edge of each leg ties the plate to the foot of the leg, and the boss of the tensioner does the same job on the
-  first leg. All stay clear of belt, pulley and keys over the whole stroke. No wall is under 4 mm, and the bracket weighs 149 g with the guard (171 g without it in v0.11).
+  first leg. All stay clear of belt, pulley and keys over the whole stroke. No wall is under 4 mm, and the bracket weighs 152 g with the guard (171 g without it in v0.11).
 - **Belt guard, in the same print.** The plate reaches over the belt up to an arc 305.5 mm from the drum axis, 5.5 mm clear of the bottom ring, and
-  two 4 mm skirts under it stand on either side of the belt, 5.4 mm from it or more over the whole stroke. It has no screws and nothing to leave off.
+  two 4.2 mm skirts under it stand on either side of the belt, 5.5 mm from it or more over the whole stroke. Each bends into the rib of its leg, flush with the edge of the plate. It has no screws and nothing to leave off.
 
 ### Belt and tensioner
 

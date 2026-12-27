@@ -6,6 +6,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from functools import lru_cache
 from math import hypot
+from typing import NamedTuple
 
 from build123d import (
     Align, Axis, Box, Circle, Color, Compound, Cone, Cylinder, Face, GeomType, Location, Plane, Polyline,
@@ -92,8 +93,27 @@ def group(label: str, children) -> Compound:
     return Compound(label=label, children=children)
 
 
-# Bought or bonded units that nobody takes apart: one leaf in the viewer, whatever is inside
-MODULES = frozenset({"as5600_module"})
+# Products that are bought whole and that nobody takes apart, and the row of each in the bill of materials. One of them is one
+# leaf of the viewer and one piece to count, to draw and to focus on, however many solids and colours it is made of. Its
+# screws are not part of it. Both halves of the turntable stay parts of their own, because one of them turns.
+MODULES = {
+    "caster": "caster", "as5600_module": "as5600_module", "power_supply": "e_psu", "usb_hub": "e_usb", "usb_panel_port": "e_usb_panel",
+    "fan_4010_24v": "e_fan", "buck_24v_5v": "e_buck", "buck_servo_6v": "e_buck_servo", "mainboard_5axis": "e_board", "tmc2209": "e_tmc2209",
+    "pca9685": "e_pca9685", "skr_pico": "e_skr_pico", "orange_pi_5": "e_opi5", "mini_pc": "e_minipc",
+    "C2_camera": "v2_camera", "C3_camera": "v2_camera", "C4_camera": "v2_camera"}
+
+
+def module(kind: str, solids) -> Compound:
+    """One product of `MODULES`. Like that of a solid, its kind stays when `group` numbers the label."""
+    if kind not in MODULES:
+        raise ValueError(f"not a commercial module: {kind}")
+    node = group(kind, solids)
+    node.kind = kind
+    return node
+
+
+def is_module(node: Shape) -> bool:
+    return bool(node.children) and getattr(node, "kind", None) in MODULES
 
 
 def is_reference(solid: Shape) -> bool:
@@ -112,10 +132,29 @@ def leaves(node: Shape, parent: Location | None = None) -> Iterator[Shape]:
         yield node.moved(parent)
 
 
-def own_leaves(node: Compound) -> Iterator[Shape]:
-    """Leaves in their own frame, in the order of `leaves`: the parts of the drum are square to the axes at any angle."""
+class Piece(NamedTuple):
+    """What is made or bought as one: a single solid, or a whole product of `MODULES`."""
+    kind: str
+    solids: list[Shape]
+
+
+def pieces(node: Shape, parent: Location | None = None) -> Iterator[Piece]:
+    """The solids of `leaves`, in the same order, with those of a module together."""
+    if node.children and not is_module(node):
+        here = (parent or Location()) * node.location
+        for c in node.children:
+            yield from pieces(c, here)
+    else:
+        yield Piece(node.kind, list(leaves(node, parent)))
+
+
+def own_pieces(node: Compound) -> Iterator[Piece]:
+    """Pieces in their own frame, in the order of `pieces`: the parts of the drum are square to the axes at any angle."""
     for c in node.children:
-        yield from own_leaves(c) if c.children else (c,)
+        if c.children and not is_module(c):
+            yield from own_pieces(c)
+        else:
+            yield Piece(c.kind, list(c.children) or [c])
 
 
 def polygon(points, plane: Plane = Plane.XY) -> Face:

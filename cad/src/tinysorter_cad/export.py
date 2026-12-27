@@ -20,13 +20,13 @@ from nanocct.STEPCAFControl import STEPCAFControl_Writer
 from .assembly import SUBASSEMBLIES, build_sorter, electronics_alone, sub
 from .bins import bottom_spec, flat_sheet, grow, nest, upper_spec, write_dxf
 from .chute import chute_panels, crank_pin, hinge, hood_panels, servo_axis
-from .core import MATERIALS, MODULES, box, cyl, group, leaves, part
+from .core import MATERIALS, box, cyl, group, is_module, leaves, part, pieces
 from .drum import (
     assembly_gauges, deck_sides, deck_sketch, hub_ring_sketches, locator_rings, rib_sketch,
 )
-from .electronics import electronics_sheets
+from .electronics import electronics_sheets, psu_cradle
 from .feeder import feeder_sheets
-from .frame import bearing_shim_sketch, caster_plate_sketches, electronics_plate_sketch, motor_shim_sketch
+from .frame import bearing_shim_sketch, caster_plate_sketch, electronics_plate_sketch, motor_shim_sketch
 from .panels import pack
 from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
 
@@ -95,7 +95,7 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, list[Face]]:
         "hub_rings_3mm": hub_rings,
         "hub_assembly_gauge_3mm": panels(*assembly_gauges(cfg).items(), ("motor_shim", motor_shim_sketch()),
                                          ("bearing_shim", bearing_shim_sketch()), width=398),
-        "caster_plates_6mm": panels(*[p for p in caster_plate_sketches().items() for _ in range(4)], width=398),
+        "caster_plates_6mm": panels(*[("caster_plate", caster_plate_sketch())] * 8, *((k, s) for k, _, _, s in psu_cradle(cfg).sketches()), width=398),
         "electronics_plate_6mm": panels(("electronics_plate", electronics_plate_sketch()), width=398),
         **electronics_sheets(cfg),
         **feeder_sheets(cfg),
@@ -154,10 +154,10 @@ def _pack(solids) -> dict:
 
 def _walker(meshes: list[dict], rows: Iterator[tuple[str, ...]]):
     """What turns a CAD node into a node of the page. Nodes keep the labels and nesting of the CAD assembly. Every part is a leaf with its own mesh,
-    in its own frame and appended to `meshes`; only the units in `MODULES`, which nobody
-    takes apart, are one leaf made of several solids. Identical meshes, such as the panels of equal
+    in its own frame and appended to `meshes`; only the products in `MODULES`, which nobody
+    takes apart, are one leaf made of several solids, in the frame of the first. Identical meshes, such as the panels of equal
     bins or screws of one length, are stored once and placed by the matrix of each node. `b` of a leaf are its rows in the bill
-    of materials, for `?focus=`, taken from `rows`: one entry for each solid that is walked over."""
+    of materials, for `?focus=`, taken from `rows`: one entry for each of `pieces`."""
     index = {json.dumps(m): i for i, m in enumerate(meshes)}
 
     def mesh(solids) -> int:
@@ -168,15 +168,15 @@ def _walker(meshes: list[dict], rows: Iterator[tuple[str, ...]]):
         return i
 
     def walk(node: Compound, parent: Location) -> dict:
-        if node.children and node.label not in MODULES | {"human_1600mm"}:
+        if node.children and not is_module(node) and node.label != "human_1600mm":
             here = parent * node.location
             return {"n": node.label, "c": [walk(c, here) for c in node.children]}
-        solids, own = list(leaves(node)), not node.children
-        t = (parent * node.location if own else parent).wrapped.Transformation()
+        first, *rest = leaves(node)
+        t, back = (parent * first.location).wrapped.Transformation(), first.location.inverse()
         matrix = [round(t.Value(r, c), 6) if r < 4 else float(c == 4)
                   for c in range(1, 5) for r in range(1, 5)]
-        ids = dict.fromkeys(i for _ in solids for i in next(rows, ()))
-        return {"n": node.label, "m": mesh([s.located(Location()) for s in solids] if own else solids), "x": matrix} | ({"b": list(ids)} if ids else {})
+        ids = next(rows, ())
+        return {"n": node.label, "m": mesh([first.located(Location()), *(s.moved(back) for s in rest)]), "x": matrix} | ({"b": list(ids)} if ids else {})
 
     return walk
 
@@ -247,7 +247,7 @@ def viewer_electronics(meshes: list[dict]) -> dict[str, dict]:
     """The tree of every choice of electronics. They stand in the same place under either feeder."""
     from .bom import own_row
     nodes = {name: electronics_alone(name) for name in ELECTRONICS_CONFIGS}
-    walk = _walker(meshes, (own_row(s) for node in nodes.values() if node for s in leaves(node)))
+    walk = _walker(meshes, (own_row(p) for node in nodes.values() if node for p in pieces(node)))
     return {name: {"name": ELECTRONICS_CONFIGS[name], "tree": [walk(node, Location())] if node else []} for name, node in nodes.items()}
 
 

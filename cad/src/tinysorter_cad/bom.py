@@ -21,8 +21,8 @@ from build123d import Compound, GeomType, Plane
 
 from .analysis import channel_travel, hopper_litres, loading_height
 from .assembly import build_sorter, electronics_alone, sub
-from .core import MATERIALS, STOCK_CODE, is_reference, leaves, own_leaves
-from .electronics import BODY, ROWS, electronics_sheets, sheet_of
+from .core import MATERIALS, MODULES, STOCK_CODE, Piece, is_module, is_reference, leaves, own_pieces, pieces
+from .electronics import electronics_sheets, sheet_of
 from .export import laser_sheets
 from .feeder import feeder_sheets, tilted_frame
 from .params import ELECTRONICS_CONFIGS, FEEDERS, PRESETS, SorterConfig
@@ -94,17 +94,15 @@ ON_THE_BED = {
     "drive_pinion": "teeth on the bed, hub up",
 }
 
-# What is bought whole: kind -> (row, category, EUR, note). Kinds that share a row are one product,
-# counted by its first kind.
+# What is bought whole: kind of the solid or of the module -> (row, category, EUR, note)
 BOUGHT = {
     "corner_bracket": ("2020 corner bracket, 25 mm legs", FASTENERS, 0.45, "aluminium, for slot 6"),
     "pcb_standoff": ("Nylon standoff M3, 8 mm", FASTENERS, 0.08, "clear bore: an M3 × 20 screw goes through plate, standoff and board"),
     "cable_tie_saddle": ("Nylon zip-tie saddle, screw mount, 15 × 10 × 7 mm", FASTENERS, 0.08,
-                         "under the feeder plate, each with one M3 × 16 countersunk screw from above: two for the encoder, two for the lead to the servo converter"),
-    "caster_frame": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0,
+                         "each with one M3 × 16 countersunk screw through the feeder plate: four under it, for the encoder and the servo converter, and four on top, on the way of the feeder wires to the wire slot"),
+    "caster": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0,
                      "56 mm high, 42 × 42 mm plate, holes 32 × 32 mm; the pedal locks wheel and swivel. For a tabletop build, bolt a "
                      "10 mm rubber foot to the middle hole of the same corner plates instead: the machine is then 46 mm lower"),
-    "caster_wheel": ("Swivel caster Ø40 mm, PU, total lock", MOTION, 3.0, ""),
     "drum_nema17": ("NEMA 17 stepper, 0.4 N·m", MOTION, 9.0, "24 mm shaft Ø5; turns the drum. The same motor as in the feeder. Take a 1.5 m lead: 1 m does not reach the controller box"),
     "roller_nema17": ("NEMA 17 stepper, 0.4 N·m", FEEDER, 9.0, "24 mm shaft Ø5; turns the cartridge through the printed pinion"),
     "gt2_belt": ("Closed belt 960-2GT-10", MOTION, 7.0, "480 teeth, 10 mm wide; 950-2GT-10 also fits"),
@@ -112,9 +110,7 @@ BOUGHT = {
     "bearing_6807": ("Bearing 6807, 35 × 47 × 7 mm", MOTION, 5.0, ""),
     "lazy_susan_lower": ("Turntable (Lazy Susan) 200 mm, 10 mm high", MOTION, 15.0,
                          "aluminium; drill four Ø5.5 holes in each ring, countersink the lower ones"),
-    "turntable_upper": ("Turntable (Lazy Susan) 200 mm, 10 mm high", MOTION, 15.0, ""),
-    "as5600_pcb": ("AS5600 magnetic encoder board, 23 × 23 mm", MOTION, 2.5, ""),
-    "as5600_chip": ("AS5600 magnetic encoder board, 23 × 23 mm", MOTION, 2.5, ""),
+    "as5600_module": ("AS5600 magnetic encoder board, 23 × 23 mm", MOTION, 2.5, ""),
     "encoder_magnet": ("Magnet Ø8 × 2.5 mm, diametrically magnetised", MOTION, 1.0, "not an axial one"),
     "index_sensor": ("Slotted optical sensor, 4 mm slot, with ears", MOTION, 1.5, ""),
     "servo": ("Servo MG995", MOTION, 4.5, "metal gears"),
@@ -129,10 +125,10 @@ BOUGHT = {
     "axle_shim": ("Shim ring 8 × 12 × 1 mm", FEEDER, 0.1, "touches only the inner ring of the bearing"),
     "friction_tire": ("Rubber ring 42 × 50 × 8 mm", FEEDER, 0.8, "stretched on its birch core"),
 }
-# In the box with another kind
-SECOND_HALF = {"caster_wheel": "caster_frame", "turntable_upper": "lazy_susan_lower", "as5600_chip": "as5600_pcb"}
+# In the box with another kind, but no module: this half turns with the drum
+SECOND_HALF = {"turntable_upper": "lazy_susan_lower"}
 BOARDS = ("feeder_plate", "base_board")
-# Electronic units, by row: (name, EUR, note). Their solids are named in `electronics.ROWS`
+# Electronic units, by row: (name, EUR, note). `core.MODULES` says which module is in which row
 UNITS = {
     "e_board": ("5-axis stepper control board", 18.0, "SKR 3, MKS TinyBee or Gen-L class: up to 110 × 85 mm with M3 holes 102 × 76 mm apart. Check yours before you cut the plate"),
     "e_skr_pico": ("BTT SKR Pico, 4 axes, TMC2209 on board", 30.0, "56 × 85 mm; its own servo and PWM pins take the place of the PCA9685"),
@@ -144,7 +140,7 @@ UNITS = {
     "e_buck": ("24 V to 5 V converter, 5 A", 3.5, "logic and an Orange Pi 5, up to 4 A of it; no servo hangs on it. Up to 62 × 36 mm"),
     "e_buck_servo": ("24 V to 6 V converter, 5 A (servos)", 3.5,
                      "for {servos} servos alone, so that their peaks never reach the logic. On the chute post, up to 62 × 36 mm; set it to 6 V before you connect a servo"),
-    "e_fan": ("Axial fan 40 × 40 × 10 mm, 24 V", 2.5, "under the lid of the controller box, blowing on the stepper drivers; straight from the 24 V supply"),
+    "e_fan": ("Axial fan 40 × 40 × 10 mm, 24 V", 2.5, "under the lid of the controller box, blowing on the stepper drivers; straight from the 24 V supply. Leave its lead 150 mm of slack, so that the lid can be laid aside"),
     "e_usb": ("USB hub and cables", 9.0, "4 ports, up to 95 × 42 mm. Its lead goes to the back of the panel port with a laptop, and straight to an Orange Pi 5 or a mini-PC. Camera leads of 1.5 to 2.0 m, down through the wire slot"),
     "e_usb_panel": ("Panel-mount D-type USB coupler (USB-C or USB-B)", 4.0,
                     "Standard Neutrik D-type cutout (Ø24 mm, 2 × M3 at 19 × 24 mm): choose USB-C or USB-B female-to-female (or USB-A female rear if your hub "
@@ -219,9 +215,11 @@ def sheet_quantities(cfg: SorterConfig, sorter: Compound, sheets: dict) -> dict[
 
 
 def _paths(node: Compound, path: str = "") -> Iterable[str]:
+    """Where each of `pieces(node)` is in the tree."""
     path = f"{path}/{node.label}"
-    if not node.children:
+    if not node.children or is_module(node):
         yield path
+        return
     for c in node.children:
         yield from _paths(c, path)
 
@@ -231,21 +229,24 @@ PLACES = ((r"/bin_L\d", "bin_45deg_3mm"), (r"/bin_B_", "bin_{}deg_bottom_3mm"), 
           (r"/hood_\d+/", "hood_3mm"))
 
 
-def own_row(s) -> tuple[str, ...]:
-    """The rows of a solid that is known by its codes or its name alone, boards of the electronics included. A reference silhouette has none."""
+def own_row(piece: Piece) -> tuple[str, ...]:
+    """The rows of a piece that is known by its codes or its name alone, boards of the electronics included. A reference silhouette has none."""
+    if piece.kind in MODULES:
+        return (MODULES[piece.kind],)
+    s, = piece.solids
     if s.stock or is_reference(s):
         return tuple(s.stock)
     kind = re.sub(r"^servo_\d+$", "servo", SECOND_HALF.get(s.kind, s.kind))
-    if not (row := unit_row(kind) or sheet_of(kind)) and kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
+    if not (row := sheet_of(kind)) and kind not in BOUGHT and kind not in BOARDS and not s.mat.startswith("print"):
         raise ValueError(f"not in the bill of materials: {kind}")
     return (row or kind,)
 
 
 def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
-    """The rows that each of `leaves(sorter)` belongs to, in the same order. A T-slot screw is in two,
+    """The rows that each of `pieces(sorter)` belongs to, in the same order. A T-slot screw is in two,
     as is a camera ring of V2. Used by the pictures and by the viewer; the quantities are counted apart
     from this, and a test compares them."""
-    parts, sheets = list(leaves(sorter)), laser_sheets(cfg)
+    parts, sheets = list(pieces(sorter)), laser_sheets(cfg)
     cut = sheet_quantities(cfg, sorter, sheets)
     # Boards of one name on several sheets differ in area or are interchangeable: matched by size
     slots, boards = defaultdict(list), defaultdict(list)
@@ -253,9 +254,9 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
         for f in faces:
             slots[f.label] += [(f.area, name)] * cut[name]
     out: list[tuple[str, ...]] = []
-    for i, (s, path) in enumerate(zip(parts, _paths(sorter), strict=True)):
-        kind, v2 = s.kind, re.fullmatch(r"(C\d)_(\w+)", s.kind)
-        if v2 and not unit_row(kind):
+    for i, (piece, path) in enumerate(zip(parts, _paths(sorter), strict=True)):
+        kind, v2 = piece.kind, re.fullmatch(r"(C\d)_(\w+)", piece.kind)
+        if v2 and kind not in MODULES:
             channel, what = v2.groups()
             ids = (("v2_nema17",) if what == "nema17" else ("v2_c1_2020_legs",) if (channel, what) == ("C1", "leg")
                    else (f"v2_{channel.lower()}", *(("v2_leds",) if what == "camera_ring" else ())))
@@ -263,9 +264,9 @@ def row_ids(cfg: SorterConfig, sorter: Compound) -> list[tuple[str, ...]]:
             place = next((name for pattern, name in PLACES if re.search(pattern, path)), None)
             ids = (place.format(cfg.bottom_bin_angle),) if place else ()
             if not place:
-                boards[kind].append((s.volume, i))
+                boards[kind].append((piece.solids[0].volume, i))
         else:
-            ids = own_row(s)
+            ids = own_row(piece)
         out.append(ids)
     for key, found in boards.items():
         for (_, i), (_, name) in zip(sorted(found), sorted(slots[key]), strict=True):
@@ -312,22 +313,22 @@ def _laser_rows(cfg: SorterConfig, sorter: Compound) -> tuple[list[dict], dict, 
     return rows, totals, {f.label for faces in sheets.values() for f in faces}
 
 
-def unit_row(kind: str) -> str | None:
-    """The row of a solid of an electronic unit, or of a camera, but not of the ring that holds it."""
-    return next((row for row, name in ROWS.items() if re.match(rf"{name}_(?!ring|mast)", kind)), None)
-
-
-def unit_count(kinds: Counter, row: str) -> int:
-    return sum(n for k, n in kinds.items() if re.fullmatch(f"{ROWS[row]}_{BODY}", k))
+def module_count(kinds: Counter, row: str) -> int:
+    return sum(kinds[k] for k, r in MODULES.items() if r == row)
 
 
 def _electronics(kinds: Counter) -> list[dict]:
     """Counted on the model, and after them what it does not contain."""
     servos = sum(n for k, n in kinds.items() if re.fullmatch(r"servo_\d+", k))
     rows = [_row(ELECTRONICS, key, name, qty, eur, note=note.format(servos=servos)) for key, (name, eur, note) in UNITS.items()
-            if (qty := unit_count(kinds, key))]
+            if (qty := module_count(kinds, key))]
     items = (
-        ("mains", "Mains lead", 1, 3.0, "IEC C13 plug, for the inlet of the power supply"),
+        ("mains", "Mains lead, 90° right-angle IEC C13", 1, 3.0,
+         "right-angle plug for the inlet of the power supply: it is within 31 mm of the end of the supply, so the lead runs down inside the frame"),
+        ("din4_adapter", "Power DIN 4-pin female to screw terminals", 1, 3.0,
+         "KPPX-4P / R7B, for the plug of the GST120A24: the certified supply and its lead stay whole. Check the two pins of +24 V and the two of GND with a meter first"),
+        ("wago_24v", "Lever connectors, 5-way, WAGO 221-415", 2, 1.0,
+         "one for +24 V and one for GND: from the adapter to mainboard, fan, 5 V converter, servo converter and the three LED rings"),
         ("wire", "Wire, connectors and sleeves", 1, 10.0,
          "16–18 AWG for 24 V to the mainboard, and for 5 V to an Orange Pi 5. Motor leads of 1.5 m for C4, drum and C1. 0.48 m to the AS5600: "
          "SDA and SCL each twisted with GND, and 2.2 kΩ pull-ups. 24 V and PWM to the servo converter run under the feeder plate, at most 1.35 m"),
@@ -369,7 +370,7 @@ def _v2_rows(kinds: Counter) -> list[dict]:
         _row(V2, "v2_nema17", "NEMA 17 stepper", motors, 9.0, note="one per channel; 1.5 m leads for C4 and C1, 1 m does for the others"),
         _row(V2, "v2_bearings", "Channel bearings and small hardware", len(channels), 3.0, "set",
              note="see the V2 bill of materials for the exact parts"),
-        _row(V2, "v2_camera", "USB camera module", unit_count(kinds, "v2_camera"), 8.5, note="OV9732 class, 38 × 38 mm; C2, C3 and C4. USB leads of 1.5 to 2.0 m"),
+        _row(V2, "v2_camera", "USB camera module", module_count(kinds, "v2_camera"), 8.5, note="OV9732 class, 38 × 38 mm; C2, C3 and C4. USB leads of 1.5 to 2.0 m"),
         _row(V2, "v2_leds", "24 V LED ring", rings, 2.5, note="cut from a strip")]
 
 
@@ -383,16 +384,21 @@ def _hardware_rows(parts: list, kinds: Counter) -> list[dict]:
                          note="cuts its own thread in the holder" if thread == "m2" else ""))
     for kind, (name, category, eur, note) in BOUGHT.items():
         qty = sum(n for k, n in kinds.items() if k == kind or re.fullmatch(kind + r"_\d+", k) and kind == "servo")
-        if qty and kind not in SECOND_HALF:
+        if qty:
             rows.append(_row(category, kind, name, qty, eur, note=note))
     return rows
+
+
+def _kinds(node: Compound) -> Counter:
+    """How many there are of every piece."""
+    return Counter(p.kind for p in pieces(node) if not is_reference(p.solids[0]))
 
 
 def variant_bom(cfg: SorterConfig) -> dict:
     """Rows and totals for one configuration."""
     sorter = build_sorter(cfg)
     parts = [s for s in leaves(sorter) if not is_reference(s)]
-    kinds, sample = Counter(s.kind for s in parts), {s.kind: s for s in own_leaves(sorter)}
+    kinds, sample = _kinds(sorter), {p.kind: p.solids[0] for p in own_pieces(sorter)}
     laser, laser_totals, laser_kinds = _laser_rows(cfg, sorter)
     rows = []
 
@@ -426,7 +432,7 @@ def variant_bom(cfg: SorterConfig) -> dict:
     rows += _hardware_rows(parts, kinds)
     bought = {re.sub(r"_\d+$", "", k) if k.startswith("servo_") else k for k in kinds}
     v2 = {k for k in kinds if re.match(r"C\d_", k)}
-    counted = {s.kind for s in parts if s.stock} | set(BOARDS) | laser_kinds | set(printed) | set(BOUGHT) | v2 | {k for k in kinds if unit_row(k)}
+    counted = {s.kind for s in parts if s.stock} | set(BOARDS) | laser_kinds | set(printed) | set(BOUGHT) | set(SECOND_HALF) | v2 | set(MODULES)
     if lost := bought - counted:
         raise ValueError(f"not in the bill of materials: {sorted(lost)}")
     rows += _v2_rows(kinds)
@@ -434,9 +440,9 @@ def variant_bom(cfg: SorterConfig) -> dict:
     rows += [_row(CONSUMABLES, "c_tape", "PTFE or UHMW-PE tape, 0.13–0.25 mm × 25 mm", 2, 1.5, "m",
                   note="inside of the chute sides and cheeks, next to the flaps"),
              _row(CONSUMABLES, "c_glue", "Wood glue", 1, 3.0,
-                  note="tabs of the bins and mouths, deck ribs, locating rings, the two 6 mm corner plates over each caster, the walls of the covers over the electronics, and the lip of the laptop shelf"),
+                  note="tabs of the bins and mouths, deck ribs, locating rings, and the lip of the laptop shelf. None for the covers over the electronics"),
              _row(CONSUMABLES, "c_ties", "Nylon zip ties 2.5 × 100 mm (pack of 100)", 1, 2.0, "pack",
-                  note="wires at the chute and in the saddles under the feeder plate; power supply, USB hub and both converters; join two or three round the power supply"),
+                  note="wires at the chute and in the saddles under and on the feeder plate, and the coil of the 24 V lead; power supply, USB hub and both converters; join two or three round the power supply, which stands on its cradle"),
              _row(CONSUMABLES, "c_threadlocker", "Medium blue threadlocker (Loctite 243-type)", 1, 3.0,
                   note="grub screws of pulley, pinion, cranks and collars, and the motor bolts. Not on nylon locknuts, and keep it off the prints"),
              _row(CONSUMABLES, "c_cyanoacrylate", "Cyanoacrylate adhesive (small tube)", 1, 2.0,
@@ -571,7 +577,7 @@ ELECTRONICS_NOTES = {
 def electronics_eur(name: str) -> float:
     """Of everything in the bill of materials that belongs to one choice of electronics, screws and laser-cut sheets included."""
     parts = [s for s in leaves(electronics_alone(name)) if not is_reference(s)]
-    kinds = Counter(s.kind for s in parts)
+    kinds = _kinds(electronics_alone(name))
     sheets = sum(EUR_NEST[int(file[-3])] for file in electronics_sheets(SorterConfig(electronics=name)))  # one bed each
     return sheets + sum(r["total_eur"] for r in [*_hardware_rows(parts, kinds), *_electronics(kinds)])
 
