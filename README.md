@@ -52,6 +52,7 @@ Headline build-cost estimates are intentionally omitted until a physical prototy
 | Bench tests, kerf calibration & cut list | [Prototyping 01](docs/prototyping/01-v06-bench-tests-and-first-cuts.md) |
 | Physics, sourcing & cost deep-dive | [03 · Architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
 | Real LEGO piece sizes & color contrast | [04 · Part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
+| Desktop feasibility, V2 STL slicing & review audits | [05 · Desktop compact feasibility & review findings](docs/research/05-desktop-compact-feasibility-and-review-findings.md) |
 | Latest session & all logs (`001–018`) | [Devlog 018 · CAD v0.18](docs/devlog/018-cad-v018-desktop-compact-10x-tests-single-beam-viewer-and-bom.md) |
 | Multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Reproducing the V2 audit & catalog benchmarks | [Reproducing the audit](docs/reproducing-audit.md) |

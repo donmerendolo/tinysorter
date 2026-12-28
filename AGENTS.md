@@ -44,5 +44,6 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 
 - **Bounded briefs:** Scope milestones to at most 2 briefs (Brief 1 for main work; Brief 2 for owner review tweaks and remaining polish), keeping reads targeted to avoid context compaction.
 - **Targeted reads:** Read only the files needed for the task; never dump the whole repository upfront.
-- **Living records:** Record milestones, measured numbers, deviations, and audit catches in `docs/devlog/` and update `docs/agents/methodology.md` at every release close.
+- **Living records:** Record milestones, measured numbers, deviations, and audit catches in `docs/devlog/` and update `docs/agents/methodology.md` at every release close. Whenever a session produces new quantitative engineering research, STL/physics audits, or architecture trade-offs, record them in a numbered English report under `docs/research/` (with `[F]`/`[C]`/`[E]`/`[M]` tags and linked from `README.md`), not only in chat or devlogs.
+- **Direct engineering pushback:** Never offer false choices when one option is clearly superior or when a proposed feature has poor cost/complexity ROI — state a clear recommendation upfront and tell the owner directly when an idea is bad or unnecessary.
 - **Commit hygiene:** Once an Opus brief finishes and passes orchestrator G6 audit (`git status`, leak/path checks, tests, visual/smoke review), commit and push to `main` automatically without asking permission, to keep a faithful record of the experiment.
