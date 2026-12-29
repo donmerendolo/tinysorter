@@ -12,11 +12,11 @@ from build123d import Axis, Compound, Face, Location, Plane, Pos, RevoluteJoint,
 
 from .chute import plate_holes
 from .core import (
-    WASHER, bed, bolted, box, cap_screw, countersink, cyl, ease, extrusion, group, module, part, prism, t_slot_bolt, t_slot_screw, tube, washer,
+    WASHER, bed, bolted, box, cap_screw, cyl, ease, extrusion, group, module, part, prism, t_slot_bolt, t_slot_screw, tube, washer,
 )
 from .drum import FLAG_LOW, FLAG_R, top_bearing_z
-from .feeder import plate_bolts
-from .panels import NEMA17_BOLTS, disc, outline
+from .feeder import plate_cuts
+from .panels import AUX, NEMA17_BOLTS, disc, outline
 from .params import SorterConfig
 
 BRACKET_LEG, BRACKET_WIDTH, BRACKET_HOLE = 25.0, 16.0, 14.0  # hole: from the inner corner
@@ -28,10 +28,12 @@ FOOT_BAR, FOOT_BOLT = (12.0, 42.0), 35.0  # half the foot along the beam, and +-
 FOOT_EAR = (50.0, 19.0)  # end of the ear for the index sensor, and half its width
 HOUSING_R, HOUSING_HIGH, HOUSING_FLOOR = 38.5, 24.2, 2.6  # of the top housing
 HOUSING_BOLTS = [(sx * GANTRY, sy * 9.0) for sx, sy in product((-1, 1), (-1, 1))]
-SEAM = 23.0  # x at which the two halves of the feeder plate meet, on the edge of a gantry beam
-SEAM_TABS = (-150.0, 165.0)  # y of the dovetails in that seam: the first on the left half, the second on the right one
+SEAM = 32.0  # x at which the two halves of the feeder plate meet, over the middle of a gantry beam
+SEAM_TABS = (-150.0, 150.0)  # y of the dovetails in that seam: the first on the left half, the second on the right one. A screw into the beam holds each
 PILOT = 14.0  # radius of the hole for the coupler under the motor
-WIRE_SLOT = (-120.0, -20.0, 20.0, 46.0)  # in the feeder plate: middle, width and length. A USB-A plug passes
+WIRE_SLOT = (-185.0, 153.0, 20.0, 44.0)  # in the feeder plate: middle, width and length, in the corner outside the drum. A USB-A plug passes
+SPARE_HOLES = [(-180.0, -150.0), (-120.0, -150.0), (-80.0, -150.0), (-180.0, -60.0), (-120.0, -60.0), (-160.0, 120.0), (-90.0, 150.0),
+               (60.0, 160.0), (250.0, 160.0), (70.0, -165.0), (200.0, -165.0), (255.0, -100.0)]  # free M3 holes, off every beam
 SENSOR_BOLTS = (FLAG_R + 6.0, 14.0)  # x and +-y of the screws of the index sensor, clear of the beam, so that their nuts can be reached
 
 
@@ -62,21 +64,21 @@ def _posts(cfg: SorterConfig) -> list[tuple[float, float, int, int]]:
 
 
 def _aluminium(cfg: SorterConfig) -> Compound:
-    """Straight cuts only. There is no beam at the top of the +X side, where the chute passes: the feeder plate ties both posts."""
+    """Straight cuts only. The +X side, where the chute stands, has no beam between its posts: the feeder plate and the long base beams hold them."""
     (x0, x1), half, e = cfg.frame_x, cfg.frame_half, cfg.ext
     low, high, side = cfg.feet + e / 2, cfg.under_plate - e / 2, 2 * half - e
     posts = [extrusion((x, y, cfg.feet), "z", cfg.under_plate - cfg.feet, "post") for x, y, *_ in _posts(cfg)]
     base, top, corners = [], [], []
     for beams, z, name in ((base, low, "base_beam"), (top, high, "top_beam")):
         beams += [extrusion((x0 + e, s * half, z), "x", x1 - x0 - 2 * e, name) for s in (-1, 1)]
-    base += [extrusion((x, -side / 2, low), "y", side, "base_beam") for x in (x0 + e / 2, x1 - e / 2)]
+    base += [extrusion((x0 + e / 2, -side / 2, low), "y", side, "base_beam")]
     base += [extrusion((0, -side / 2, low), "y", side, "base_cross_beam")]
     top += [extrusion((x0 + e / 2, -side / 2, high), "y", side, "top_beam")]
     top += [extrusion((s * GANTRY, -side / 2, high), "y", side, "gantry_beam") for s in (-1, 1)]
     for x, y, sx, sy in _posts(cfg):
         for z, up in ((cfg.base_top, 1), (cfg.under_plate - e, -1)):
             corners += _corner((x - sx * e / 2, y, z), (-sx, 0, 0), (0, 0, up))
-            if up > 0 or sx < 0:
+            if sx < 0:
                 corners += _corner((x, y - sy * e / 2, z), (0, -sy, 0), (0, 0, up))
     for z, at in ((low, 0), (high, GANTRY)):  # on both sides of the single base beam, and on the outer side of each gantry beam
         for sx, sy in product((-1, 1), (-1, 1)):
@@ -100,11 +102,10 @@ def _feet(cfg: SorterConfig) -> list:
 
 def _plate_screws(cfg: SorterConfig) -> list[tuple[float, float, int]]:
     """x, y and the direction of the slot (0 along X, 1 along Y) of the screws of the feeder plate. None of them is under C4,
-    which lies flat on the plate."""
+    which lies flat on the plate; those in the seam go through its dovetails."""
     (x0, x1), half = cfg.frame_x, cfg.frame_half
-    out = [(x, -half, 0) for x in (-140.0, -20.0, 90.0, x1 - 40)] + [(x, half, 0) for x in (-150.0, -60.0, x1 - 30)]
-    out += [(x0 + 10, y, 1) for y in (-120.0, 20.0)]
-    return out + [(-GANTRY, y, 1) for y in (-150.0, 50.0)] + [(GANTRY, y, 1) for y in (-160.0, -60.0)]
+    out = [(x, -half, 0) for x in (-150.0, -50.0, 90.0, x1 - 40)] + [(x, half, 0) for x in (-150.0, -50.0, 62.0, x1 - 40)]
+    return out + [(x0 + 10, y, 1) for y in (-120.0, 60.0)] + [(x, y, 1) for x in (-GANTRY, GANTRY) for y in SEAM_TABS]
 
 
 def feeder_plate_sketches(cfg: SorterConfig) -> dict[str, Face]:
@@ -122,25 +123,22 @@ def feeder_plate_sketches(cfg: SorterConfig) -> dict[str, Face]:
     right = right.fuse(dovetail(b, -1, 0)).cut(dovetail(a, 1, fit))
     u, v, wide, long = WIRE_SLOT
     cuts = [disc(PILOT), *(disc(1.7, *p) for p in NEMA17_BOLTS), *(disc(2.75, px, py) for px, py, _ in _plate_screws(cfg)),
-            *(disc(1.6, px, py) for px, py in plate_holes(cfg)), *(disc(pr, px, py) for px, py, pr in plate_bolts(cfg)),
+            *(disc(1.6, px, py) for px, py in plate_holes(cfg)), *(disc(AUX, *p) for p in SPARE_HOLES), *plate_cuts(cfg),
             (Pos(u, v) * SlotOverall(long, wide, rotation=90)).face(),
             outline([(px, py) for px, py in opening(cfg)], 2, 2)]
     return {name: face.cut(*cuts).clean().face() for name, face in (("feeder_plate_left", left), ("feeder_plate_right", right))}
 
 
 def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Corners of the hole under the outlet of C4. Its outer edge is flush with the wall of the chute; towards the drum it reaches further than
-    the outlet, by what a ball that just passes that edge needs under it."""
-    a, b, h = cfg.chute_x - cfg.outlet - 10, cfg.chute_far, cfg.chute_entry / 2 - 3
-    return [(a, -h), (b, -h), (b, h), (a, h)]
+    """Corners of the hole under the exit of C4, in the machine: the shaft of the chute and nothing more, so that nothing falls on a sill or a bin."""
+    a, b, h = cfg.chute_near + cfg.chute_wall, cfg.chute_far, cfg.chute_entry / 2 - 3
+    return [cfg.from_chute(*p) for p in ((a, -h), (b, -h), (b, h), (a, h))]
 
 
 def _boards(cfg: SorterConfig) -> Compound:
     high, out, screws = cfg.under_plate - cfg.ext / 2, [], []
     for name, face in feeder_plate_sketches(cfg).items():
         plate = Pos(0, 0, cfg.under_plate) * extrude(face, amount=cfg.feeder_plate_thickness)
-        if name.endswith("right"):  # heads of the chute screws are flush: C4 lies on them
-            plate -= [countersink((x, y, cfg.feeder_plate_top), (0, 0, -1), depth=8) for x, y in plate_holes(cfg)]
         out.append(part(plate, name, "board"))
     for x, y, along in _plate_screws(cfg):
         screws += t_slot_bolt((x, y, high), (0, 0, 1), ((1, 0, 0), (0, 1, 0))[along], cfg.ext / 2 + cfg.feeder_plate_thickness)
@@ -151,8 +149,8 @@ def build_frame(cfg: SorterConfig) -> Compound:
     frame = group("frame", [_aluminium(cfg), _boards(cfg), group("feet", _feet(cfg))])
     RigidJoint("drive", frame, Location((0, 0, 0)))
     RigidJoint("electronics", frame, Location((0, 0, 0)))
-    RigidJoint("chute", frame, Location((0, 0, 0)))
-    RigidJoint("feeder", frame, Location((cfg.chute_x, 0, cfg.feeder_plate_top)))
+    RigidJoint("chute", frame, Location((0, 0, 0), (0, 0, cfg.chute_angle)))
+    RigidJoint("feeder", frame, Location((0, 0, cfg.feeder_plate_top)))
     return frame
 
 

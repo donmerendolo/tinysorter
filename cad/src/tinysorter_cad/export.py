@@ -16,7 +16,7 @@ from math import radians, tan
 from os import fsdecode
 from pathlib import Path
 
-from build123d import Compound, Edge, Face, GeomType, Location, Plane, Shape, Solid, Unit, Vector
+from build123d import Axis, Compound, Edge, Face, GeomType, Location, Plane, Shape, Solid, Unit, Vector
 from build123d.exporters3d import _create_xde
 from nanocct.BRepMesh import BRepMesh_IncrementalMesh
 from nanocct.BRepTools import BRepTools
@@ -34,8 +34,8 @@ from .assembly import build_sorter
 from .bins import grow, pattern_sheet, write_dxf
 from .chute import crank_pin, open_angle, servo_axis
 from .core import MATERIALS, is_module, leaves, pieces
-from .drum import rib_sketch, shelf_half
-from .electronics import plate_sketch
+from .drum import shelf_half
+from .electronics import plate_sketch, psu_cradle
 from .feeder import calibration_coupon, kits, tilted_frame
 from .frame import feeder_plate_sketches
 from .panels import pack
@@ -89,22 +89,15 @@ def export_step_file(sorter: Compound, path: Path) -> None:
 
 def birch(cfg: SorterConfig) -> list[tuple[str, float, Face]]:
     """Name, thickness and outline of every piece of plywood in the machine, as often as it is there."""
-    out = [("shelf_half", cfg.ply, shelf_half(cfg, level)) for level in range(1, cfg.levels + 1) for _ in range(2)]
-    out += [("shelf_rib", cfg.ply, rib_sketch(cfg))] * cfg.bin_count
+    out = [("shelf_half", cfg.deck_ply, shelf_half(cfg, level)) for level in range(1, cfg.levels + 1) for _ in range(2)]
     out += [(name, cfg.deck_ply, face) for name, face in feeder_plate_sketches(cfg).items()]
     out += [("electronics_plate", cfg.deck_ply, plate_sketch(cfg))]
-    return out + [(name, t, face) for kit in kits(cfg).values() for name, t, _, face in kit.sketches()]
+    return out + [(name, t, face) for kit in (*kits(cfg).values(), psu_cradle(cfg)) for name, t, _, face in kit.sketches()]
 
 
 @lru_cache(maxsize=None)
 def _grown_face(tshape, face: Face, amount: float) -> Face:
     return grow(face, amount)
-
-
-@lru_cache(maxsize=None)
-def _coupon_cached(t: float, ply: float, deck_ply: float, dry_fit: float, joint_fit: float) -> dict[str, Face]:
-    cfg = SorterConfig(ply=ply, deck_ply=deck_ply, dry_fit=dry_fit, joint_fit=joint_fit)
-    return calibration_coupon(cfg, t)
 
 
 @lru_cache(maxsize=None)
@@ -122,13 +115,12 @@ def laser_sheets(cfg: SorterConfig) -> dict[str, tuple[list[Face], list[Edge]]]:
         return grown
 
     pieces = birch(cfg)
-    grown = {id(face): cut(name, face) for name, _, face in pieces}  # the ribs are one and the same face
+    grown = {id(face): cut(name, face) for name, _, face in pieces}
     for t, some in groupby(sorted(pieces, key=lambda b: b[1]), key=lambda b: b[1]):
         for i, bed in enumerate(pack([grown[id(face)] for *_, face in some]), start=1):
             out[f"birch_{t:g}mm_{i}"] = bed, []
-    for t in (cfg.ply, cfg.deck_ply):
-        bed, = pack([cut(*item) for item in _coupon_cached(t, cfg.ply, cfg.deck_ply, cfg.dry_fit, cfg.joint_fit).items()])
-        out[f"calibration_{t:g}mm"] = bed, []
+    bed, = pack([cut(*item) for item in calibration_coupon(cfg).items()])
+    out[f"calibration_{cfg.deck_ply:g}mm"] = bed, []
     return out
 
 
@@ -221,7 +213,7 @@ def _node(node: Compound, parent: Location, mesh, ids: Iterator[tuple[str, ...]]
 
 def viewer_scene(cfg: SorterConfig, mesh: Callable[[list[Shape]], int], ids: Iterable[tuple[str, ...]] = ()) -> dict:
     """`ids` are the rows of the bill of materials of each of `pieces`. The assembly tree with the drum at 0 deg and every flap closed, and how the page moves it: `spin` turns with the drum, `flap` turns
-    about a `pivot` (x, z) or moves by a `shift` (x, z), and `helix` names an axis of the scene and its ratio."""
+    about a `pivot` and the `flapAxis` or moves by a `shift`, and `helix` names an axis of the scene and its ratio."""
     sorter = build_sorter(cfg, 0.0)
     ids = iter(ids)
     tree = [_node(c, Location(), mesh, ids) for c in sorter.children]
@@ -233,15 +225,18 @@ def viewer_scene(cfg: SorterConfig, mesh: Callable[[list[Shape]], int], ids: Ite
             nodes = node.get("c", ())
         return node
 
+    def in_machine(x, z):  # of the frame of the chute
+        return [*cfg.from_chute(x, 0.0), z]
+
     find("drum")["spin"] = 1
     for level in range(1, cfg.levels):
         for path, pivot in (((f"flap_{level}",), cfg.hinge(level)), ((f"linkage_{level}", "horn"), servo_axis(cfg, level))):
-            find("chute", *path).update(flap=level, pivot=pivot)
+            find("chute", *path).update(flap=level, pivot=in_machine(*pivot))
         # the pushrod stays parallel to itself and follows the pins
         (x0, z0), (x1, z1) = (crank_pin(cfg, level, turn) for turn in (0, open_angle(cfg)))
-        find("chute", f"linkage_{level}", "pushrod").update(flap=level, shift=[x1 - x0, z1 - z0])
+        find("chute", f"linkage_{level}", "pushrod").update(flap=level, shift=in_machine(x1 - x0, z1 - z0))
 
-    axis = Plane(Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * tilted_frame(cfg).location)
+    axis = Plane(Location((0, 0, cfg.feeder_plate_top)) * tilted_frame(cfg).location)
     pinion = axis.from_local_coords(Vector(-mini.AXES, 0, 0))
     screws = [n for n in find("feeder", "mini_helical", "roller_cradle", "fasteners")["c"] if n["n"].startswith(("m3_grub", "m3_nut"))
               and (Vector(*n["x"][12:15]) - pinion).cross(axis.z_dir).length < 12]
@@ -252,7 +247,7 @@ def viewer_scene(cfg: SorterConfig, mesh: Callable[[list[Shape]], int], ids: Ite
         n["helix"] = "pinion"
 
     box = sorter.bounding_box()
-    return {"name": title(cfg), "tree": tree, "flapAngle": open_angle(cfg), "flaps": cfg.levels - 1,
+    return {"name": title(cfg), "tree": tree, "flapAngle": open_angle(cfg), "flapAxis": [*Axis.Y.direction.rotate(Axis.Z, cfg.chute_angle)], "flaps": cfg.levels - 1,
             "snaps": [cfg.index_deg(level) for level in range(1, cfg.levels + 1)],
             "helix": {"barrel": [*axis.origin, *axis.z_dir, 1], "pinion": [*pinion, *axis.z_dir, -mini.TEETH / mini.PINION]},
             # as far off that the diagonal of the machine just fits, from wherever one looks

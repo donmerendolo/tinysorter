@@ -251,8 +251,7 @@ function render() {
   $("none").hidden = rows.length > 0;
   const lines = [
     `2020 extrusion: ${t.extrusion_m.toFixed(2)} m in straight cuts`,
-    `3 mm birch plywood: ${t.birch_beds["3"]} beds of 400 × 300 mm, ${t.birch_net_m2["3"].toFixed(2)} m² of parts`,
-    `6 mm birch plywood: ${t.birch_beds["6"]} beds of 400 × 300 mm, ${t.birch_net_m2["6"].toFixed(2)} m² of parts`,
+    `6 mm birch plywood: ${t.birch_beds} beds of 400 × 300 mm, ${t.birch_net_m2.toFixed(2)} m² of parts`,
     `Corrugated board: ${t.bin_blanks} blanks of 400 × 300 mm, one for each bin`,
     `Printed parts at 60 % solid, thin walls at 100 %: ${t.printed_g.PLA} g PLA and ${t.printed_g.PETG} g PETG [E]; every one fits a bed of 220 × 220 mm`,
     `V2 channels C3 and C4: about ${t.v2_print_g} g more [E]; their stators need a bed of 256 mm`,

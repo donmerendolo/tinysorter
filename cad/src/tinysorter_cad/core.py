@@ -94,7 +94,7 @@ def group(label: str, children) -> Compound:
 # screws that mount it are not part of it; the set screw or the centre screw in its bag is.
 MODULES = {
     "rubber_foot": "rubber_foot", "nema17_pg5": "nema17_pg5", "jaw_coupler": "jaw_coupler", "index_sensor": "index_sensor",
-    "power_supply": "e_psu", "buck_servo_6v": "e_buck_servo", "power_switch": "e_switch", "skr_pico": "e_skr_pico", "pca9685": "e_pca9685",
+    "power_supply": "e_psu", "buck_servo_6v": "e_buck_servo", "power_switch": "e_switch", "usb_c_panel": "usb_c_panel", "skr_pico": "e_skr_pico", "pca9685": "e_pca9685",
     "crank_arm": "crank_arm", "rod_collar": "rod_collar", "servo_horn": "servo_horn", "C3_camera": "v2_camera", "C4_camera": "v2_camera"}
 
 
@@ -241,7 +241,7 @@ def profile_2020(plane: Plane, length: float, label: str) -> Solid:
 # Each size is built once, along +Z from the origin, and only placed after that.
 
 # Lengths in the drawer: few on purpose, so that every bag is used in many places. All M8 axles take the longest one that any of them needs
-LENGTHS = {3: (8, 10, 12, 16, 20, 35), 5: (8, 12, 16, 25, 30), 8: (30,)}
+LENGTHS = {3: (8, 10, 12, 16, 20, 35), 5: (8, 12, 16, 20, 25, 30), 8: (30,)}
 NUT_HEIGHT = {3: 2.4, 5: 4.0, 8: 6.5}
 LOCKNUT_HEIGHT = {3: 4.0, 5: 5.0}  # with its nylon ring
 WASHER = {"washer": {3: (3.5, 0.5), 5: (5.0, 1.0), 8: (8.0, 1.6)}, "penny": {3: (4.5, 0.8), 5: (7.5, 1.2)}}  # radius and thickness: DIN 125 and DIN 9021

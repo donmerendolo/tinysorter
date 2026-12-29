@@ -1,13 +1,13 @@
 """Drop chute: a printed shell, open towards the drum, and what closes it there: sills with their lips, and flaps.
 
-In plan its inner face stands on x = `chute_near`. Everything is drawn in the frame of the machine, as intersections of outlines
-seen from the side (x, z) and from the drum (y, z), and prints without support: the shells lie on their outer wall, and sills, flaps
+In plan its inner face stands on x = `chute_near`. Everything is drawn in the frame of the chute, which the machine turns by `chute_angle`, as
+intersections of outlines seen from the side (x, z) and from the drum (y, z). The outer wall is flat from top to bottom, so it narrows in Y alone. It prints without support: the shells lie on their outer wall, and sills, flaps
 and servo posts stand on one end. With its flaps closed, everything drops to the
 lowest level. ponytail: nothing closes a flap whose servo loses power while it is open; add return springs if that has to be fail-safe.
 """
 
 from itertools import product
-from math import cos, radians, sin
+from math import cos, hypot, radians, sin
 
 from build123d import Axis, Compound, Cone, Location, Plane, Pos, RevoluteJoint, RigidJoint, Rot, Solid, Vector
 
@@ -17,6 +17,7 @@ from .params import SorterConfig
 X, Y, Z = Vector(1, 0, 0), Vector(0, 1, 0), Vector(0, 0, 1)
 LEFT, RIGHT = 1, -1  # sides of the chute, +Y and -Y; the servos are on the left
 RAMP = 3.8  # vertical thickness of a ramp: 3 mm square to it
+SHINGLE, SWEEP = 2.5, 0.35  # an open flap reaches this far over the root of its lip, which is cut back that much from the way of its end
 LIP_GAP = 0.4  # from a lip to the cheeks over it
 LUG = 13.0  # height of the lugs to which a sill is screwed
 FLANGE, FLANGE_REACH = 4.0, 16.0  # thickness of the flanges under the feeder plate, and how far they stand out
@@ -41,7 +42,7 @@ def _y_cyl(radius, x, z, y0, y1) -> Solid:
 
 def shelf_under(cfg: SorterConfig, level: int) -> float:
     """Underside of the shelf of a level."""
-    return cfg.level_z(level) - cfg.ply
+    return cfg.level_z(level) - cfg.deck_ply
 
 
 def sill_low(cfg: SorterConfig, level: int) -> float:
@@ -50,8 +51,8 @@ def sill_low(cfg: SorterConfig, level: int) -> float:
 
 
 def joint_z(cfg: SorterConfig) -> float:
-    """Where the shell of three levels is divided: under the last flap, where the chute has narrowed."""
-    return cfg.hinge(cfg.levels - 1)[1] - 22.0
+    """Where the shell of three levels is divided: level with the window under the uppermost shelf, clear of both funnels and of the lugs."""
+    return shelf_under(cfg, 1) - 4
 
 
 def widths(cfg: SorterConfig) -> list[tuple[float, float]]:
@@ -60,8 +61,8 @@ def widths(cfg: SorterConfig) -> list[tuple[float, float]]:
     low = flap_ends(cfg, 1)[0] - 4  # of the closed flap of level 1
     out = [(top, w(1)), (low, w(1))]
     if last == 3:
-        z = joint_z(cfg)
-        out += [(low - 21, w(2)), (z + 19.5, w(2)), (z, w(3))]
+        z = cfg.hinge(2)[1]
+        out += [(low - 21, w(2)), (z - TONGUE - 1, w(2)), (z - TONGUE - 13, w(3))]
     else:
         out += [(low - 34, w(2))]
     return [*out, (0.0, w(last))]
@@ -86,10 +87,8 @@ def _cheek(cfg: SorterConfig, level: int, top: float) -> list:
 
 
 def lug_heights(cfg: SorterConfig, level: int) -> list[float]:
-    """Middle of the lugs of a sill: over its lower end, and as high as servo and crank allow."""
-    if level == 1:
-        return [sill_low(cfg, 1) + 9, cfg.hinge(1)[1] - (70 if cfg.levels == 2 else 66)]
-    return [sill_low(cfg, level) + 9, cfg.hinge(level)[1] - 13]
+    """Middle of the lugs of a sill: over its lower end, and so low that a straight key passes under its lip."""
+    return [sill_low(cfg, level) + 9, cfg.hinge(level)[1] - (79 if level == 1 else 27)]
 
 
 def _lugs(cfg: SorterConfig, level: int) -> list[tuple[int, float, float]]:
@@ -105,24 +104,26 @@ def _lug_cutter(cfg: SorterConfig, y: float, z: float) -> Solid:
 
 
 def flange_holes(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """x and y of the screws that hang the chute from the feeder plate."""
+    """x and y of the three screws that hang the chute from the feeder plate, their heads beside C4, which lies flat on the plate."""
     y, near = cfg.half_width(1) + cfg.chute_wall + 8.0, cfg.chute_near + cfg.chute_wall
-    return [(x, s * y) for x in (near - 9, cfg.hinge(1)[0] - 14) for s in (LEFT, RIGHT)]
+    return [(near - 9, -y), (cfg.hinge(1)[0] - 14, -y), (cfg.hinge(1)[0] - 1, y)]
 
 
-plate_holes = flange_holes
+def plate_holes(cfg: SorterConfig) -> list[tuple[float, float]]:
+    """The same in the machine."""
+    return [cfg.from_chute(*p) for p in flange_holes(cfg)]
 
 
-def _joint_holes(cfg: SorterConfig) -> list[tuple[float, float]]:
-    far = cfg.chute_near + 2 * cfg.chute_wall + cfg.chute_lower
-    return [(x, s * (cfg.half_width(cfg.levels) + cfg.chute_wall + 8)) for x in (far - 25, far - 9.5) for s in (LEFT, RIGHT)]
+def joint_holes(cfg: SorterConfig) -> list[tuple[float, float]]:
+    """x and y of the four screws between both shells, put in from below past the closed linkage of level 2."""
+    near = cfg.chute_near + cfg.chute_wall
+    return [(near + x, s * (cfg.half_width(2) + cfg.chute_wall + 9)) for x in (18, 63) for s in (LEFT, RIGHT)]
 
 
 def _shells(cfg: SorterConfig) -> list:
     """One shell for two levels; for three it is divided, so that each half fits the printer."""
     near, t, top, last = cfg.chute_near, cfg.chute_wall, cfg.under_plate, cfg.levels
     inner, wide = near + t, cfg.chute_far
-    slim = inner + cfg.chute_lower  # inner face of the outer wall at the bottom
     lip_x, lip_z = cfg.lip(last)
     split = joint_z(cfg) if last == 3 else None
 
@@ -133,27 +134,25 @@ def _shells(cfg: SorterConfig) -> list:
         a, b, c = _cheek(cfg, level, roof)
         edge += ([(near, sill_low(cfg, level - 1) - 0.3), (near, roof)] if level > 1 else []) + [c, b]
         edge += [a, (inner, sill_low(cfg, level) - 0.3)] if level < last else []
-    foot = [(lip_x, lip_z), (lip_x, lip_z - cfg.lip_edge), (near - 4, cfg.ramp_z(last, near - 4) - RAMP), (slim + t, cfg.ramp_z(last, slim + t) - RAMP)]
-    back = [(slim + t, split), (wide + t, split + 19.5)] if last == 3 else []
-    outer = _side([*edge, *foot, *back, (wide + t, top)]) & _front(widths(cfg), t)
-    bend = [(slim, split), (wide, split + 19.5)] if last == 3 else []
-    inside = _side([(0, cfg.ramp_z(last, 0)), (slim, cfg.ramp_z(last, slim)), *bend, (wide, top + 1), (0, top + 1)])
+    foot = [(lip_x, lip_z), (lip_x, lip_z - cfg.lip_edge), (near - 4, cfg.ramp_z(last, near - 4) - RAMP), (wide + t, cfg.ramp_z(last, wide + t) - RAMP)]
+    outer = _side([*edge, *foot, (wide + t, top)]) & _front(widths(cfg), t)
+    inside = _side([(0, cfg.ramp_z(last, 0)), (wide, cfg.ramp_z(last, wide)), (wide, top + 1), (0, top + 1)])
     inside &= _front([(top + 1, cfg.half_width(1)), *widths(cfg)[1:]], 0)
 
     hx, hz = cfg.hinge(1)
     w = cfg.half_width(1)
     adds = []
     for s in (LEFT, RIGHT):
-        y0, y1 = w, w + t + FLANGE_REACH  # flange under the feeder plate, its end towards the bed at 45 deg
-        adds.append(prism([(near - 12, s * y0), (hx + 2 + t, s * y0), (hx + 2 - FLANGE_REACH, s * y1), (near - 12, s * y1)], Plane.XY.offset(top - FLANGE), FLANGE))
+        y0, y1 = w, w + t + FLANGE_REACH  # flange under the feeder plate, one end of it on the bed
+        adds.append(prism([(near - 12, s * y0), (wide + t, s * y0), (wide + t, s * y1), (near - 12, s * y1)], Plane.XY.offset(top - FLANGE), FLANGE))
         for level in range(1, last):
             for side, y, z in _lugs(cfg, level):
                 if side == s:
                     e, root = abs(y) + 5.5, half_at(cfg, z - LUG / 2) + 1
                     adds.append(prism([(inner, s * root), (inner, s * e), (inner + 8.5, s * e), (inner + 9 + e - root, s * root)], Plane.XY.offset(z - LUG / 2), LUG))
         if split:
-            y0, y1 = cfg.half_width(last), cfg.half_width(last) + t + 13
-            adds.append(prism([(slim - 38, s * y0), (slim + t, s * y0), (slim + t, s * (y0 + t)), (slim + t - 13.5, s * y1), (slim - 38, s * y1)], Plane.XY.offset(split - JOINT), 2 * JOINT))
+            y0, y1 = cfg.half_width(2), cfg.half_width(2) + t + 15
+            adds.append(prism([(inner + 10, s * y0), (wide + t, s * y0), (wide + t, s * y1), (inner + 10, s * y1)], Plane.XY.offset(split - JOINT), 2 * JOINT))
     if adds:
         outer = outer.fuse(*adds)
     # the barrel of flap 1 turns where the outer wall would be
@@ -167,9 +166,10 @@ def _shells(cfg: SorterConfig) -> list:
         cuts.extend(_lug_cutter(cfg, y, z) for _, y, z in _lugs(cfg, level))
         cuts.extend(countersink((x, wall, z), Y) for x, z in servo_screws(cfg, level))
     cuts.extend(cyl(1.6, top - 9, top + 1, x, y) for x, y in flange_holes(cfg))
+    cuts.extend(_y_cyl(1.6, x, z, s * w - s, s * (w + t + 1)) for s, x, z in hood_screws(cfg))
     if not split:
         return [part(outer.cut(*cuts), "chute_top", "print_wall")]
-    cuts.extend(cyl(1.6, split - 9, split + 9, x, y) for x, y in _joint_holes(cfg))
+    cuts.extend(cyl(1.6, split - 9, split + 9, x, y) for x, y in joint_holes(cfg))
     body = outer.cut(*cuts)
     return [part(body & box(0, 400, -200, 200, split, 600), "chute_top", "print_wall"),
             part(body & box(0, 400, -200, 200, 0, split), "chute_lower", "print_wall")]
@@ -177,13 +177,12 @@ def _shells(cfg: SorterConfig) -> list:
 
 def _sill(cfg: SorterConfig, level: int) -> Solid:
     """Inner wall under a lip, and the lip: both one outline in (x, z), standing on its side on the printer. The lip narrows towards
-    its tip at 45 deg, under the cheeks. A nose at the lower end of the first covers the closed flap of the second."""
+    its tip at 45 deg, under the cheeks, and its root is cut back along the way of the end of the flap. A small beak at the lower end keeps what bounces
+    in the window below from the gap beside the shelf. A nose at the lower end of the first covers the closed flap of the second."""
     near, inner, w = cfg.chute_near, cfg.chute_near + cfg.chute_wall, cfg.half_width(level)
     (x, z), low = cfg.lip(level), sill_low(cfg, level)
-    root = inner if level == 1 else cfg.hinge(level)[0] - cfg.flap_barrel - 0.6
-    under = cfg.ramp_z(level, inner) - RAMP
-    points = [(near, low), (inner, low), (inner, under), *([(root, under + root - inner)] if root > inner else []), (root, cfg.ramp_z(level, root)), (x, z), (x, z - cfg.lip_edge),
-              (near, cfg.ramp_z(level, near) - RAMP)]
+    points = [(near, low), (inner, low), (inner, cfg.ramp_z(level, inner)), (x, z), (x, z - cfg.lip_edge), (near, cfg.ramp_z(level, near) - RAMP),
+              (near, low + 3), (near - 2, low + 1), (near - 2, low - 1)]
     if level + 1 < cfg.levels:  # over the edge of the next flap
         nose, tip = cfg.hinge(level + 1)[0] - cfg.flap_barrel + 0.4, flap_ends(cfg, level + 1)[1] + 0.6
         points[1:2] = [(inner, low), (inner, tip), (nose, tip), (inner, tip + 2 * (nose - inner))]
@@ -192,10 +191,31 @@ def _sill(cfg: SorterConfig, level: int) -> Solid:
         w = min(w, cfg.half_width(level + 1))
     plan = [(x, cfg.half_width(level) + 1), (near, wall), (inner, wall), (inner, w - 2.0), (inner + 6, w - 8.0)]
     body = _side(points) & prism([*plan, *((a, -b) for a, b in plan[::-1])], Plane.XY, 600)
-    body = body.solids()[0]
+    hx, hz = cfg.hinge(level)
+    body = (body - _y_cyl(flap_reach(cfg, level) + SWEEP, hx, hz, -200, 200)).solids()[0]
     for _, y, zb in _lugs(cfg, level):
         body -= Plane(origin=(near - 1, y, zb), z_dir=X) * cyl(1.6, 0, 6)
     return part(body, f"sill_{level}", "print_wall")
+
+
+def hood_screws(cfg: SorterConfig) -> list[tuple[int, float, float]]:
+    """Side, x and z of the screws of the hood."""
+    near = cfg.chute_near + cfg.chute_wall
+    return [(s, near - d, cfg.under_plate - 12) for s in (LEFT, RIGHT) for d in (20, 10)]
+
+
+def _hood(cfg: SorterConfig) -> Solid:
+    """Visor over the way out of level 1, screwed between the sides of the chute: what bounces off the ramp stays over its bin. Its lower edge clears the largest
+    ball on its way over the lip. Printed upside down, on its top."""
+    near, top, w = cfg.chute_near + cfg.chute_wall, cfg.under_plate - 0.3, cfg.half_width(1) - 0.3
+    x0, x1 = cfg.lip(1)[0] - 24.0, near - 4
+    low = cfg.ramp_z(1, x0) + 1.0 + (cfg.ball_upper + 1.8) / cos(radians(cfg.ramp_deg))
+    body = box(x0, near - 6, -w, w, top - 2.4, top) + box(x0, x0 + 2.4, -w, w, low, top)
+    for s in (LEFT, RIGHT):
+        body += box(x0, x1, *sorted((s * w, s * (w - 3))), low, top) + box(near - 26, x1, *sorted((s * w, s * (w - 6))), top - 18, top)
+    for s, x, z in hood_screws(cfg):
+        body -= _y_cyl(1.6, x, z, s * 40, s * 60) + nut_pocket((x, s * (w - 3.4), z), Y * -s, 10)
+    return part(body, "hood_visor", "print_wall")
 
 
 def _hardware(cfg: SorterConfig) -> list:
@@ -204,9 +224,12 @@ def _hardware(cfg: SorterConfig) -> list:
         for _, y, z in _lugs(cfg, level):
             out += [washer((near, y, z), -X), cap_screw((near - 0.5, y, z), X, 12), nut((near + cfg.chute_wall + 6, y, z), X)]
     for x, y in flange_holes(cfg):
-        out += bolted((x, y, cfg.feeder_plate_top), -Z, 16, grip=cfg.feeder_plate_thickness + FLANGE, flush=True)
-    for x, y in _joint_holes(cfg) if cfg.levels == 3 else ():
-        out += bolted((x, y, joint_z(cfg) + JOINT), -Z, 16, grip=2 * JOINT)
+        out += bolted((x, y, cfg.feeder_plate_top), -Z, 16, grip=cfg.feeder_plate_thickness + FLANGE)
+    w, wall = cfg.half_width(1), cfg.chute_wall
+    for s, x, z in hood_screws(cfg):
+        out += [*bolted((x, s * (w + wall), z), Y * -s, 10), nut((x, s * (w - 3.7), z), Y * -s)]
+    for x, y in joint_holes(cfg) if cfg.levels == 3 else ():
+        out += bolted((x, y, joint_z(cfg) - JOINT), Z, 16, grip=2 * JOINT)
     return out
 
 
@@ -231,10 +254,18 @@ def open_angle(cfg: SorterConfig) -> float:
 
 
 def flap_length(cfg: SorterConfig, level: int) -> float:
-    """From the hinge to the end of the sliding face: open, that of level 1 ends over the root of the lip, that of any other by the outer wall."""
+    """From the hinge to the end of the sliding face: open, that of level 1 ends over the lip, that of any other by the outer wall."""
     a, r = radians(cfg.ramp_deg), cfg.flap_barrel
     x = cfg.hinge(level)[0] - r * sin(a)  # of the sliding face, square to the hinge
-    return (x - cfg.chute_near - cfg.chute_wall - 0.5 if level == 1 else cfg.chute_far - 1.0 - x) / cos(a)
+    return (x - cfg.chute_near - cfg.chute_wall + SHINGLE if level == 1 else cfg.chute_far - 1.0 - x) / cos(a)
+
+
+TONGUE = 7.4  # length of the sliding face of the middle flap beyond its hinge, over the root of the lip
+
+
+def flap_reach(cfg: SorterConfig, level: int) -> float:
+    """Distance from the hinge to that end of the sliding face that swings to the lip."""
+    return hypot(cfg.flap_barrel, flap_length(cfg, level) if level == 1 else TONGUE)
 
 
 def flap_ends(cfg: SorterConfig, level: int) -> tuple[float, float]:
@@ -295,6 +326,8 @@ def _flap(cfg: SorterConfig, level: int) -> Compound:
     outer, width, bore = _outer(cfg, level), cfg.half_width(level) - cfg.flap_side_gap, cfg.rod_diameter / 2
     k = r * cos(radians(45))
     body = prism([(-r, 0), (-r, s * long), (t - r, s * (long - t)), (t - r, s * (2 * k - t + r)), (k, s * k), (0, 0)], Plane.XZ, width, both=True) + _y_cyl(r, 0, 0, -width, width)
+    if level > 1:
+        body += prism([(-r, 0), (-r, -TONGUE), (1 - r, -TONGUE), (0.6, -2.9), (0, 0)], Plane.XZ, width, both=True)
     shaft, pin = width - SHAFT_IN, PIN_IN - width  # inner ends
     body -= _d_shaft(bore + 0.05, D_FLAT + 0.05, shaft - SOCKET_END, width + 1)
     body -= _y_cyl(bore, 0, 0, -width - 1, pin + SOCKET_END)
@@ -366,7 +399,7 @@ def _bushings(cfg: SorterConfig) -> list:
 def build_chute(cfg: SorterConfig) -> Compound:
     levels = range(1, cfg.levels)
     chute = group("chute", [
-        group("chute_walls", [*_shells(cfg), *(_sill(cfg, level) for level in levels), group("fasteners", _hardware(cfg))]),
+        group("chute_walls", [*_shells(cfg), *(_sill(cfg, level) for level in levels), _hood(cfg), group("fasteners", _hardware(cfg))]),
         *(_flap(cfg, level) for level in levels), group("bushings", _bushings(cfg)), *(_linkage(cfg, level) for level in levels)])
     RigidJoint("mount", chute, Location((0, 0, 0)))
     for level in levels:

@@ -222,11 +222,8 @@ function model(g) {
   if (!g.spin && !(g.flap && g.flap === flap)) return g.x;
   const s = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
   if (g.spin) { const c = Math.cos(rad(spin)), n = Math.sin(rad(spin)); s[0]=c; s[1]=n; s[4]=-n; s[5]=c; }
-  else if (g.shift) { s[12] = g.shift[0]; s[14] = g.shift[1]; }  // a pushrod only moves along
-  else {  // rotate about Y through the hinge
-    const a = rad(machine.flapAngle), c = Math.cos(a), n = Math.sin(a), [x, z] = g.pivot;
-    s[0]=c; s[2]=-n; s[8]=n; s[10]=c; s[12]=x-c*x-n*z; s[14]=z+n*x-c*z;
-  }
+  else if (g.shift) s.set(g.shift, 12);  // a pushrod only moves along
+  else return multiply(rotAbout(g.pivot, machine.flapAxis, rad(machine.flapAngle)), g.x);
   return multiply(s, g.x);
 }
 function camera(W, H) {

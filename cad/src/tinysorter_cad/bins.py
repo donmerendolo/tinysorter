@@ -10,13 +10,10 @@ from math import cos, radians, sin, sqrt, tan
 
 from build123d import Axis, Edge, ExportDXF, Face, Kind, Plane, Pos, Solid, Unit, Vector, offset
 
-from .core import box, part, polygon, prism
+from .core import part, polygon, prism
 from .params import FACETS, SorterConfig
 
 BIN_LABEL = {8: "bin_45deg", 12: "bin_30deg", 16: "bin_22p5deg"}
-RIB = (52.0, 82.0)  # radii between which a locating rib lies on the shelf
-RIB_TAB = (55.0, 79.0)  # and between which it goes through the shelf
-RIB_PLAY = 0.25  # each side of a rib in the floor of its bin
 LOW_FRONT = 6.0  # the walls are down to the height of the front rim this far inside the reach of a lip
 TAB, TAB_LOW = 14.0, 8.0  # glue tabs: how far they reach, and the height at which their slanted lower edge ends
 
@@ -29,7 +26,7 @@ def bin_centers(cfg: SorterConfig, level: int) -> list[float]:
 
 def _floor(cfg: SorterConfig, count: int, inset: float = 0.0) -> list[tuple[float, float]]:
     """Corners of a floor, counter-clockwise from the back at -Y; `inset` moves every edge inwards."""
-    a, g, r = radians(180 / count), cfg.bin_gap / 2 + inset, cfg.drum_outer_radius
+    a, g, r = radians(180 / count), cfg.bin_gap / 2 + inset, cfg.bin_outer_radius
     out = sqrt(r**2 - (cfg.bin_gap / 2) ** 2)
 
     def side(x):  # y of the side at +Y
@@ -58,12 +55,11 @@ def low_from(cfg: SorterConfig, level: int) -> float:
 
 @lru_cache(maxsize=None)
 def bin_solid(cfg: SorterConfig, level: int) -> Solid:
-    """A folded bin as one solid, without its glue tabs."""
+    """A folded bin as one solid, without its glue tabs. Its floor is whole and smooth."""
     count, t = cfg.bin_counts[level - 1], cfg.cardboard
     high, low, x = cfg.wall_height(level), cfg.front_height(level), low_from(cfg, level)
     body = prism(_floor(cfg, count), Plane.XY, high) - prism(_floor(cfg, count, t), Plane.XY.offset(t), high)
     body -= prism([(x - high + low, high), (x, low), (250, low), (250, high + 1), (x - high + low, high + 1)], Plane.XZ, 200, both=True)
-    body -= box(cfg.bin_back_radius - 1, RIB[1] + RIB_PLAY, -t / 2 - RIB_PLAY, t / 2 + RIB_PLAY, -1, t + 0.2)
     return part(body, f"{BIN_LABEL[count]}_cardboard", "cardboard")
 
 
@@ -97,8 +93,6 @@ def bin_pattern(cfg: SorterConfig, level: int) -> tuple[Face, list[Edge]]:
             back = p.X < cfg.bin_back_radius + 1 and q.X < cfg.bin_back_radius + 1
             ends = [0.2 if abs(v.Y) < 1e-6 else t + 0.2 for v in (p, q)]
             face += flat([(ends[0], 0), (length - ends[1], 0), (length - ends[1], high if back else low), (ends[0], high if back else low)])
-    half = t / 2 + RIB_PLAY
-    face -= polygon([(cfg.bin_back_radius - t - 0.2, -half), (RIB[1] + RIB_PLAY, -half), (RIB[1] + RIB_PLAY, half), (cfg.bin_back_radius - t - 0.2, half)])
     out = face.clean().face()
     out.label = f"{BIN_LABEL[count]}_cardboard"
     return out, folds
@@ -113,12 +107,6 @@ def payload(cfg: SorterConfig, level: int) -> Solid:
     profile = [(300, t + 0.1), (300, low), (x, low)] + ([(top, high), (0, high)] if top > 0 else [(0, low + x * tan(radians(cfg.repose_deg)))]) + [(0, t + 0.1)]
     heap = prism(_floor(cfg, cfg.bin_counts[level - 1], t + 0.1), Plane.XY, 200) & prism(profile, Plane.XZ, 300, both=True)
     return heap.solids()[0]
-
-
-def mouth(cfg: SorterConfig, level: int) -> float:
-    """Inner width of a bin at its front corners, on the outer radius."""
-    a = radians(180 / cfg.bin_counts[level - 1])
-    return 2 * (cfg.drum_outer_radius * sin(a) - cfg.bin_gap / 2 - cfg.cardboard)
 
 
 # Laser sheets ----------------------------------------------------------------------

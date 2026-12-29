@@ -383,7 +383,7 @@ ICONS = {name: _icon(body) for name, body in {
 
 
 # Which side of a piece is up in its picture, where it is not +z: lenses point down, and what is on the electronics plate faces the drum
-UP = {"v2_camera": (0, 0, -1), "pcb_standoff": (1, 0, 0), "e_switch": (-1, 0, 0), "servo": (0, 1, 0), "pivot_shaft": (0, 1, 0), "pivot_pin": (0, 1, 0)}
+UP = {"v2_camera": (0, 0, -1), "pcb_standoff": (1, 0, 0), "e_switch": (-1, 0, 0), "usb_c_panel": (-1, 0, 0), "servo": (0, 1, 0), "pivot_shaft": (0, 1, 0), "pivot_pin": (0, 1, 0)}
 ON_THE_BARREL = ("bearing_608", "axle_shim", "nema17")  # along its tilted axis
 
 

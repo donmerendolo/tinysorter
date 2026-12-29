@@ -13,27 +13,28 @@ from build123d import Cone, Edge, Face, GeomType, Location, Plane, Pos, Rot, She
 
 from .channels import channel_center
 from .core import MID, MIN, WASHER, NUT_HEIGHT, box, cap_screw, cyl, grub_screw, nut, part, tube, washer
-from .panels import Kit, disc, facing_y, outline
+from .panels import AUX, Kit, disc, facing_y, outline
 from .params import SorterConfig, polar
 
 T = 6.0
-LENGTH, INNER, WALL, FLOOR = 185.0, 69.5, 2.0, 2.4  # of the barrel
+LENGTH, INNER, WALL, FLOOR = 200.0, 72.0, 2.0, 2.4  # of the barrel
 BODY = INNER + WALL
 # The flight leans towards the mouth by a little more than 45 deg, so that it prints without support; pieces lie in the groove
-# between it and the wall. Its depth, thickness along the barrel, slope and rise per turn
-FIN, FIN_THICK, LEAN, PITCH = 20.0, 2.8, 1.05, 62.0
+# between it and the wall. Its depth, thickness along the barrel, slope and rise per turn, and the bevel of its crest towards the mouth, so that
+# nothing wedges there
+FIN, FIN_THICK, LEAN, PITCH, BEVEL = 20.0, 3.8, 1.05, 62.0, 1.8
 
 FRONT = 114.0  # front face of the yoke that carries the drive and the rollers, along the barrel
-TRACK, TRACK_Z = 75.0, (FRONT + 1.8, FRONT + 10.2)  # radius of the rolling track and both of its ends; the gear ring follows
+TRACK, TRACK_Z = 78.0, (FRONT + 2.2, FRONT + 10.2)  # radius of the rolling track and both of its ends; the gear ring follows
 GEAR_Z = (TRACK_Z[1], TRACK_Z[1] + 7.8)
 ROLLER, CONTACT = 11.0, 55.0  # radius of a 608, and angle from the lowest line of the barrel
 THRUST_SEAT = 8.0  # depth of the pocket of the rear bearing; over it a cone of 45 deg bears on the edge of its outer ring
 REAR = THRUST_SEAT - 6.9 - (WASHER["washer"][8][1] + NUT_HEIGHT[8] + 1)  # front face of the rear yoke: washer, nut and shim to the bearing
-STRINGERS, EDGE = {-1: -26.0, 1: 40.0}, 70.0  # places beside the axis, that on the side of C4 close to the motor, and their upper edge under the axis
+STRINGERS, EDGE = {-1: -39.0, 1: 39.0}, 73.0  # places beside the axis, and their upper edge under the axis
 
 # Involute spur gears of standard proportions, 20 deg. The rollers set the distance of the axes, so the teeth carry only torque.
 MODULE, PRESSURE = 2.0, radians(20)
-TEETH, PINION = 75, 20  # pitch radii 75 and 20 mm, ratio 3.75
+TEETH, PINION = 79, 20  # pitch radii 79 and 20 mm, ratio 3.95; the root of the ring lies outside the barrel
 ADDENDUM, DEDENDUM, BACKLASH = MODULE, 1.25 * MODULE, 0.25
 AXES = MODULE * (TEETH + PINION) / 2
 FLANK = 4  # straight cuts in each flank
@@ -108,15 +109,16 @@ def _pinion(kit: Kit, axis: Plane) -> None:
 # Barrel ----------------------------------------------------------------------------
 
 def helix() -> tuple[float, float, float]:
-    """Height of the root of the flight at angle 0, its rise per turn and the radius of its crest."""
-    return FLOOR - 0.5, PITCH, INNER - FIN
+    """Height of the root of the flight at angle 0, its rise per turn and the radius of its crest. It starts so far under the floor that the whole flight
+    grows out of it: no step, and no ledge."""
+    return FLOOR - LEAN * (FIN + 0.6) - FIN_THICK, PITCH, INNER - FIN
 
 
 def _flight() -> Solid:
-    """Left-handed, from the floor to past the mouth: four ruled faces between helices, and two ends."""
+    """Left-handed, from under the floor to past the mouth: five ruled faces between helices, and two ends."""
     z, root, crest = helix()[0], INNER + 0.6, INNER - FIN
     rise = LEAN * (root - crest)
-    corners = [(root, z), (root, z + FIN_THICK), (crest, z + FIN_THICK + rise), (crest, z + rise)]
+    corners = [(root, z), (root, z + FIN_THICK), (crest + BEVEL, z + FIN_THICK + rise - LEAN * BEVEL), (crest, z + FIN_THICK + rise - LEAN * BEVEL - BEVEL), (crest, z + rise)]
     lines = [Edge.make_helix(PITCH, LENGTH - z, r, center=(0, 0, h), lefthand=True) for r, h in corners]
     sides = [Face.make_surface_from_curves(a, b) for a, b in zip(lines, lines[1:] + lines[:1])]
     ends = [Face(Wire.make_polygon([e @ k for e in lines], close=True)) for k in (0, 1)]
@@ -126,10 +128,10 @@ def _flight() -> Solid:
 @lru_cache(maxsize=1)
 def barrel() -> Solid:
     """On its back, z = 0 to the mouth. Inside with the flight and outside with the teeth are made apart and sewn along their shared
-    circles; the bevelled gear ring is one tooth sector cut by the cone and rotated 75 times instead of intersecting all teeth at once."""
+    circles; the bevelled gear ring is one tooth sector cut by the cone and rotated once for every tooth instead of intersecting all teeth at once."""
     z0, z1 = TRACK_Z
     z2, z_cone = GEAR_Z[1], z0 - (TRACK - BODY)
-    inside = cyl(BODY, 0, LENGTH) - cyl(INNER, FLOOR, LENGTH + 1) + (_flight() & cyl(INNER + 0.6, 0, LENGTH))
+    inside = cyl(BODY, 0, LENGTH) - cyl(INNER, FLOOR, LENGTH + 1) + (_flight() & cyl(INNER + 0.6, FLOOR - 0.5, LENGTH))
     # pocket of the rear bearing, and the cone that covers it
     r, seat = ROLLER + 0.1, THRUST_SEAT
     inside += cyl(r + 2.4, 0, seat + 1) + Pos(0, 0, seat + 1) * Cone(r + 2.4, 3, r - 0.6, align=(MID, MID, MIN))
@@ -200,15 +202,16 @@ def _cradle(kit: Kit, f: Plane) -> None:
     def deep(z, height):  # distance under the axis of a height over the plate
         return at(z, 0).Z / f.x_dir.Z - height / f.x_dir.Z
 
-    foot, other = STRINGERS[1] + 9, 9 - STRINGERS[-1]
-    low, high = deep(REAR - T, 5), 119.0
-    rear = kit.board("yoke_rear", T, _square(f, REAR - T), [(15, -15), (15, 15), (-60, other), (12 - low, other), (-low, other - 8), (-low, -foot), (-60, -foot)])
-    front = kit.board("yoke_front", T, _square(f, FRONT - T), [(-38, -75), (-38, 75), (-48, 83), (-62, 83), (-90, other), (-high, other), (-high, -foot), (-90, -foot), (-62, -83), (-48, -83)])
-    front.cuts.append(disc(TRACK + 4.5))
-
+    foot = other = STRINGERS[1] + 9
     a = radians(CONTACT)
+    side, down = (TRACK + ROLLER) * sin(a), (TRACK + ROLLER) * cos(a)  # of the front rollers
+    low, high = deep(REAR - T, 5), AXES + 24
+    rear = kit.board("yoke_rear", T, _square(f, REAR - T), [(15, -15), (15, 15), (-60, other), (12 - low, other), (-low, other - 8), (-low, -foot), (-60, -foot)])
+    front = kit.board("yoke_front", T, _square(f, FRONT - T), [(11 - down, -side - 4), (11 - down, side + 4), (1 - down, side + 12), (-13 - down, side + 12), (-93, other), (-high, other), (-high, -foot), (-93, -foot), (-13 - down, -side - 12), (1 - down, -side - 12)])
+    front.cuts.append(disc(BODY + 3))
+
     for s in (-1, 1):  # both front rollers
-        kit.axle(front, at(FRONT, (TRACK + ROLLER) * cos(a), s * (TRACK + ROLLER) * sin(a)), f.z_dir)
+        kit.axle(front, at(FRONT, down, s * side), f.z_dir)
     _pinion(kit, kit.motor("helical_nema17", front, at(FRONT - T - 1, AXES), f.x_dir))
 
     # The rear bearing is pushed against its shim and needs nothing in front of it
@@ -225,28 +228,31 @@ def _cradle(kit: Kit, f: Plane) -> None:
         p, q = [at(REAR, d, y) for d in (EDGE, d1)], [at(FRONT - T, d, y) for d in (EDGE, d2)]
         toe = q[1].X - 8
         stringer = kit.board("stringer", T, facing_y(f.origin.Y + y + T / 2), [(v.X, v.Z) for v in (p[0], p[1], Vector(p[1].X, 0, 0), Vector(toe, 0, 0), q[1], q[0])])
-        stringer.zip_tie(at(55, 0).X, 30)
+        stringer.zip_tie(at(60, 0).X, 30)
         kit.join(rear, stringer, *p, tabs=(9,), screws=(25,))
         kit.join(front, stringer, *q, tabs=(14, 50), screws=(32,))
-        kit.join(kit.plate, stringer, (p[1].X, f.origin.Y + y, 0), (toe, f.origin.Y + y, 0), screws=FEET[s])
+        kit.join(kit.plate, stringer, (p[1].X, f.origin.Y + y, 0), (toe, f.origin.Y + y, 0), screws=FEET, slot=5)
+        for x in SPARE:
+            stringer.drill((p[1].X + x, stringer.plane.origin.Y, 14), AUX)
 
 
-FEET = {-1: (20, -20), 1: (20, -38)}  # screws of each stringer into the feeder plate, clear of the beams
+FEET = (16, 60)  # screws of each stringer into the feeder plate: all on one half of it, clear of the beams
+SPARE = (38, 82)  # and free M3 holes over them
 
 
 def cradle(cfg: SorterConfig) -> Kit:
     """All but the barrel, which takes the longest to build and which nothing that is cut depends on."""
     return _cradle_cached(
-        cfg.c3_drop, cfg.c4_bearing, cfg.c3_bearing, cfg.helical_heading, cfg.helical_tilt,
+        cfg.c3_drop, cfg.chute_angle, cfg.c4_at, cfg.c3_bearing, cfg.helical_heading, cfg.helical_tilt,
         cfg.helical_lip_z, cfg.helical_lip_radius, cfg.helical_lip_side,
         cfg.feeder_plate_thickness, cfg.dry_fit, cfg.deck_ply,
     )
 
 
 @lru_cache(maxsize=None)
-def _cradle_cached(c3_drop, c4_bearing, c3_bearing, heading, tilt, lip_z, lip_radius, lip_side, plate_t, dry_fit, deck_ply) -> Kit:
+def _cradle_cached(c3_drop, chute_angle, c4_at, c3_bearing, heading, tilt, lip_z, lip_radius, lip_side, plate_t, dry_fit, deck_ply) -> Kit:
     cfg = SorterConfig(
-        c3_drop=c3_drop, c4_bearing=c4_bearing, c3_bearing=c3_bearing, helical_heading=heading,
+        c3_drop=c3_drop, chute_angle=chute_angle, c4_at=c4_at, c3_bearing=c3_bearing, helical_heading=heading,
         helical_tilt=tilt, helical_lip_z=lip_z, helical_lip_radius=lip_radius, helical_lip_side=lip_side,
         feeder_plate_thickness=plate_t, dry_fit=dry_fit, deck_ply=deck_ply,
     )

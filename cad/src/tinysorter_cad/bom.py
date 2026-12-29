@@ -37,7 +37,7 @@ ESTIMATE = ("All prices are rough estimates [E] in EUR, VAT included, for generi
 EUR_2020_PER_M, EUR_SAW_CUT = 4.9, 0.4  # shops that cut to length charge for every piece
 EUR_FASTENER = {"cap": (0.05, 0.10, 0.35), "csk": (0.05, 0.10), "button": (0.05, 0.09), "grub": (0.04, 0.08), "nut": (0.02, 0.04, 0.10),
                 "locknut": (0.04, 0.08), "tnut": (0.08, 0.12), "washer": (0.01, 0.02, 0.05), "penny": (0.02, 0.04)}  # M3, M5, M8
-EUR_BED = {3: 2.0, 6: 3.2}  # laser-grade birch, 400 x 300 mm by thickness, cutting not included
+EUR_BED = 3.2  # laser-grade birch, 400 x 300 x 6 mm, cutting not included
 EUR_OFFCUT, EUR_BLANK = 0.5, 0.35  # for a coupon, and of corrugated board, 400 x 300 mm
 EUR_FILAMENT_PER_KG = {"PLA": 15.0, "PETG": 16.0}
 
@@ -47,12 +47,15 @@ SPARED = {"flanged_bushing", "bearing_608", "axle_shim", "pcb_standoff", "pivot_
 
 PETG = {  # printed parts that must not creep, and why
     "bottom_journal": "clamp load, and it carries the whole drum", "top_journal": "clamp load, and the torque of the motor", "shelf_hub": "clamp load on the shaft",
+    "shelf_clamp_ring": "clamp load of six screws", "bin_clip": "a press fit that must not creep",
     "bottom_bearing_housing": "carries the bearing of the whole drum", "top_bearing_housing": "sits under the motor",
     "flap_panel": "its thin D-shaped socket carries the torque of the servo", "drive_pinion": "teeth and grub screw beside a warm motor: 100 % solid",
 }
 # How each print lies on the bed, in words: `PRINT_ORIENTATION` in analysis.py has the same as vectors, and a test measures that none needs support
 ON_THE_BED = {
-    "bottom_journal": "upside down, on the face that carries the shelf", "top_journal": "upright", "shelf_hub": "flange on the bed",
+    "bottom_journal": "upside down, on the face that carries the shelf", "top_journal": "upright", "shelf_hub": "upside down, flange on the bed",
+    "shelf_clamp_ring": "flat", "bin_clip": "upside down, on its T: all of them in one go", "hood_visor": "upside down, on its top",
+    "switch_guard": "as it stands on the plate", "buck_clip": "upside down",
     "bottom_bearing_housing": "as it stands, foot on the bed", "top_bearing_housing": "as it hangs, floor on the bed",
     "chute_top": "on its outer wall", "chute_lower": "on its outer wall", "sill": "standing on end", "flap_panel": "standing on end, with a brim",
     "servo_standoff": "standing on end", "helical_barrel": "standing on its closed back", "drive_pinion": "teeth on the bed, hub up",
@@ -83,11 +86,12 @@ BOUGHT = {
     "v2_c3": ("Channel C3 of Sorter V2, printed set", V2, 7.5, "print the unmodified V2 files: stator, rotor, 3 dovetail adapters, camera lamp and mast, about 0.5 kg. The stator is 240 mm wide: it needs a 256 mm bed"),
     "v2_c4": ("Channel C4 of Sorter V2, printed set", V2, 7.5, "print the unmodified V2 files: stator, finned rotor, camera lamp and mast, about 0.5 kg. The stator is 240 mm wide: it needs a 256 mm bed"),
     "v2_camera": ("USB camera module OV9732, 720p, with 2 m lead", V2, 10.0, "one over C3 and one over C4. Whether C4 needs 1080p, 2K or 4K instead is open until bench test B4: do not buy that one yet"),
-    "e_psu": ("Certified external power supply 24 V 120 W", ELECTRONICS, 45.0, "Mean Well GST120A24-R7B class, 167 × 67 × 35 mm. Strapped on whole: never open it, and never save on it"),
+    "e_psu": ("Certified external power supply 24 V 120 W", ELECTRONICS, 45.0, "Mean Well GST120A24-R7B class, 167 × 67 × 35 mm. Stands whole in its birch cradle: never open it, and never save on it"),
     "e_skr_pico": ("BTT SKR Pico, 4 axes, TMC2209 on board", ELECTRONICS, 30.0, "helix, C3, C4 and drum. Runs the RP2040 firmware of Sorter V2; its one servo pin drives the flap of the machine with two levels"),
     "e_pca9685": ("PCA9685 servo board", ELECTRONICS, 4.0, "on I²C, for the two servos of three levels"),
     "e_buck_servo": ("24 V to 6 V converter, 5 A", ELECTRONICS, 4.0, "for the servos alone. Set it to 6 V before you connect one"),
     "e_switch": ("Rocker switch KCD1, 19.2 × 13 mm cutout", ELECTRONICS, 1.0, "the master switch in the +24 V lead: take one rated 6 A or more at 24 V DC"),
+    "usb_c_panel": ("USB-C feedthrough, D-type flange 26 × 31 mm", ELECTRONICS, 4.0, "Neutrik NAUSB class or a generic one: Ø24 mm hole and two M3 screws. A short lead goes on to the SKR Pico"),
 }
 V2_PRINT_G = {"v2_c3": 500, "v2_c4": 500}  # [E], and not on our own bed
 
@@ -104,12 +108,11 @@ EXTRA = {
     "e_ferrules": ("Bootlace ferrules, 0.25–1.5 mm²", ELECTRONICS, 3.0, 1, "set", "on every strand in a screw terminal; needs a crimping tool", "skr_pico|buck_servo_6v"),
     "guard": ("Clear guard with interlock switch", CONSUMABLES, 25.0, 1, "set", "a must before a classroom, or anybody under age, uses the machine", "post"),
     "c_glue": ("Wood glue", CONSUMABLES, 3.0, 1, "pcs", "tabs of the cardboard bins; nothing else in the machine is glued", "bin_.*"),
-    "c_ties": ("Nylon zip ties 2.5 × 100 mm, 100 pcs", CONSUMABLES, 2.0, 1, "pack", "wires, both feeder boards, servo converter; two or three joined go round the power supply", "electronics_plate|stringer|c3_stand_.*"),
+    "c_ties": ("Nylon zip ties 2.5 × 100 mm, 100 pcs", CONSUMABLES, 2.0, 1, "pack", "for wires alone: supply and converter have holders of their own", "electronics_plate|stringer|c3_stand_.*"),
     "c_tape": ("PTFE or UHMW-PE tape, 25 mm wide", CONSUMABLES, 1.5, 1, "m", "only where pieces hang: on lips and flaps", r"flap_panel_\d|sill_\d"),
     "c_threadlocker": ("Medium blue threadlocker", CONSUMABLES, 3.0, 1, "pcs", "set screws of coupler, pinion, cranks and collars. Not on nylon locknuts, and keep it off the prints", "jaw_coupler|crank_arm|rod_collar|drive_pinion"),
 }
-LOOSE = {"calibration_3mm": ("shelf_half", "loose tool, cut first: fits of every 3 mm sheet"),
-         "calibration_6mm": ("yoke_.*|stringer|c3_stand_.*|stand_key", "loose tool, cut first: fits of every 6 mm sheet")}
+LOOSE = {"calibration_6mm": ("shelf_half|yoke_.*|stringer|c3_stand_.*|stand_key|psu_cradle_.*", "loose tool, cut first: fits of every sheet")}
 NEAR = {**{key: (kinds, "not in the model: marked is where it goes") for key, (*_, kinds) in EXTRA.items()}, **LOOSE}
 HEADS = {"cap": "socket head", "csk": "countersunk", "button": "button head", "grub": "grub screw", "nut": "hexagon nut", "locknut": "locknut, nylon ring",
          "tnut": "T-nut for 2020 slot", "washer": "flat washer, DIN 125", "penny": "wide washer, DIN 9021"}
@@ -122,7 +125,6 @@ PACKS = (
     ("M5 T-nuts for slot 6, bag of 100", "m5_tnut", 8.0, 100, "Roll-in or hammer nuts; both fit"),
     ("M3 assortment of cap screws, nuts and washers, 500 pcs or more", r"m3_cap_\d+|m3_nut|m3_washer", 12.0, None, "Check that it has enough M3 × 12 and × 16, and 100 washers"),
     ("Corrugated board, sheet of 1200 × 800 mm", "bin_.*", 1.6, 8, "Eight blanks of 400 × 300 mm each. Single wall, 3 mm or thinner"),
-    ("Birch 3 mm, full sheet of 1220 × 2440 mm", r"birch_3mm_\d", 38.0, 24, "Pays only for several machines"),
     ("Birch 6 mm, full sheet of 1220 × 2440 mm", r"birch_6mm_\d", 60.0, 24, "Pays only for several machines"),
 )
 # Further cuts, as the rows that then cost nothing: (name, rows, adult-only prototype, note). The certified power supply is never one of them
@@ -209,7 +211,7 @@ def _sheet_rows(cfg: SorterConfig, count: Counter) -> list[dict]:
             continue
         if count[name] != len(faces):
             raise ValueError(f"{name}: {len(faces)} pieces cut, {count[name]} in the machine")
-        rows.append(_row(BIRCH, name, f"{name}.dxf", 1, EUR_BED[t], "×", spec, f"one bed of 400 × 300 mm, {t} mm birch plywood",
+        rows.append(_row(BIRCH, name, f"{name}.dxf", 1, EUR_BED, "×", spec, f"one bed of 400 × 300 mm, {t} mm birch plywood",
                          file=f"{name}.dxf", thickness_mm=t, net_m2=round(area, 4), beds=1))
     return rows
 
@@ -264,8 +266,7 @@ def variant_bom(cfg: SorterConfig, sorter: Compound | None = None, ids: list[tup
         "eur": total("total_eur"), "order_eur": total("order_eur"),
         "eur_by_category": {c: total("total_eur", [r for r in rows if r["category"] == c]) for c in CATEGORIES},
         "extrusion_m": round(sum(r.get("total_m", 0) for r in rows), 3),
-        "birch_beds": {str(t): sum(r.get("beds", 0) for r in rows if r.get("thickness_mm") == t) for t in (3, 6)},
-        "birch_net_m2": {str(t): round(sum(r["net_m2"] for r in rows if r.get("thickness_mm") == t), 3) for t in (3, 6)},
+        "birch_beds": sum(r.get("beds", 0) for r in rows), "birch_net_m2": round(sum(r["net_m2"] for r in rows if "thickness_mm" in r), 3),
         "bin_blanks": sum(r["qty"] for r in rows if r["category"] == BINS),
         "printed_g": {p: round(sum(r["grams_each"] * r["qty"] for r in rows if r.get("filament") == p)) for p in EUR_FILAMENT_PER_KG},
         "v2_print_g": sum(r.get("print_g", 0) for r in rows),
@@ -302,16 +303,17 @@ def metrics(cfg: SorterConfig, sorter: Compound, bom: dict) -> dict[str, str]:
             "Top of the feeder plate, mm": f"{cfg.feeder_plate_top:.0f}", "Lip of the mini helix, mm": f"{cfg.feeder_plate_top + lip(cfg).Z:.0f}",
             "All bins filled, L": f"{litres:.1f}", "Flaps with a fixed servo": f"{cfg.levels - 1}",
             "Our prints [E]": f"{own} g, {own / GRAMS_PER_HOUR:.0f} h", "V2 prints, C3 and C4 [E]": f"{t['v2_print_g']} g, {t['v2_print_g'] / GRAMS_PER_HOUR:.0f} h",
-            "Birch beds of 400 × 300 mm": f"{t['birch_beds']['3']} of 3 mm, {t['birch_beds']['6']} of 6 mm", "2020 extrusion, m": f"{t['extrusion_m']:.2f}",
+            "Birch beds of 400 × 300 × 6 mm": f"{t['birch_beds']}", "2020 extrusion, m": f"{t['extrusion_m']:.2f}",
             "Used, exact count [E]": f"{t['eur']:.0f} €", "Order, with spares [E]": f"{t['order_eur']:.0f} €", "Order in packs and kits [E]": f"{bom['packs']['pack_eur']:.0f} €"}
 
 
 def full_bom(variants: dict[str, dict]) -> dict:
     """Both machines, and what the third level changes."""
-    low, high = ({r["id"]: r for r in v["rows"]} for v in variants.values())
+    pair = [next(v for name, v in variants.items() if PRESETS[name].levels == n) for n in (2, 3)]
+    low, high = ({r["id"]: r for r in v["rows"]} for v in pair)
     none = {"qty": 0}
     rows = [{"id": k, "name": (high.get(k) or low[k])["name"], "qty": n} for k in dict.fromkeys([*high, *low]) if (n := high.get(k, none)["qty"] - low.get(k, none)["qty"])]
-    eur = [v["totals"]["order_eur"] for v in variants.values()]
+    eur = [v["totals"]["order_eur"] for v in pair]
     return {"version": version("tinysorter-cad"), "estimate": ESTIMATE, "print_g_per_hour": GRAMS_PER_HOUR, "variants": variants,
             "delta": {"order_eur": round(eur[1] - eur[0], 2), "rows": rows}}
 
@@ -346,7 +348,7 @@ def summary(pages: dict[str, tuple[dict, dict]]) -> str:
     for name, (v, _) in pages.items():
         t, k = v["totals"], v["packs"]
         lines += [f"{name}: used {t['eur']:.2f}, order {t['order_eur']:.2f}, packs and kits {k['pack_eur']:.2f}, after further cuts {k['further_eur']:.2f} EUR [E]",
-                  f"  2020 extrusion  {t['extrusion_m']:.2f} m", f"  birch beds      {t['birch_beds']['3']} of 3 mm, {t['birch_beds']['6']} of 6 mm",
+                  f"  2020 extrusion  {t['extrusion_m']:.2f} m", f"  birch beds      {t['birch_beds']} of 6 mm",
                   f"  bin blanks      {t['bin_blanks']}", f"  printed         {t['printed_g']['PLA']} g PLA, {t['printed_g']['PETG']} g PETG, and {t['v2_print_g']} g of V2 parts",
                   f"  small hardware  {t['small_hardware']['used']} used, {t['small_hardware']['order']} to order"]
     return "\n".join(lines)

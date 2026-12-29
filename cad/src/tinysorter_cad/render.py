@@ -19,8 +19,8 @@ from .assembly import build_sorter, sub
 from .channels import channel_center
 from .chute import crank_pin, servo_axis
 from .core import MATERIALS, box, leaves, part
-from .drum import FLAG_R, shaft_z, top_bearing_z
-from .electronics import BUCK, PICO, PLATE, PSU, SERVOS, SWITCH, plate_face
+from .drum import FLAG_AT, FLAG_R, shaft_z, top_bearing_z
+from .electronics import BUCK, PICO, PLATE, PSU, SERVOS, SWITCH, USB, plate_face
 from .export import edge_segments, laser_sheets
 from .params import PRESETS, VIEW_ANGLES, SorterConfig
 
@@ -267,12 +267,12 @@ def detail_drive(name: str, path: Path) -> Path:
     callout(low, v, (FLAG_R, -8, cfg.base_top + 14), "index_sensor on the\near of the housing", (150, 420))
     callout(low, v, (0, 0, shaft_z(cfg)[0] + 14), "2020 shaft in its journal", (600, 90))
 
-    v = View((10, 0, cfg.base_top + 12), 52, 38, 190)
+    v = View((10, 0, cfg.base_top + 14), -42, 4, 170)
     seat, = shoot([*near(frame, "base_cross_beam", "corner_bracket"), *near(drive, "bottom_bearing_housing", "bearing_6204", "index_sensor.*", "t_slot_screw", "m3_.*", "m5_.*"),
                    *near(drum, "bottom_journal")], [v])
-    callout(seat, v, (0, -FLAG_R, cfg.base_top + 26), "index flag: one pulse a turn", (900, 90))
-    callout(seat, v, (FLAG_R, 0, cfg.base_top + 14), "5 mm optical slot", (200, 860))
-    callout(seat, v, (0, 35, cfg.base_top + 9), "two M5 into T-nuts,\nnothing drilled", (980, 860))
+    callout(seat, v, (FLAG_R * cos(radians(FLAG_AT)), FLAG_R * sin(radians(FLAG_AT)), cfg.base_top + 24), "index flag: one pulse a turn", (300, 90))
+    callout(seat, v, (FLAG_R, 0, cfg.base_top + 14), "5 mm optical slot", (960, 860))
+    callout(seat, v, (0, -35, cfg.base_top + 9), "two M5 into T-nuts,\nnothing drilled", (230, 860))
 
     v = View((0, 0, top - 10), 52, 24, 230)
     head, = shoot([*_cut(plate, box(-300, 300, -300, 0, 0, 800)), *near(frame, "gantry_beam"), *drive, *near(drum, "top_journal", "coupling_shaft", "shaft_2020")], [v])
@@ -285,23 +285,24 @@ def detail_drive(name: str, path: Path) -> Path:
 def detail_chute(name: str, path: Path) -> Path:
     """How a piece falls into every level, and what moves the flaps."""
     cfg = PRESETS[name]
-    x, tiles = cfg.chute_x, []
+    # Drawn in the frame of the chute, so the whole machine is turned back by its angle
+    x, tiles, back = (cfg.chute_near + cfg.chute_far) / 2, [], Location((0, 0, 0), (0, 0, -cfg.chute_angle))
     for level in range(1, cfg.levels + 1):
         last = level == cfg.levels
         size = cfg.ball_lower if last else cfg.ball_upper
-        solids = list(leaves(build_sorter(cfg, cfg.index_deg(level), None if last else level)))
-        shown = [s for s in solids if s.kind.startswith(("bin_", "shelf_", "chute_", "sill_", "flap_panel", "feeder_plate", "pivot", "C4_stator"))]
+        solids = list(leaves(build_sorter(cfg, cfg.index_deg(level), None if last else level), back))
+        shown = [s for s in solids if s.kind.startswith(("bin_", "shelf_", "chute_", "sill_", "hood_visor", "flap_panel", "feeder_plate", "pivot", "C4_stator"))]
         v = View((x - 70, 0, cfg.under_plate / 2 + 20), -90, 0, cfg.under_plate * 1.2)
         behind = box(-10, 400, 0, 300, 0, 800)  # seen from -Y, so that the drum is on the left
-        path_ = ball_path(cfg, level, size)
+        path_ = [(back * Pos(*p)).position for p in ball_path(cfg, level, size)]
         image, = shoot([*_cut(shown, behind), *balls(path_, size, 5)], [v])
         z = cfg.level_z(level) + cfg.front_height(level)
         callout(image, v, (cfg.lip(level)[0], 0, cfg.lip(level)[1]), f"{cfg.rim_clearance:g} over the rim", (300, round(v.pixel((0, 0, z))[1]) - 90))
         dimension(image, v, (cfg.drum_outer_radius, 0, 20), (cfg.chute_near, 0, 20), f"{cfg.chute_drum_clearance:g} to the drum", (0, 40))
         tiles.append((f"Level {level}: \u00d8{size:.0f} ball, " + ("every flap closed" if last else f"flap {level} open"), image))
 
-    solids = list(leaves(build_sorter(cfg, cfg.index_deg(1))))
-    chute = [s for s in solids if s.kind.startswith(("chute_", "sill_", "flap_panel", "servo", "pushrod", "crank_arm", "pivot", "rod_collar", "flanged", "m3_"))
+    solids = list(leaves(build_sorter(cfg, cfg.index_deg(1)), back))
+    chute = [s for s in solids if s.kind.startswith(("chute_", "sill_", "hood_visor", "flap_panel", "servo", "pushrod", "crank_arm", "pivot", "rod_collar", "flanged", "m3_"))
              and s.center().X > cfg.drum_outer_radius - 25 and s.center().Z < cfg.feeder_plate_top]
     middle = (x, 0, (cfg.hinge(1)[1] + 60) / 2 + 20)
     v = View(middle, 52, 14, cfg.under_plate * 1.12)
@@ -332,7 +333,7 @@ def detail_feeder(path: Path) -> Path:
     sorter = build_sorter(cfg, 0.0)
     feeder, plate = list(leaves(sub(sorter, "feeder"))), near(leaves(sub(sorter, "frame")), "feeder_plate_.*")
     helix = list(leaves(next(c for c in sub(sorter, "feeder").children if c.label == "mini_helical"), sub(sorter, "feeder").location))
-    here = Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * mini.place(cfg)
+    here = Location((0, 0, cfg.feeder_plate_top)) * mini.place(cfg)
     tilted, turn = here * mini.tube_frame(cfg).location, cfg.helical_heading
 
     def at(x, y, z):  # along the barrel; x is up
@@ -345,13 +346,12 @@ def detail_feeder(path: Path) -> Path:
     v1 = named("Isometric", (10, 0, top + 140), 620)
     v2 = named("Top", (10, 0, top), 560)
     all_, above = shoot([*feeder, *plate, *motor], [v1, v2])
-    c3, c4 = (channel_center(cfg, n) + Vector(cfg.chute_x, 0, top) for n in ("C3", "C4"))
+    c3, c4 = (channel_center(cfg, n) + Vector(0, 0, top) for n in ("C3", "C4"))
     callout(all_, v1, at(mini.INNER, 0, mini.LENGTH), "mini_helical: fill here", (250, 90))
     callout(all_, v1, tuple(c4 + Vector(0, 119, 40)), "C4, on the plate", (960, 900))
     callout(all_, v1, tuple(c3 + Vector(0, 119, 30)), f"C3, {cfg.c3_drop:.0f} higher", (1040, 180))
     dimension(above, v2, tuple(c3), tuple(c4), f"{(Vector(c3.X, c3.Y) - Vector(c4.X, c4.Y)).length:.1f}")
-    dimension(above, v2, tuple(c4), (cfg.chute_x, 0, top), "117.1")
-    callout(above, v2, (cfg.chute_x, 0, top), "outlet over the chute", (260, 930))
+    callout(above, v2, (*cfg.from_chute((cfg.chute_near + cfg.chute_far) / 2, 0), top), f"C4 drops into the chute,\nturned by {cfg.chute_angle:g}°", (260, 930))
 
     half = here * box(-600, 300, 0 + cfg.helical_lip_side, 400, -10, 420)  # cut along the barrel
     v = View(at(0, 0, mini.LENGTH / 2), turn - 90, 0, 330)
@@ -379,7 +379,7 @@ def detail_feeder(path: Path) -> Path:
     stand = [s.moved(tilted.inverse()) for s in barrel]
     v = View((0, 0, 75), 52, 38, 350)
     alone, = shoot([*stand, part(box(-110, 110, -110, 110, -1, 0), "bed", "feeder")], [v])
-    callout(alone, v, (mini.INNER, 0, mini.LENGTH), "\u00d8143 \u00d7 185, one print, no support", (600, 60))
+    callout(alone, v, (mini.INNER, 0, mini.LENGTH), f"Ø{2 * mini.BODY:.0f} × {mini.LENGTH:.0f}, one print, no support", (600, 60))
     tiles = [("Helix, C3 and C4 over the plate", all_), ("From above", above), ("Cut along the barrel, with a \u00d840 ball", long), ("Section through the teeth", mesh),
              ("Cradle and 3 \u00d7 608, barrel lifted out", cradle), ("The barrel as it prints, on a bed of 220 \u00d7 220", alone)]
     return sheet("Feeder: mini helix, C3 and C4, the same on both machines  (mm)", tiles, path)
@@ -398,8 +398,8 @@ def detail_electronics(path: Path) -> Path:
 
         v = View(at(PLATE[0] / 2, PLATE[1] / 2), 0, 0, 370)
         image, = shoot(units, [v])
-        for (u, w), text, spot in ((PSU, "power_supply 24 V 120 W,\nstrapped on whole", (250, 60)), (SWITCH, "power_switch", (420, 950)), (PICO, "SKR Pico", (960, 950)),
-                                   (BUCK, "24 to 6 V", (1050, 60)), *([(SERVOS, "PCA9685", (760, 60))] if cfg.levels == 3 else [])):
+        for (u, w), text, spot in ((PSU, "power_supply 24 V 120 W,\nwhole, in its cradle", (250, 60)), (SWITCH, "power_switch", (420, 950)), (PICO, "SKR Pico", (960, 940)),
+                                   (BUCK, "24 to 6 V", (1080, 420)), (USB, "USB-C", (1050, 60)), *([(SERVOS, "PCA9685", (760, 60))] if cfg.levels == 3 else [])):
             callout(image, v, at(u, w, 20), text, spot)
         dimension(image, v, at(0, 0), at(PLATE[0], 0), f"{PLATE[0]:.0f}", (0, 25))
         tiles.append((f"{name}, seen from the drum", image))

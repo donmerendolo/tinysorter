@@ -4,19 +4,23 @@ Parametric 3D model of the desktop sorter, written in Python with build123d. It 
 [ADR 0003](../docs/adr/0003-desktop-compact-architecture.md). Nothing has been built yet: every number here is calculated `[C]` on
 the solids or estimated `[E]`, none is measured.
 
-| | `desktop_2lvl` | `desktop_3lvl` |
+| | `desktop_3lvl` (default) | `desktop_2lvl` |
 |---|---|---|
-| Bins, from the top level down | 8 + 16 = 24 | 8 + 12 + 16 = 36 |
-| Frame, width × depth | 455 × 395 mm | 470 × 395 mm |
-| Over all, flaps closed | 465 × 395 × 612 mm | 483 × 395 × 722 mm |
-| Top of the feeder plate / lip of the mini helix | 320 / 486 mm | 430 / 596 mm |
-| Largest ball, wide levels / lowest level | Ø64 / Ø40 mm | Ø64 / Ø40 mm |
-| Flaps with a fixed servo | 1 | 2 |
-| Empty mass | 10.6 kg | 11.7 kg |
-| Parts: used / to order / in packs and kits `[E]` | 391 / 410 / 398 € | 425 / 443 / 431 € |
+| Bins, from the top level down | 8 + 12 + 16 = 36 | 8 + 16 = 24 |
+| Frame, width × depth | 500 × 395 mm | 500 × 395 mm |
+| Over all, flaps closed | 512 × 395 × 767 mm | 512 × 395 × 650 mm |
+| Top of the feeder plate / lip of the mini helix | 471 / 641 mm | 354 / 524 mm |
+| Largest ball through the chute, wide levels / lowest level | Ø64 / Ø40 mm | Ø64 / Ø40 mm |
+| Flaps with a fixed servo | 2 | 1 |
+| Empty mass | 13.0 kg | 11.6 kg |
+| Birch beds of 400 × 300 × 6 mm | 10 | 8 |
+| Parts: used / to order / in packs and kits `[E]` | 441 / 457 / 449 € | 404 / 422 / 414 € |
 
 LEGO goes into the mini helix, which pours it into C3, then C4, then the chute. A flap sends each piece to one level, and the drum
 turns the right bin to the chute. No cable, sensor or actuator turns with the drum.
+
+The chute, with C4 over it, is turned by 8° (`chute_angle`) towards +Y, which leaves the -Y half of the plate to a barrel of Ø148 × 200 mm at 30°. Its outer
+wall is flat from top to bottom, and it narrows across only: 110, 70 and 50 mm. The hole in the plate shows the shaft alone: no sill, no bin.
 
 ## Quick start
 
@@ -43,7 +47,8 @@ uv run pytest -q --cache-clear    # builds all solids again
 uv run pytest -q --exact          # no fast prefilters, only the exact kernel
 ```
 
-The build cache notices a change in any geometry source. `--no-build-cache` skips it.
+The build cache notices a change in any geometry source. It also keeps what `analysis.py` measured on single shapes (thinnest walls, overhangs, volumes that two solids
+share), and drops that when `analysis.py` changes too. `--no-build-cache` skips all of it.
 
 ## Viewer
 
@@ -75,22 +80,28 @@ CSV and the packs worth buying. It works offline. `bom.json` has the same rows w
 - **Used** is the exact count. **Order** adds a fifth to screws, nuts, washers and small bearings and rounds up to packs. **Packs and kits** is the
   same order bought as sets.
 - Prices are estimates `[E]` in euros with VAT, without shipping or tools. The V2 parts are counted at 500 g each `[E]`.
-- **Certified external 24 V 120 W PSU — NEVER on any cost-cut list!** It is strapped on whole, and nobody opens, cuts or replaces it.
+- **Certified external 24 V 120 W PSU — NEVER on any cost-cut list!** It stands whole in a birch cradle, held by two end boards and a bar in front, without a zip tie. Nobody opens, cuts or replaces it.
 - Both cameras are listed as OV9732 (720p). Bench test B4 decides whether C4 needs 1080p, 2K or 4K: do not buy that one yet.
 
 ## Laser-cut parts
 
-Each machine has its own folder with the DXFs: `birch_3mm_*`, `birch_6mm_*`, one `bin_*_cardboard` for each bin size, and two coupons. All are in
+Each machine has its own folder with the DXFs: `birch_6mm_*`, one `bin_*_cardboard` for each bin size, and one coupon. All birch is 6 mm thick. All are in
 millimetres, fit a bed of 400 × 300 mm and already include half the kerf. Do not mix the folders.
 
-1. **Cut `calibration_3mm.dxf` and `calibration_6mm.dxf` first**, from the same sheets and with the same settings as the machine. The tab has to go into its slot by hand
-   without play, and an M3 nut has to drop into the T-slot.
-2. If a fit is off, set `ply`, `deck_ply`, `kerf`, `dry_fit` or `joint_fit` in `params.py` and build again.
+1. **Cut `calibration_6mm.dxf` first**, from the same sheet and with the same settings as the machine. The tab has to go into its slot by hand
+   without play, an M3 nut has to drop into the T-slot, and one printed `bin_clip` has to press into its slot and stay there.
+2. If a fit is off, set `deck_ply`, `kerf`, `dry_fit`, `joint_fit` or `clip_fit` in `params.py` and build again.
 3. Fold and glue one cardboard bin of each size before you cut the rest. Board thicker than 3 mm does not fit.
+
+No hole in birch is countersunk: screws have socket or button heads on washers. The free Ø3.2 mm holes are for what you add later. The slot for cables in the feeder plate
+lies outside the drum.
+
+Every shelf lies on a printed flange of Ø116 mm and is clamped by a ring on top of it with six M5 × 20. A `bin_clip` between any two bins keeps them from sliding out or
+around; lift a bin by 5 mm to take it out.
 
 ## Printed parts
 
-Every part of ours prints without supports and fits a bed of 220 × 220 mm; `bom.html` says how each one lies on the bed and which need PETG. Drum, housings, flaps and pinion must be PETG:
+Every part of ours prints without supports and fits a bed of 220 × 220 mm; `bom.html` says how each one lies on the bed and which need PETG. Drum, clips, housings, flaps and pinion must be PETG:
 PLA creeps under a clamp and beside a warm motor.
 
 C3 and C4 are the unmodified STLs of Sorter V2 and only envelopes here. Their 240 mm stator needs a bed of 256 mm.
@@ -115,11 +126,14 @@ look at the viewer. None of this replaces a prototype.
 
 ## Known limits
 
+- **What C4 lets through is less than the chute takes.** Between its finned rotor and the edge of the opening only a ball of about Ø47 mm falls straight down; the Ø64 mm are
+  those of the chute, checked from below C4.
 - **Friction, bounce and jams are not modelled.** The ball checks only prove that there is room along an assumed path.
-- **Each level is served at its own drum angle**: −22.5°, −15° and −11.25° for bin 1 of 8, 12 and 16. The firmware has to turn the drum for each.
+- **Each level is served at its own drum angle**: −14.5°, −7° and −3.25° for bin 1 of 8, 12 and 16, which is `chute_angle` less half a bin. The firmware has to turn the drum for each.
 - **Many "5:1" gearboxes are 5.18:1.** Set the steps for each turn from the data sheet, and home on the index sensor, which gives one pulse a turn.
 - **The motor margin assumes half of the holding torque** while moving, and loose LEGO at 0.26 kg/L `[E]`.
 - **The boards are envelopes** with the usual hole patterns. Measure yours before you cut `electronics_plate`.
+- **The edges of ramps, sills and flaps are blades on purpose**, down to 0.5 mm at their tips: nothing can rest on them.
 - **The master switch is made for thin panels.** In 6 mm birch its clips do not hold: add a drop of hot glue from behind.
 - **A 1×15 beam falls 80 mm from C3 to C4**, less than its length. Test it; the stand of C3 can also be built for 100 mm (`c3_drop`).
 

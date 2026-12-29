@@ -1,6 +1,7 @@
 """Every dimension that drives the model, in millimetres and degrees.
 
-World frame: the drum axis is +Z through the origin, the desk is z = 0 and the drop chute stands on the +X side.
+World frame: the drum axis is +Z through the origin, the desk is z = 0 and the drop chute stands on the +X side, turned by `chute_angle`
+about the drum axis. Everything of the chute is drawn in a frame of its own, in which it points along +X.
 Levels count from the top: level 1 is the wide one right under C4, and the last one has no flap.
 
 Heights are derived from the bottom up. Between two levels there has to be room for the largest ball that a level takes
@@ -15,7 +16,7 @@ BIN_COUNTS = (8, 12, 16)  # 45, 30 and 22.5 deg
 FACETS = {8: 2, 12: 1, 16: 1}  # flat pieces of the front wall of a bin
 # Height of the walls and of the front rim, by number of levels, top first. The rim is low so that a piece only has to pass over
 # that much; behind it LEGO heaps up at its angle of repose
-HEIGHTS = {2: ((98.0, 39.0), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.0, 35.0))}
+HEIGHTS = {2: ((98.0, 38.5), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.0, 35.0))}
 
 # Azimuth and elevation of the camera, in degrees, for the viewer, BOM thumbnails and every render.
 # 90 deg looks from +Y (open bin bay, chute on left, electronics tucked right), 0 deg from +X (chute side),
@@ -28,25 +29,27 @@ class SorterConfig:
     bin_counts: tuple[int, ...] = (8, 16)  # one entry per level, top first
 
     # Sheet and fits
-    ply: float = 3.0
-    deck_ply: float = 6.0
+    deck_ply: float = 6.0  # the only birch there is
     cardboard: float = 3.0  # thickest corrugated board that fits; thinner flute only adds play
-    joint_fit: float = 0.15  # clearance per side in tab-and-slot joints
-    dry_fit: float = 0.08  # and in those of the stand and the cradle
+    joint_fit: float = 0.15  # clearance per side in the seam of a shelf
+    dry_fit: float = 0.08  # in tab-and-slot joints
+    clip_fit: float = 0.05  # and per side of a bin clip, a press fit in its slot
     kerf: float = 0.15  # laser kerf width, compensated in the DXF only
 
     # Drum
     drum_outer_radius: float = 190.0
     bin_back_radius: float = 42.0
-    bin_gap: float = 0.1  # between neighbouring bins of the thickest board
-    hub_radius: float = 40.0  # of the flange that a shelf hangs from, inside the ring of bins
-    journal_top: float = 31.5  # from the lower bearing to the lowest shelf: 0.6 mm over the washers of the clamp
+    clip_stop: float = 3.5  # radial depth of the stop of a bin clip, between the bins and the rim of the shelf
+    bin_gap: float = 2.4  # between neighbouring bins of the thickest board, for the fin of a clip
+    hub_radius: float = 58.0  # of the flange under a shelf
+    journal_top: float = 34.0  # from the lower bearing to the lowest shelf
 
-    # Chute
+    # Chute, in its own frame
+    chute_angle: float = 8.0  # about the drum axis, towards the side of C4
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
     chute_lower: float = 50.0  # inside, over the 22.5 deg bins
-    chute_middle: float = 70.0  # inside, over the 30 deg bins
+    chute_middle: float = 70.0  # inside, over the 30 deg bins, and the depth all the way down: the outer wall is flat
     chute_entry: float = 110.0  # width in Y under C4 and of the ramp of level 1
     ramp_deg: float = 38.0  # slope of every ramp, lip and open flap
     rim_clearance: float = 4.0  # from the bins that pass below to a lip
@@ -64,7 +67,8 @@ class SorterConfig:
     # Frame
     ext: float = 20.0
     feet: float = 10.0
-    frame_half: float = 187.5  # centre line of the posts, but for those at +X
+    frame_half: float = 187.5  # centre line of the posts along Y
+    frame_x: tuple[float, float] = (-217.5, 282.5)  # both outer faces along X
     feeder_plate_thickness: float = 6.0
 
     # Bearings 6204-ZZ
@@ -92,18 +96,18 @@ class SorterConfig:
     # V2 envelopes
     channel_od: float = 240.0
     channel_height: float = 69.0
-    outlet: float = 44.0  # half the side of the square outlet of C4
     c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
-    c4_bearing: float = 138.6  # from the drop point to C4, and from C4 to C3: both channels stay over the plate
-    c3_bearing: float = 180.0
+    c4_at: tuple[float, float] = (143.0, 53.0)  # axis of C4 in the frame of the chute
+    c4_exit: float = -25.0  # and the bearing of the middle of its exit there: all of the 44 deg drop into the shaft
+    c3_bearing: float = 196.0  # from C4 to C3, in the machine: both channels stay over the plate
 
     # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
     # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps and the edges of the plate
-    helical_heading: float = 148.0
-    helical_tilt: float = 26.5
-    helical_lip_z: float = 166.0  # at the 80 mm drop; it goes up with C3
-    helical_lip_radius: float = 106.0
-    helical_lip_side: float = 50.0
+    helical_heading: float = 166.0
+    helical_tilt: float = 30.0
+    helical_lip_z: float = 170.0  # at the 80 mm drop; it goes up with C3
+    helical_lip_radius: float = 109.0
+    helical_lip_side: float = 64.5
 
     def __post_init__(self):
         if len(self.bin_counts) not in HEIGHTS:
@@ -136,8 +140,8 @@ class SorterConfig:
         return HEIGHTS[self.levels][level - 1][1]
 
     def index_deg(self, level: int) -> float:
-        """Drum angle that puts bin 1 of a level square under the chute; at 0 deg a wall of every level points there."""
-        return -self.bin_angle(level) / 2
+        """Drum angle that puts bin 1 of a level square under the chute; at 0 deg a wall of every level points along +X."""
+        return self.chute_angle - self.bin_angle(level) / 2
 
     # Heights, from the desk up -------------------------------------------------
 
@@ -154,7 +158,7 @@ class SorterConfig:
         """x and z of the tip of the lip: it ends just inside the front wall of the bin, all across the ramp."""
         n = self.bin_counts[level - 1]
         facet = radians(180 / n / FACETS[n])
-        inner = self.drum_outer_radius * cos(facet) - self.cardboard
+        inner = self.bin_outer_radius * cos(facet) - self.cardboard
         half = self.half_width(level)
         x = (inner - half * sin(facet)) / cos(facet) if FACETS[n] == 2 else inner
         return x - 0.8, self.level_z(level) + self.front_height(level) + self.rim_clearance + self.lip_edge
@@ -166,13 +170,13 @@ class SorterConfig:
     def level_z(self, level: int) -> float:
         """Top of the shelf on which the bins of a level stand."""
         if level == self.levels:
-            return self.bottom_bearing_z + self.journal_top + self.ply
+            return self.bottom_bearing_z + self.journal_top + self.deck_ply
         x, z = self.lip(level + 1)
         flap = level + 1 < self.levels
         ball = (self.ball_upper if flap else self.ball_lower) + 0.4
         slope = radians(self.ramp_deg)
         gap = (self.drum_outer_radius - x) * tan(slope) + ball / cos(slope) + (1.0 if flap else 0.0)
-        return ceil(z + gap) + self.ply
+        return ceil(z + gap) + self.deck_ply
 
     def hinge(self, level: int) -> tuple[float, float]:
         """x and z of the pivot of a flap. That of level 1 is at the top of its ramp by the outer wall, and the closed flap hangs from
@@ -188,9 +192,9 @@ class SorterConfig:
 
     @property
     def under_plate(self) -> float:
-        """The largest ball rolls down the ramp of level 1 under the edge of the outlet of C4, which lies on the plate."""
-        edge = self.ramp_z(1, self.chute_x - self.outlet) + 1.0 + (self.ball_upper + 0.6) / cos(radians(self.ramp_deg))
-        return ceil(max(edge - self.feeder_plate_thickness, self.hinge(1)[1] + 5.2))  # and the hub of the crank turns under it
+        """The largest ball rolls down the ramp of level 1 under the edge of the feeder plate, which closes everything on this side of the shaft."""
+        edge = self.ramp_z(1, self.chute_near + self.chute_wall) + 1.0 + (self.ball_upper + 0.6) / cos(radians(self.ramp_deg))
+        return ceil(max(edge, self.hinge(1)[1] + 5.2))  # and the hub of the crank turns under it
 
     @property
     def feeder_plate_top(self) -> float:
@@ -204,31 +208,27 @@ class SorterConfig:
         return self.drum_outer_radius + self.chute_drum_clearance
 
     @property
-    def chute_depth(self) -> float:
-        """Inside, along X, down to the last flap."""
-        return self.chute_middle if self.levels == 3 else self.chute_lower
-
-    @property
     def chute_far(self) -> float:
-        """Inner face of the outer wall."""
-        return self.chute_near + self.chute_wall + self.chute_depth
+        """Inner face of the outer wall, flat from top to bottom."""
+        return self.chute_near + self.chute_wall + self.chute_middle
 
     @property
-    def chute_x(self) -> float:
-        """Where C4 drops its pieces: over the middle of the narrow chute, on both machines."""
-        return self.chute_near + self.chute_wall + self.chute_lower / 2
+    def bin_outer_radius(self) -> float:
+        """Reach of the bins; the stops of the clips stand between them and the rim of the shelf."""
+        return self.drum_outer_radius - self.clip_stop
 
-    @property
-    def frame_x(self) -> tuple[float, float]:
-        """Both outer faces of the frame along X."""
-        return -self.frame_half - self.ext / 2, 257.5 if self.levels == 2 else self.chute_far + self.chute_wall + 0.5
+    def from_chute(self, x: float, y: float) -> tuple[float, float]:
+        """A point of the plan of the chute, in the machine."""
+        c, s = cos(radians(self.chute_angle)), sin(radians(self.chute_angle))
+        return x * c - y * s, x * s + y * c
 
     @property
     def frame_y(self) -> float:
         return self.frame_half + self.ext / 2
 
 
-PRESETS = {"desktop_2lvl": SorterConfig(bin_counts=(8, 16)), "desktop_3lvl": SorterConfig(bin_counts=(8, 12, 16))}
+# The first one is what the pages open with
+PRESETS = {"desktop_3lvl": SorterConfig(bin_counts=(8, 12, 16)), "desktop_2lvl": SorterConfig(bin_counts=(8, 16))}
 
 
 def polar(radius: float, angle_deg: float) -> tuple[float, float]:

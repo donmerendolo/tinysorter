@@ -2,12 +2,14 @@
 
 import gc
 import io
+import os
 import pickle
 import shutil
 import sys
 import time
 from functools import lru_cache
 from hashlib import sha256
+from importlib.metadata import version
 from pathlib import Path
 
 import build123d
@@ -32,7 +34,7 @@ _USE_BUILD_CACHE = True
 
 def _source_digest(paths) -> str:
     h = sha256()
-    h.update(f"{sys.version}|{build123d.__version__}|".encode())
+    h.update(f"{sys.version}|{build123d.__version__}|{version('manifold3d')}|".encode())
     for p in sorted(paths, key=lambda x: x.name):
         h.update(p.name.encode())
         h.update(p.read_bytes())
@@ -202,6 +204,33 @@ def _unpack_roots(blob: bytes) -> list[list[Compound]]:
     return [[unpack_node(meta) for meta in roots] for roots in trees_meta]
 
 
+MEASURES = (analysis._MIN_WALL_CACHE, analysis._UNSUPPORTED_CACHE, analysis._COMMON)
+
+
+def _numbered(roots_list) -> dict:
+    """The shapes of a bundle by their order in it, which is the same in every run."""
+    return {s: i for i, s in enumerate(dict.fromkeys(s.wrapped.TShape() for roots in roots_list for root in roots for s in core.leaves(root)))}
+
+
+def _load_measures(path: Path, roots_list) -> None:
+    """What `analysis.py` measured on these very shapes in an earlier run. The file is keyed on the sources of the geometry and on `analysis.py`."""
+    if path.exists():
+        shapes = list(_numbered(roots_list))
+        for cache, stored in zip(MEASURES, pickle.loads(path.read_bytes()), strict=True):
+            cache.update({(*(shapes[i] for i in who), *rest): value for (who, rest), value in stored.items()})
+
+
+def _save_measures(path: Path, roots_list) -> None:
+    number, out = _numbered(roots_list), []
+    for cache, shapes in zip(MEASURES, (1, 1, 2), strict=True):  # a key starts with one shape, or with two
+        out.append({(tuple(number[k] for k in key[:shapes]), key[shapes:]): v for key, v in cache.items() if all(k in number for k in key[:shapes])})
+    known = pickle.loads(path.read_bytes()) if path.exists() else [{}] * len(out)
+    if any(new.keys() - old.keys() for new, old in zip(out, known, strict=True)):
+        part = path.with_suffix(f".{os.getpid()}.part")
+        part.write_bytes(pickle.dumps([{**old, **new} for new, old in zip(out, known, strict=True)], -1))
+        part.replace(path)
+
+
 def _find_barrel(roots_list: list[list[Compound]]) -> Solid | None:
     for roots in roots_list:
         for root in roots:
@@ -225,7 +254,7 @@ def build_once():
     orig_gear = mini_helical.gear
     orig_parts = assembly._parts
     orig_build_feeder = feeder.build_feeder
-    orig_laser_sheets = export.laser_sheets
+    orig_laser_sheets, orig_birch = export.laser_sheets, export.birch
 
     def _barrel(_):
         return orig_barrel()
@@ -244,6 +273,7 @@ def build_once():
 
     low, high = PRESETS["desktop_2lvl"], PRESETS["desktop_3lvl"]
     bundle_path = CACHE_DIR / f"presets_bundle_{geom_tag}.pickle"
+    measures_path = CACHE_DIR / f"measures_{geom_tag}_{_source_digest([SRC_DIR / 'analysis.py'])}.pickle"
 
     @lru_cache(maxsize=None)
     def load_bundle(_):
@@ -252,6 +282,7 @@ def build_once():
         else:
             blob = _cached_bytes(bundle_path, lambda: _pack_roots([list(orig_parts(low)), list(orig_parts(high))]))
             roots = _unpack_roots(blob)
+            _load_measures(measures_path, roots)
         bundle_barrel[0] = _find_barrel(roots)
         return tuple(roots[0]), tuple(roots[1])
 
@@ -279,3 +310,7 @@ def build_once():
     assembly._parts = get_parts
     feeder.build_feeder = lambda cfg: get_tree("feeder", cfg)
     analysis.laser_sheets = export.laser_sheets = once(orig_laser_sheets, CACHE_DIR, geom_tag)
+    export.birch = once(orig_birch, CACHE_DIR, geom_tag)
+    yield
+    if _USE_BUILD_CACHE and bundle_barrel[0] is not None:
+        _save_measures(measures_path, load_bundle(None))

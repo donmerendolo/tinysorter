@@ -1,10 +1,11 @@
 """Engineering numbers measured on the solids themselves."""
 
+from copy import copy
 from dataclasses import dataclass
 from math import acos, ceil, cos, pi, radians, sin, tan
 
 import numpy as np
-from build123d import BoundBox, Compound, GeomType, Location, Plane, Shape, Solid, Vector, Vertex
+from build123d import Axis, BoundBox, Compound, GeomType, Location, Plane, Shape, Solid, Vector, Vertex
 from nanocct.Bnd import Bnd_OBB
 from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Surface
@@ -46,6 +47,8 @@ _LOCAL_PROPS: dict = {}  # TopoDS_TShape -> (volume, cog_np3, inertia_np3x3)
 _UNSUPPORTED_CACHE: dict = {}  # (TShape, local_up_key, above) -> list
 _MIN_WALL_CACHE: dict = {}  # (TShape, step) -> (thickness, local_spot_np3)
 _IS_VALID: dict = {}  # TopoDS_TShape -> bool
+_OBB: dict = {}  # TopoDS_TShape -> its box, turned as it is tightest
+_COMMON: dict = {}  # (TShape, TShape, placement of the second in the first, exact) -> mm3
 _BOXES: dict = {}  # (TopoDS_TShape, placement) -> (x0, y0, z0, x1, y1, z1)
 
 
@@ -104,10 +107,13 @@ class _Meet:
 
 def _tight(shape, more: float):
     """A box that is turned with the shape, `more` mm larger on each side. A board that leans has a very large upright
-    one. A nanometre less, and two boards that lie flat on each other are apart."""
-    b = Bnd_OBB()
-    BRepBndLib.AddOBB_s(shape.wrapped, b, False, False, False)
-    return Bnd_OBB(gp_Pnt(b.Center()), gp_Dir(b.XDirection()), gp_Dir(b.YDirection()), gp_Dir(b.ZDirection()),
+    one. A nanometre less, and two boards that lie flat on each other are apart. It is measured once for every shape and moved along."""
+    key, move = shape.wrapped.TShape(), shape.wrapped.Location().Transformation()
+    if key not in _OBB:
+        _OBB[key] = Bnd_OBB()
+        BRepBndLib.AddOBB_s(shape.wrapped.Located(TopLoc_Location()), _OBB[key], False, False, False)
+    b = _OBB[key]
+    return Bnd_OBB(gp_Pnt(b.Center()).Transformed(move), *(gp_Dir(d).Transformed(move) for d in (b.XDirection(), b.YDirection(), b.ZDirection())),
                    *(max(half + more, 0) for half in (b.XHSize(), b.YHSize(), b.ZHSize())))
 
 
@@ -219,13 +225,42 @@ def _placed_manifold(solid: Shape, cache: dict):
     return val
 
 
+def _as_one(manifolds):
+    """Solids that share no volume, as one mesh; None if the kernel does not take it."""
+    if not manifolds:
+        return None
+    verts, tris, n = [], [], 0
+    for one in manifolds:
+        mesh = one.to_mesh64()
+        verts.append(np.asarray(mesh.vert_properties)[:, :3])
+        tris.append(np.asarray(mesh.tri_verts) + n)
+        n += len(verts[-1])
+    body = _m3d.Manifold(_m3d.Mesh64(vert_properties=np.concatenate(verts), tri_verts=np.concatenate(tris).astype(np.uint64)))
+    return body if body.status() == _m3d.Error.NoError else None
+
+
+def filled(solid: Shape, probes) -> bool:
+    """Is there material in all of every probe? They lie apart. Told by the meshes, whose flat faces are exact, or by the kernel."""
+    probes = list(probes)
+    if not EXACT_OCCT and _m3d is not None:
+        _warm_meshes([solid, *probes])
+        cache: dict = {}
+        body, many = _placed_manifold(solid, cache), [_placed_manifold(p, cache) for p in probes]
+        if body is not None and None not in many and all((m - body).volume() <= 1e-3 for m in many):
+            return True
+    whole = sum(p.volume for p in probes)
+    return abs(common_volume(solid, Compound(children=[copy(p) for p in probes])) - whole) <= 1e-4 * whole
+
+
 def _candidate_pairs(boxes_a, boxes_b, self_mode: bool = False):
     """Vectorized AABB broadphase returning index pairs whose boxes overlap by more than -1e-6 mm."""
+    if self_mode:
+        boxes_b = boxes_a
     na, nb = len(boxes_a), len(boxes_b)
     if not na or not nb:
         return []
     a = np.asarray(boxes_a, dtype=np.float64)
-    b = a if self_mode else np.asarray(boxes_b, dtype=np.float64)
+    b = np.asarray(boxes_b, dtype=np.float64)
     m = -1e-6
     hit = (
         (a[:, None, 0] <= b[None, :, 3] + m) & (b[None, :, 0] <= a[:, None, 3] + m)
@@ -238,6 +273,15 @@ def _candidate_pairs(boxes_a, boxes_b, self_mode: bool = False):
 
 
 def _check_overlap(a: Shape, box_a, b: Shape, box_b, meet: _Meet, mf_cache: dict, tolerance: float) -> float:
+    """Volume in common. Two solids that lie to each other as two others of the same shapes did share the same."""
+    ma, mb = _trsf_mat34(a), _trsf_mat34(b)
+    key = (a.wrapped.TShape(), b.wrapped.TShape(), EXACT_OCCT, (np.round(ma[:, :3].T @ np.column_stack((mb[:, :3], mb[:, 3] - ma[:, 3])), 7) + 0.0).tobytes())
+    if key not in _COMMON:
+        _COMMON[key] = _measure_overlap(a, box_a, b, box_b, meet, mf_cache)
+    return _COMMON[key]
+
+
+def _measure_overlap(a: Shape, box_a, b: Shape, box_b, meet: _Meet, mf_cache: dict) -> float:
     if not EXACT_OCCT and _m3d is not None:
         ma = _placed_manifold(a, mf_cache)
         mb = _placed_manifold(b, mf_cache)
@@ -254,6 +298,10 @@ def interferences(first, second, tolerance: float = 1e-3) -> list[tuple[str, str
     pairs = _candidate_pairs([b for _, b in first_b], [b for _, b in second_b])
     if not pairs:
         return []
+    return _overlaps(first_b, second_b, pairs, tolerance)
+
+
+def _overlaps(first_b, second_b, pairs, tolerance: float) -> list[tuple[str, str, float]]:
     use_m3d = not EXACT_OCCT and _m3d is not None
     if use_m3d and len(pairs) > 25:
         obb_a = {i: _tight(first_b[i][0], -1e-6) for i in {p[0] for p in pairs}}
@@ -278,19 +326,7 @@ def self_interferences(parts, tolerance: float = 1e-3) -> list[tuple[str, str, f
     """Overlaps among the solids of one set."""
     boxed = _boxes(parts)
     pairs = _candidate_pairs([b for _, b in boxed], (), self_mode=True)
-    if not pairs:
-        return []
-    if not EXACT_OCCT and _m3d is not None:
-        needed = {boxed[i][0] for i, _ in pairs} | {boxed[j][0] for _, j in pairs}
-        _warm_meshes(needed)
-    meet, mf_cache, found = _Meet(), {}, []
-    for i, j in pairs:
-        a, box_a = boxed[i]
-        b, box_b = boxed[j]
-        volume = _check_overlap(a, box_a, b, box_b, meet, mf_cache, tolerance)
-        if volume > tolerance:
-            found.append((a.label, b.label, volume))
-    return found
+    return _overlaps(boxed, boxed, pairs, tolerance) if pairs else []
 
 
 class StaticSet:
@@ -400,6 +436,11 @@ class StaticSet:
             ) if bbs else np.empty((0, 4, 2), dtype=np.float64)
             z0_arr = np.array([bb[2] for bb in bbs], dtype=np.float64)
             z1_arr = np.array([bb[5] for bb in bbs], dtype=np.float64)
+        # What stands still is one body, and so is what turns: one Boolean for every angle. Only if they share anything are the pairs looked at
+        fixed = np.nonzero(rz_hit.any(axis=0))[0].tolist() if valid_m else []
+        self._ensure_static(fixed)
+        still = [m for j in fixed if (m := self.mf_cache[id(self.boxed[j][0])]) is not None]
+        whole = _as_one(still), _as_one([m0 for _, m0 in valid_m])
         found = []
         for angle in angles_deg:
             loc = Location((0, 0, 0), (0, 0, angle)) if angle else None
@@ -410,6 +451,9 @@ class StaticSet:
             if not valid_m:
                 continue
             c, s_ang = cos(radians(angle)), sin(radians(angle))
+            rot = np.array([[c, -s_ang, 0.0, 0.0], [s_ang, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], dtype=np.float64)
+            if len(still) == len(fixed) and None not in whole and (whole[1].transform(rot) ^ whole[0]).volume() <= 1e-4:
+                continue
             r2 = np.array([[c, -s_ang], [s_ang, c]], dtype=np.float64)
             rot_xy = corners_xy @ r2.T
             mn = rot_xy.min(axis=1)
@@ -423,7 +467,6 @@ class StaticSet:
             pairs = list(zip(*np.nonzero(hit)))
             if not pairs:
                 continue
-            rot = np.array([[c, -s_ang, 0.0, 0.0], [s_ang, c, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]], dtype=np.float64)
             rot_m: dict = {}
             self._ensure_static({j for _, j in pairs})
             for ii, j in pairs:
@@ -466,24 +509,26 @@ def clearance(first, second, search: float = 40.0) -> float:
 
 
 def clearance_to_faces(solids, target_face_boxes, search: float = 40.0) -> float:
-    """Exact smallest distance from `solids` to a prefiltered list of `(face, box)` pairs, up to `search` mm."""
+    """Exact smallest distance from `solids` to a prefiltered list of `(face, box)` pairs, up to `search` mm. Taken between the faces
+    whose boxes are that close, so, as with `clearance`, only `interferences` notices a face that is buried in a solid."""
     boxed = _boxes(solids)
     if not boxed or not target_face_boxes:
-        return search
-    ubox = (
-        min(b[0] for _, b in boxed), min(b[1] for _, b in boxed), min(b[2] for _, b in boxed),
-        max(b[3] for _, b in boxed), max(b[4] for _, b in boxed), max(b[5] for _, b in boxed),
-    )
-    near_t = [f for f, fb in target_face_boxes if not _apart(fb, ubox, search)]
-    if not near_t:
         return search
     builder = BRep_Builder()
     comp_a, comp_b = TopoDS_Compound(), TopoDS_Compound()
     builder.MakeCompound(comp_a)
     builder.MakeCompound(comp_b)
-    for s, _ in boxed:
-        builder.Add(comp_a, s.wrapped)
-    for f in near_t:
+    near_t = {}
+    for s, box_s in boxed:
+        some = [(f, fb) for f, fb in target_face_boxes if not _apart(fb, box_s, search)]
+        for g, box_g in _boxes(s.faces()) if some else ():
+            touched = [f for f, fb in some if not _apart(fb, box_g, search)]
+            if touched:
+                builder.Add(comp_a, g.wrapped)
+                near_t.update((id(f), f) for f in touched)
+    if not near_t:
+        return search
+    for f in near_t.values():
         builder.Add(comp_b, f.wrapped)
     ext = BRepExtrema_DistShapeShape(comp_a, comp_b)
     if ext.IsDone() and ext.NbSolution() > 0:
@@ -640,13 +685,15 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
 # Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed. What belongs to the
 # barrel is tilted with it: see `print_up`
 PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
-    "bottom_journal": (0, 0, -1), "top_journal": (0, 0, 1), "shelf_hub": (0, 0, 1),
+    "bottom_journal": (0, 0, -1), "top_journal": (0, 0, 1), "shelf_hub": (0, 0, -1),
+    "shelf_clamp_ring": (0, 0, 1), "bin_clip": (0, 0, -1), "hood_visor": (0, 0, -1), "switch_guard": (1, 0, 0), "buck_clip": (-1, 0, 0),
     "bottom_bearing_housing": (0, 0, 1), "top_bearing_housing": (0, 0, 1),
     "chute_top": (-1, 0, 0), "chute_lower": (-1, 0, 0), "servo_standoff": (0, 1, 0),
     **{f"{kind}_{level}": (0, 1, 0) for kind in ("sill", "flap_panel") for level in (1, 2)},
     "helical_barrel": (0, 0, 1), "drive_pinion": (0, 0, -1),
 }
 TILTED = ("helical_barrel", "drive_pinion")  # given along the axis of the barrel
+OF_THE_CHUTE = ("chute_", "sill_", "flap_panel_", "servo_standoff", "hood_visor")  # and in the frame of the chute
 STEEPEST = -0.71  # 45 deg, with a little room for rounding; 1 deg more on the facets of curved faces
 BRIDGED_BORE = 4.0  # radius of a level hole that any printer closes without support
 
@@ -665,11 +712,7 @@ def unsupported(solid: Shape, up, above: float = 0.8) -> list[tuple[str, float, 
     key = (solid.wrapped.TShape(), tuple(round(float(v), 5) for v in local_up), round(above, 4))
     if key not in _UNSUPPORTED_CACHE:
         local = Solid(solid.wrapped.Located(TopLoc_Location()))
-        if float(np.abs(local_up).max()) > 0.9999:
-            ax = int(np.argmax(np.abs(local_up)))
-            b = local.bounding_box(optimal=False)
-            floor = float(tuple(b.min)[ax] if local_up[ax] > 0 else -tuple(b.max)[ax]) + above
-        elif key[0] in _BASE_MESH:
+        if key[0] in _BASE_MESH:  # not a loose box: that of a helix reaches below what is left of it
             verts = _BASE_MESH[key[0]][0].astype(np.float64)
             floor = float((verts @ local_up).min()) + above
         else:
@@ -740,7 +783,9 @@ def unsupported(solid: Shape, up, above: float = 0.8) -> list[tuple[str, float, 
 
 def print_up(cfg: SorterConfig, solid: Shape) -> Vector:
     up = Vector(*PRINT_ORIENTATION[solid.kind])
-    return tilted_frame(cfg).moved(Location((cfg.chute_x, 0, cfg.feeder_plate_top))).z_dir * up.Z if solid.kind in TILTED else up
+    if solid.kind in TILTED:
+        return tilted_frame(cfg).z_dir * up.Z
+    return up.rotate(Axis.Z, cfg.chute_angle) if solid.kind.startswith(OF_THE_CHUTE) else up
 
 
 def printed(cfg: SorterConfig, sorter: Compound) -> list[Shape]:
@@ -749,8 +794,10 @@ def printed(cfg: SorterConfig, sorter: Compound) -> list[Shape]:
 
 
 def print_size(solid: Shape, up: Vector) -> tuple[float, float, float]:
-    """Width, depth and height on the print bed."""
-    here = solid.moved(Plane(origin=(0, 0, 0), z_dir=up).location.inverse())
+    """Width, depth and height on the print bed, with the sides of the solid's own frame along those of the bed."""
+    to_own = solid.location.inverse() * Location((0, 0, 0))
+    own_up = Vector(*(to_own * Location(tuple(up))).position) - Vector(*to_own.position)
+    here = solid.located(Location()).moved(Plane(origin=(0, 0, 0), z_dir=own_up).location.inverse())
     return tuple(round(v, 1) for v in here.bounding_box().size)
 
 
@@ -793,14 +840,14 @@ def _resample(points, step: float) -> list[Vector]:
 
 
 def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
-    """Centre of a ball that falls down the middle of what the closed flaps leave free, rolls down the ramp of a level, open flap and
+    """Centre of a ball, in the machine, that falls down the middle of what the closed flaps leave free, rolls down the ramp of a level, open flap and
     lip in one line, tips over the lip and drops to the floor of its bin."""
     r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
     near = cfg.chute_near + cfg.chute_wall
     lines = [min((near + cfg.hinge(1)[0] - cfg.flap_barrel) / 2, cfg.chute_far - r)]
     if last:  # past the closed flap of the middle level into the narrow end
         left = near if cfg.levels == 2 else cfg.hinge(level - 1)[0] + cfg.flap_barrel
-        lines.append((left + near + cfg.chute_lower) / 2)
+        lines.append((left + cfg.chute_far) / 2)
     x_tip, z_tip = cfg.lip(level)
     rise = 0.0 if last else 1.0  # of the sliding face of a flap over the line of the lip
     tip, normal = Vector(x_tip, 0, z_tip + rise), Vector(-sin(a), 0, cos(a))
@@ -819,7 +866,7 @@ def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0)
     path += [Vector(path[-1].X, 0, on_ramp(path[-1].X)), edge]
     path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
     path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
-    return _resample(path, step)
+    return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)
 
 
 def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 3.0) -> list[Vector]:
@@ -834,7 +881,7 @@ def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 3.0) -
     path = [inside(mini.LENGTH - 12, r + 2), lip + over * (r + 1)]
     path += [lip + (over * cos(a) + Vector(1, 0, 0) * sin(a)).normalized() * (r + 1) for a in (radians(9 * k) for k in range(11))]
     path.append(Vector(path[-1].X, path[-1].Y, channel_center(cfg, "C3").Z + 18 + r))
-    where = Location((cfg.chute_x, 0, cfg.feeder_plate_top)) * mini.place(cfg)
+    where = Location((0, 0, cfg.feeder_plate_top)) * mini.place(cfg)
     return [(where * Location(tuple(p))).position for p in _resample(path, step)]
 
 

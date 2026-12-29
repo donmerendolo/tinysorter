@@ -10,13 +10,14 @@ from random import Random
 
 from build123d import Axis, Circle, Edge, Face, Location, Plane, Pos, Solid, Vector, Wire, extrude
 
-from .core import LENGTHS, NUT_HEIGHT, WASHER, bolted, box, cap_screw, countersink, csk_screw, cyl, nut, part, polygon, tube, washer
+from .core import LENGTHS, NUT_HEIGHT, WASHER, bolted, box, button_screw, cap_screw, cyl, nut, part, polygon, tube, washer
 from .params import SorterConfig
 
 CORNER, ROOT = 2.5, 1.0  # radii of outer corners and of inside corners
 TAB = 14.0
-NUT_AT = 6.0  # depth of the captured nut below the edge of its board
-SCREW = {3: 12, 6: 16, 9: 20}  # M3 length by the thickness it goes through
+NUT_AT = 7.0  # depth of the captured nut below the edge of its board: an M3 x 16 over a washer fills it with 0.1 mm to spare
+SCREW = {6: 16}  # M3 length by the thickness it goes through
+AUX = 1.6  # radius of the spare M3 holes
 BED = (399.0, 299.0)
 
 
@@ -97,7 +98,7 @@ class Board:
         self.name, self.t, self.plane, self.material = name, t, plane, material
         self.base = shape if isinstance(shape, Face) else outline(shape)
         self.unit = ""
-        self.adds, self.cuts, self.sinks, self._face, self._solid = [], [], [], None, None
+        self.adds, self.cuts, self._face, self._solid = [], [], None, None
 
     def local(self, point) -> Vector:
         return self.plane.to_local_coords(Vector(*point))
@@ -134,16 +135,13 @@ class Board:
 
     def solid(self) -> Solid:
         if self._solid is None:
-            body = extrude(self.plane * self.sketch, amount=self.t)
-            for sink in self.sinks:
-                body -= sink
-            self._solid = part(body, self.name, self.material)
+            self._solid = part(extrude(self.plane * self.sketch, amount=self.t), self.name, self.material)
         return self._solid
 
 
 class Kit:
-    """Boards and hardware of one unit in a frame of its own; `place` puts it on the feeder plate,
-    whose top is z = 0."""
+    """Boards and hardware of one unit in a frame of its own; `place` puts it on the plate that carries it,
+    whose top is z = 0. What it needs cut into that plate is in `plate_cuts`."""
 
     def __init__(self, cfg: SorterConfig, place: Location | None = None):
         self.cfg, self.place = cfg, place or Location()
@@ -153,7 +151,6 @@ class Kit:
         self.others: list = []  # everything else, as (unit, solid)
         t = cfg.feeder_plate_thickness
         self.plate = Board("plate", t, Plane.XY.offset(-t), [(0, 0), (1, 0), (1, 1)])
-        self.plate_holes: list[tuple[float, float, float]] = []
 
     def board(self, name: str, t: float, plane: Plane, shape, material: str = "ply") -> Board:
         self.boards.append(Board(name, t, plane, shape, material))
@@ -164,10 +161,9 @@ class Kit:
     def hardware(self) -> list:
         return self.screws.setdefault(self.unit, [])
 
-    def join(self, through: Board, edge: Board, p, q, tabs=(), screws=(), flush: bool = False,
-             tab: float = TAB) -> None:
+    def join(self, through: Board, edge: Board, p, q, tabs=(), screws=(), tab: float = TAB, slot: float = 0.0) -> None:
         """The edge p-q of one board butts against another. `tabs` and `screws` are their places
-        along it, in mm from p, or from q if negative."""
+        along it, in mm from p, or from q if negative. The holes of the screws are `slot` mm longer to each side, for adjustment."""
         fit, near = self.cfg.dry_fit, edge.t / 2
         if abs(through.plane.z_dir.dot(edge.plane.z_dir)) > 1e-6:
             raise ValueError(f"{through.name} and {edge.name} are not square to each other")
@@ -199,14 +195,12 @@ class Kit:
         for at in spots(screws):
             edge.cuts.append(rect(edge, at, 1.6, -0.5, reach + 0.6, -into))
             edge.cuts.append(rect(edge, at, 2.85, NUT_AT, NUT_AT + 2.6, -into))
-            through.drill(at, 1.6)
-            outer = at + into * through.t
-            if flush:
-                through.sinks.append(countersink(outer, -into, depth=through.t + 1))
-            self.hardware.extend(bolted(outer, -into, screw, flush=flush))
+            if slot:
+                through.cuts.append(oblong(*(Vector(v.X, v.Y) for v in (through.local(at + along * s * slot) for s in (-1, 1))), 1.6))
+            else:
+                through.drill(at, 1.6)
+            self.hardware.extend(bolted(at + into * through.t, -into, screw))
             self.hardware.append(nut(at - into * NUT_AT, -into, corner=edge.plane.z_dir))
-            if through is self.plate:
-                self.plate_holes.append((at.X, at.Y, 1.7))
 
     def lap(self, upper: Board, lower: Board, x: float, y: float, z: float, top: float) -> None:
         """Cross-lap of two upright boards on the line x, y: `upper` is slotted from below up to z,
@@ -217,21 +211,18 @@ class Kit:
             a, b = a + at.Y, b + at.Y
             board.cuts.append(polygon([(at.X - half, a), (at.X + half, a), (at.X + half, b), (at.X - half, b)]))
 
-    def bolt(self, at, toward, length: int, d: int = 3, grip: float | None = None, through=(),
-             flush: bool = False) -> None:
+    def bolt(self, at, toward, length: int, d: int = 3, grip: float | None = None, through=()) -> None:
         """Screw with its head at `at`; with `grip` it ends in a nut that far on."""
         at, toward = Vector(*at), Vector(*toward).normalized()
         for board in through:
             board.drill(at, d / 2 + 0.1)
-        if flush:
-            through[0].sinks.append(countersink(at, toward, d, through[0].t + 1))
-        self.hardware.extend(bolted(at, toward, length, d, grip, flush))
+        self.hardware.extend(bolted(at, toward, length, d, grip))
 
     def add(self, *parts) -> None:
         self.others += [(self.unit, p) for p in parts]
 
     def motor(self, name: str, board: Board, at, x_dir) -> Plane:
-        """NEMA 17 flat on a board, on the side of `at`, its shaft through the board and its screws flush.
+        """NEMA 17 flat on a board, on the side of `at`, its shaft through the board, held by low button heads on washers.
         Returns its axis, from the face."""
         outward = 1 if board.local(at).Z > board.t / 2 else -1
         axis = board.plane.z_dir * -outward
@@ -241,8 +232,8 @@ class Kit:
         for x, y in NEMA17_BOLTS:
             centre = plane.from_local_coords(Vector(x, y))
             board.drill(centre, 1.6)
-            board.sinks.append(countersink(centre + axis * board.t, -axis, depth=board.t + 1))
-            self.hardware.append(csk_screw(centre + axis * board.t, -axis, 10))
+            front, high = centre + axis * board.t, WASHER["washer"][3][1]
+            self.hardware.extend([washer(front, axis), button_screw(front + axis * high, -axis, 10, 3)])
         self.add(part(plane * nema17(), name, "motor"))
         return plane
 
@@ -290,12 +281,10 @@ class Kit:
         """Name, thickness, material and outline of everything that is cut flat."""
         return [(b.name, b.t, b.material, b.sketch) for b in self.boards]
 
-    def holes(self) -> list[tuple[float, float, float]]:
-        out = []
-        for x, y, r in self.plate_holes:
-            p = (self.place * Pos(x, y, 0)).position
-            out.append((p.X, p.Y, r))
-        return out
+    def plate_cuts(self) -> list[Face]:
+        """Holes and slots in the plate that carries the unit, in the sketch of that plate."""
+        turn = Location((self.place.position.X, self.place.position.Y, 0), (0, 0, self.place.orientation.Z))
+        return [turn * c for c in self.plate.cuts]
 
 
 # Sheets ---------------------------------------------------------------------------
