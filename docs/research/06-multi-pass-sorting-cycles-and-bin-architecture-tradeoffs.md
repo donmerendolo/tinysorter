@@ -13,6 +13,8 @@ Date: 2026-12-30. Phase: research / Phase-1 architecture trade-off. Quantifies h
 
 ## 1. Executive summary
 
+![Pareto scatter plots comparing machine height H_top against operator effort in drum cycles (DC) across 15 tinysorter variants for the full 7,016-piece corpus (138 exact shapes, blind B3m2) and weekly single attachments (~69 shapes, blind B1), with off-scale callouts for 1lvl tiny Ø380, Sorter V2 reference lines, and highlighted sweet-spot candidates 3lvl Ø380 f45 and 3lvl Ø430 f42](../images/research-06-architecture-pareto.png)
+
 | Question | Answer | Evidence |
 |---|---|---|
 | **Does incomplete information hurt much?** | **No, once dynamic claiming is used.** Pass 1's camera records every piece landing in mixed overflow bins, so **Pass 2+ is always Complete Information**. Blind dynamic claiming (`B1: t=1, m=1`) stays within `+1.7%` `d` of CI optimum for `49` families on `3lvl` (`1.039` vs `1.021`), `+10.2%` for `138` shapes (`1.301` vs `1.181`), and adds only `+0.9` drum cycles on families (`7.9` vs `7.0`) `[C]`. | §3, §4 |
@@ -88,6 +90,8 @@ All simulation runs below use the unified `cone ∪ flat_slab` usable bin volume
 
 ## 3. Algorithms, metrics, and online policy comparison
 
+![Grouped horizontal bar charts comparing Complete Information optimal against blind dynamic claiming (B3m2 and B1), a public SPIKE+Technic prior, and naive static radix on v0.25 Ø430 for piece-pass multiplier d with hours at 5.5 PPM and total drum cycles DC across 3-level families, 3-level shapes, and 2-level shapes](../images/research-06-complete-vs-blind-policies.png)
+
 ### 3.1 Metrics definition
 
 - **`d`** *(piece-pass multiplier)*: average number of times each piece passes through the feeder/camera (`sum(pieces fed) / N`). At an illustrative `5.5 PPM` `[E]` throughput, the full `7,016`-piece corpus takes **`21.3 h × d`** `[C]` and a mean single attachment (`539.7` pcs) takes **`1.64 h × d`** `[C]`.
@@ -124,6 +128,8 @@ Tested online Pass-1 policies on `v0.25` (`Ø430`, `N = 7,016` pieces, uniform r
 3. **`t=1, m=1` minimizes runs (`R`), while `t=3, m=2` (`B3m2`) minimizes `d` and `DC` on larger catalogs `[C]`.** For single attachments (`~540` pcs, `R <= 3`), `B1` (`t=1, m=1`) avoids splitting tiny overflows and wins decisively; for the full `7,016`-piece corpus sorted by shape or shape+color, `B3m2` trims `d` (`1.301 → 1.229`) and `DC` (`15.2 → 12.4` on `v0.25 3lvl`).
 
 ## 4. Full-corpus sorting simulation (`N = 7,016`, `20.33 L`) `[C]`
+
+![Two-panel chart showing how 9 machine architectures scale across 49 families, 138 exact shapes, and 382 shape+color on the 7,016-piece corpus: left panel plots exact optimal feeder runs (R), right panel plots CI-to-blind sorting time dumbbells in hours at 5.5 PPM aligned with piece-pass multiplier d, highlighting 3lvl Ø380 f45 and 3lvl Ø430 f42](../images/research-06-granularity-comparison.png)
 
 Format per policy cell: **`(d, R, Emp, DC)`**. At `5.5 PPM` `[E]`, total machine sorting time is `21.3 h × d` `[C]`.
 
@@ -265,6 +271,8 @@ Mean single design: `539.7` rigid pieces (`1.56 L`), `37.8` families, `69.0` exa
 | `Ref: V2 3-lvl (54)` | `1.037, 1.85, 0.00, 1.85` | `1.058, 1.85, 0.00, 1.85` | `1.204, 2.85, 0.00, 2.85` |
 
 ## 6. Architectural trade-offs: `front_height` elbow and `Ø380` vs `Ø430`
+
+![Two-part design fork figure: left stacked plots show the 3-level Ø430 front_height sweep (34 to 50 mm) highlighting the 42 mm elbow where CI family drum cycles flatten while machine height jumps +24 mm; right panel compares 3lvl Ø380 f45 (Tiny), 3lvl Ø430 f42 (Balanced), and 3lvl Ø430 v0.25 f50 (Current) across footprint, height, usable volume, weekly DC, and full-corpus DC](../images/research-06-front-height-and-weekly-fork.png)
 
 ### 6.1 `front_height` height-vs-capacity sweep on `3lvl Ø430` `[C]`
 
