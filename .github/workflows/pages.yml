@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "cad/**"
+      - "docs/tools/**"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
 
@@ -40,6 +41,9 @@ jobs:
         run: |
           mkdir -p _site
           cp cad/out/viewer.html cad/out/index.html _site/
+          if [ -f "docs/tools/layout-explorer.html" ]; then
+            cp docs/tools/layout-explorer.html _site/
+          fi
           for f in bom.html bom.json; do
             if [ -f "cad/out/$f" ]; then
               cp "cad/out/$f" _site/

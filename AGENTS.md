@@ -29,7 +29,7 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 - **Two-tier test suite (`v0.20+`):**
   - `cad/tests/test_invariants.py` — project-agnostic geometric/kinematic invariants (overlaps, keep-out respect, sweeps, clearances, negative guardrails, export/viewer checks).
   - `cad/tests/test_project.py` — project-specific checks covering `tinysorter`'s given rules and testable consequences of [`docs/design-couplings.md`](docs/design-couplings.md) (no forced 1:1 coupling-to-test mapping).
-- **Speed budget:** Keep warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) under **`10 s`** **`pytest`-reported execution time** (currently `5.47 s`, excluding cold Python/`build123d` process startup overhead) with **`0` warnings** (`DeprecationWarning` is fatal).
+- **Speed budget:** Keep warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) under **`10 s`** **`pytest`-reported execution time** (currently `~5.5–7.2 s`, excluding cold Python/`build123d` process startup overhead) with **`0` warnings** (`DeprecationWarning` is fatal).
 - **Build cache (`cad/tests/conftest.py`):** Preserve the compact `BinTools` shared-`TShape` SHA-256 build cache keyed on geometry source files (bypassed by `--no-build-cache` or `--cache-clear`). Never disk-cache `analysis.py` verdicts without keying on `analysis.py`.
 - **Fast checkers (`cad/src/tinysorter_cad/analysis.py`):** Preserve the fast-prefilter + exact-OCCT-confirmation architecture:
   - `manifold3d` dev-only interference prefilter confirmed by OCCT `common_volume` (must work when `an._m3d = None`).
@@ -40,13 +40,14 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
   - Never relax tolerances, drop geometric checks, or weaken negative guardrail tests.
 - **Release gate:** Before closing any CAD milestone, run:
   1. `uv --directory cad run tinysorter-cad check-layout` (pure Python/math, `< 0.5 s`, no OCCT)
-  2. `uv --directory cad run ruff check src tests` (dev linter, `0` errors)
+  2. `uv --directory cad run ruff check src tests scripts` (dev linter, `0` errors)
   3. `uv --directory cad run pytest -q --cache-clear` (cold)
   4. `uv --directory cad run pytest -q` (warm default, target `<= 10 s`)
   5. `uv --directory cad run pytest -q -m ""` (full release incl. exports and `snap`)
   6. `uv --directory cad run pytest -q --exact -k "overlap or keepout or rotates or swings or turns or slides or ball or seals or interference_engine or self_check or clash_details"` (pure OCCT)
   7. `uv --directory cad run tinysorter-cad report`
-- **Executor feedback CLI tools & lint:** Use `tinysorter-cad inspect` (`--list`, `--bbox`, `--clearance`, `--clashes`), `tinysorter-cad snap` (lightweight auto-framed PNGs with legend strip, dev group), `tinysorter-cad diff` (JSON comparison of `check-layout` or `report`), and `uv --directory cad run ruff check src tests`. Both `check-layout` and `diff` must stay pure Python stdlib with zero `build123d`, `nanocct`, or `numpy` imports.
+  8. `uv --directory cad run python scripts/check_nodev.py` (fresh `build123d`-only venv byte-exact parity)
+- **Executor feedback CLI tools & lint:** Use `tinysorter-cad inspect` (`--list`, `--bbox`, repeatable `--clearance`, `--clashes`, group-name matching), `tinysorter-cad snap` (lightweight auto-framed PNGs with legend strip and group-name matching, dev group), `tinysorter-cad diff` (JSON comparison of `check-layout` or `report`, matching `cuts_2020` by `(part, mm)`), and `uv --directory cad run ruff check src tests scripts`. Both `check-layout` and `diff` must stay pure Python stdlib with zero `build123d`, `nanocct`, or `numpy` imports.
 
 ## 4. Multi-agent workflow
 

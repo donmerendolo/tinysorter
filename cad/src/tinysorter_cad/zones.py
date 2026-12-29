@@ -82,14 +82,15 @@ def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0)
     return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)
 
 
-def beam_at(cfg: SorterConfig, x: float, z: float, turn: float = 0.0) -> Solid:
-    """A 1 x 15 beam that lies flat with its middle at x in the frame of the chute, turned there about the vertical."""
+def beam_at(cfg: SorterConfig, x: float, z: float, turn: float = 0.0, y: float = 0.0) -> Solid:
+    """A 1 x 15 beam that lies flat with its middle at x and y in the frame of the chute, turned there about the vertical."""
     long, wide, high = BEAM
-    return Rot(0, 0, cfg.chute_angle) * Pos(x, 0, z) * Rot(0, 0, turn) * box(-long / 2, long / 2, -wide / 2, wide / 2, 0, high)
+    return Rot(0, 0, cfg.chute_angle) * Pos(x, y, z) * Rot(0, 0, turn) * box(-long / 2, long / 2, -wide / 2, wide / 2, 0, high)
 
 
 def build_probes(cfg: SorterConfig) -> Compound:
-    entry = beam_at(cfg, (cfg.opening_near + cfg.chute_far) / 2, cfg.feeder_plate_top - BEAM[2], cfg.c4_exit - 90)
+    x, y = cfg.beam_entry
+    entry = beam_at(cfg, x, cfg.feeder_plate_top - BEAM[2], cfg.c4_exit - 90, y)
     inside = beam_at(cfg, (cfg.bin_back_radius + cfg.lip(1)[0]) / 2 + 2, cfg.level_z(1) + cfg.cardboard)
     top = cfg.feeder_plate_top
     nodes = [part(Pos(0, 0, top) * exit_arc(cfg, z0=-cfg.feeder_plate_thickness - 80, z1=cfg.channel_height), "probe_c4_exit_arc", "flow_arc"),

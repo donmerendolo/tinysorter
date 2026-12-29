@@ -1,0 +1,1436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tinysorter · Interactive Layout Explorer (Phase 1)</title>
+<style>
+  :root {
+    --bg: #0f141b;
+    --panel: #161d26;
+    --panel-2: #1c2531;
+    --border: #2a3545;
+    --text: #e6edf5;
+    --muted: #8fa0b5;
+    --accent: #4aa3ff;
+    --ok: #2ecc71;
+    --warn: #f1c40f;
+    --bad: #ff5c5c;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; }
+  body { display: grid; grid-template-rows: auto 1fr auto; overflow: hidden; }
+  header {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    padding: 8px 14px; background: var(--panel); border-bottom: 1px solid var(--border);
+  }
+  header h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: 0.2px; }
+  header .sub { color: var(--muted); font-size: 12px; }
+  .spacer { flex: 1; }
+  button, .seg button {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 9px; font-size: 12px; cursor: pointer; font-family: inherit;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: #1d4e89; border-color: var(--accent); }
+  button.active { background: #1b435e; border-color: var(--accent); color: #fff; }
+  .btn-row { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; }
+  main {
+    display: grid; grid-template-columns: 1fr 340px; min-height: 0; overflow: hidden;
+  }
+  .views {
+    display: grid; grid-template-rows: 1.55fr 1fr; min-height: 0; min-width: 0;
+    border-right: 1px solid var(--border);
+  }
+  .canvas-wrap { position: relative; min-height: 0; min-width: 0; background: #0c1117; overflow: hidden; }
+  .canvas-wrap + .canvas-wrap { border-top: 1px solid var(--border); }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .hud {
+    position: absolute; top: 8px; left: 10px; right: 10px; display: flex; gap: 6px;
+    align-items: center; pointer-events: none; flex-wrap: wrap;
+  }
+  .hud > * { pointer-events: auto; }
+  .hud-tag {
+    background: rgba(15,20,27,0.82); border: 1px solid var(--border); border-radius: 5px;
+    padding: 3px 8px; font-size: 11px; color: var(--muted); backdrop-filter: blur(4px);
+  }
+  .hud-tag strong { color: var(--text); font-weight: 600; }
+  .hud-hint {
+    position: absolute; bottom: 7px; left: 10px;
+    background: rgba(15,20,27,0.78); border: 1px solid var(--border); border-radius: 5px;
+    padding: 2px 7px; font-size: 11px; color: var(--muted); pointer-events: none;
+  }
+  aside {
+    overflow-y: auto; padding: 10px 12px 18px; background: var(--panel);
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 9px 10px;
+  }
+  .card h2 {
+    margin: 0 0 7px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.7px;
+    color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+  }
+  .checks { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .pill {
+    border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px;
+    font-family: var(--mono); font-size: 10.5px; line-height: 1.3; background: #131a23;
+  }
+  .pill .k { color: var(--muted); display: block; font-family: var(--sans); font-size: 10px; }
+  .pill.ok { border-color: rgba(46,204,113,0.45); }
+  .pill.ok .v { color: var(--ok); }
+  .pill.warn { border-color: rgba(241,196,15,0.55); }
+  .pill.warn .v { color: var(--warn); }
+  .pill.bad { border-color: rgba(255,92,92,0.65); background: rgba(255,92,92,0.08); }
+  .pill.bad .v { color: var(--bad); }
+  .driver-banner {
+    margin-top: 6px; padding: 5px 8px; border-radius: 6px; font-size: 11px;
+    background: #131a23; border: 1px solid var(--border); color: var(--text); font-family: var(--mono);
+  }
+  .ctrl { display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; margin-bottom: 6px; align-items: center; }
+  .ctrl:last-child { margin-bottom: 0; }
+  .ctrl label { font-size: 11px; color: #c7d3e2; }
+  .ctrl .val { font-family: var(--mono); font-size: 11px; color: var(--accent); min-width: 54px; text-align: right; }
+  .ctrl input[type="range"] { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); height: 16px; }
+  .toggles { display: flex; flex-wrap: wrap; gap: 5px 9px; }
+  .toggles label { display: flex; align-items: center; gap: 4px; font-size: 11px; color: #c7d3e2; cursor: pointer; }
+  .compare-bar {
+    background: var(--panel); border-top: 1px solid var(--border);
+    padding: 6px 12px; max-height: 150px; overflow-y: auto;
+  }
+  .compare-bar table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 11px; }
+  .compare-bar th, .compare-bar td { padding: 3px 6px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+  .compare-bar th:first-child, .compare-bar td:first-child { text-align: left; }
+  .compare-bar th { color: var(--muted); font-family: var(--sans); font-weight: 600; font-size: 10.5px; }
+  .compare-bar tr.row-click:hover { background: var(--panel-2); cursor: pointer; }
+  .badge-ok { color: var(--ok); }
+  .badge-bad { color: var(--bad); }
+  #toast {
+    position: fixed; bottom: 18px; right: 18px; background: #1d4e89; color: #fff;
+    padding: 7px 12px; border-radius: 6px; font-size: 12px; border: 1px solid var(--accent);
+    opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  #toast.show { opacity: 1; }
+  @media (max-width: 960px) {
+    body { overflow: auto; height: auto; }
+    main { grid-template-columns: 1fr; overflow: visible; }
+    .views { grid-template-rows: 420px 300px; border-right: 0; border-bottom: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>tinysorter · Layout Explorer <span class="sub">Phase 1 · Chute / C3 / C4 / Helical / Height coupling</span></h1>
+  </div>
+  <div class="btn-row" id="presets"></div>
+  <div class="spacer"></div>
+  <div class="btn-row">
+    <button id="btnSave">+ Save Concept</button>
+    <button id="btnCopy" class="primary">Copy Config for Chat</button>
+    <button id="btnFit">Fit</button>
+  </div>
+</header>
+
+<main>
+  <section class="views">
+    <div class="canvas-wrap">
+      <canvas id="planCanvas"></canvas>
+      <div class="hud">
+        <span class="hud-tag"><strong>Top-Down X–Y (mm)</strong></span>
+        <span class="hud-tag" id="hudPlan"></span>
+      </div>
+      <div class="hud-hint">Drag handles: <strong>Chute</strong> (rotate) · <strong>C4</strong> (translate) · <strong>C3</strong> (orbit 200.5 mm) · <strong>Helix</strong> (heading) · <strong>+Y Post</strong> (slide) · Wheel zoom · Drag empty pan</div>
+    </div>
+    <div class="canvas-wrap">
+      <canvas id="sideCanvas"></canvas>
+      <div class="hud">
+        <button id="tabChute" class="active">Chute X–Z &amp; Flap Coupling</button>
+        <button id="tabFeeder">Feeder &amp; Core PG5 (Z)</button>
+        <span class="hud-tag" id="hudSide"></span>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>Live Engineering Checks <span id="overallStatus"></span></h2>
+      <div class="checks" id="checks"></div>
+      <div class="driver-banner" id="heightDriver"></div>
+    </div>
+
+    <div class="card">
+      <h2>Levels &amp; Layers</h2>
+      <div class="btn-row" style="margin-bottom:7px;">
+        <button id="btn3lvl" class="active">3 levels (36 bins)</button>
+        <button id="btn2lvl">2 levels (24 bins)</button>
+        <button id="btnPG5Core" class="active">PG5 in Core</button>
+        <button id="btnCantilever">Cantilever +Y</button>
+      </div>
+      <div class="toggles" id="toggles"></div>
+    </div>
+
+    <div class="card">
+      <h2>Chute Section &amp; Flap Coupling</h2>
+      <div id="ctrlChute"></div>
+    </div>
+
+    <div class="card">
+      <h2>Feeder (C3 / C4 / Mini-Helical)</h2>
+      <div id="ctrlFeeder"></div>
+    </div>
+
+    <div class="card">
+      <h2>Frame &amp; Test Piece Probe</h2>
+      <div id="ctrlFrame"></div>
+    </div>
+  </aside>
+</main>
+
+<div class="compare-bar">
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px;">
+    <strong style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.6px;">SBCE Trade-off Comparison</strong>
+    <span style="font-size:11px;color:var(--muted);">(click a row to restore)</span>
+    <span class="spacer"></span>
+    <button id="btnClearCompare" style="padding:2px 7px;font-size:11px;">Clear</button>
+  </div>
+  <table>
+    <thead>
+      <tr>
+        <th>Concept</th><th>Footprint (cm²)</th><th>H (mm)</th><th>Hole (mm²)</th>
+        <th>Ø V-Ball</th><th>1×15 X/Y</th><th>Helix L</th><th>Tip (mm)</th><th>Driver</th><th>OK?</th><th></th>
+      </tr>
+    </thead>
+    <tbody id="compareBody"></tbody>
+  </table>
+</div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------------------
+// Exact constants mirrored from cad/src/tinysorter_cad/params.py, channels.py,
+// mini_helical.py, layout.py, and zones.py.
+// ---------------------------------------------------------------------------
+const CONST = {
+  R_DRUM: 190.0,
+  BIN_BACK_R: 42.0,
+  BIN_RIM: 3.5,
+  BIN_GAP: 2.4,
+  CARDBOARD: 3.0,
+  DECK_PLY: 6.0,
+  FEET: 10.0,
+  EXT: 20.0,
+  BEARING_FLOOR: 3.5,
+  BEARING_WIDTH: 14.0,
+  JOURNAL_TOP: 34.0,
+  CHUTE_DRUM_CLR: 6.0,
+  CHUTE_WALL: 3.0,
+  OPENING_INSET: 7.0,
+  RIM_CLR: 4.0,
+  LIP_EDGE: 2.0,
+  BALL_UPPER: 64.0,
+  BALL_LOWER: 40.0,
+  FLAP_BARREL: 3.0,
+  FLAP_PANEL: 3.5,
+  RAMP_THICK: 3.8,
+  GANTRY: 38.0,
+  PLATE_T: 6.0,
+  C3_TO_C4: 200.5,
+  EXIT: 22.0,
+  RIM: 102.5,
+  STATOR: 117.0,
+  CHAN_R: 120.0,
+  CHAN_H: 69.0,
+  LAMP: [178.0, 208.0],
+  BEAM: [119.2, 8.0, 7.4],
+  FRAME_5X11: [87.8, 39.8, 7.8],
+  HELIX_INNER: 72.0,
+  HELIX_BODY: 74.0,
+  HELIX_RING: 81.0,
+  C4_MOTOR: { r: 150.0, bearing: 203.4, rot: 41.4 },
+  C3_MOTOR: { r: 55.0, bearing: 180.0 },
+  C3_COLS: [54.1, 131.3, 259.8],
+  C3_COL_R: 109.5,
+  PG5_HALF: 21.0,
+  PG5_LEN: 60.0,
+  HEIGHTS: { 2: [[98.0, 39.0], [85.0, 53.0]], 3: [[92.0, 33.0], [78.0, 34.0], [78.0, 35.0]] },
+  BIN_COUNTS: { 2: [8, 16], 3: [8, 12, 16] },
+  FACETS: { 8: 2, 12: 1, 16: 1 },
+  BASE_HEIGHT: { 3: 776.4, 2: 660.4 },
+  PSU: { deep: 35.0, wide: 67.0, high: 197.0, y: -141.5 },
+  BAY: { out: 27.5, y0: 88.0, y1: 176.0 },
+  WIRES: { x: -185.0, y: 153.0, w: 20.0, l: 44.0 },
+  SERVO: { back: 11.0, ahead: 41.2, side: 57.0 },
+  COG_EST: {
+    3: { core: [14.5, -11.7], top: [22.5, -0.1] },
+    2: { core: [12.7, -14.8], top: [20.2, -0.7] }
+  }
+};
+
+const PRESETS = [
+  {
+    name: "v0.20 (+8°, top PG5)",
+    cfg: {
+      levels: 3, frame_x0: -217.5, frame_x1: 282.5, frame_y_half: 197.5,
+      corner_post_x: 272.5, cantilever_top_beam: true, pg5_in_core: false,
+      chute_angle: 8, chute_entry: 120, chute_middle: 70, chute_lower: 50,
+      chute_depth: 74, ramp_deg: 38, flare_x: 0, mouth_side: 0, servo_side: 1,
+      c4_x: 143, c4_y: 53, c4_exit: -25, c3_bearing: 196, c3_drop: 80,
+      helical_heading: 166, helical_length: 200, helical_tilt: 30,
+      helical_lip_z: 170, helical_lip_radius: 109, helical_lip_side: 64.5,
+      c3_mast_deg: 176, c4_mast_deg: 40, probe_kind: "beam", probe_deg: 0
+    }
+  },
+  {
+    name: "v0.21-b1 (+24°, core)",
+    cfg: {
+      levels: 3, frame_x0: -217.5, frame_x1: 282.5, frame_y_half: 197.5,
+      corner_post_x: 105.5, cantilever_top_beam: true, pg5_in_core: true,
+      chute_angle: 24, chute_entry: 124, chute_middle: 70, chute_lower: 50,
+      chute_depth: 74, ramp_deg: 38, flare_x: 0, mouth_side: 0, servo_side: -1,
+      c4_x: 124, c4_y: 25, c4_exit: -14, c3_bearing: 214, c3_drop: 80,
+      helical_heading: 180, helical_length: 215, helical_tilt: 30,
+      helical_lip_z: 170, helical_lip_radius: 110, helical_lip_side: 72,
+      c3_mast_deg: 180, c4_mast_deg: 135, probe_kind: "beam", probe_deg: 0
+    }
+  },
+  {
+    name: "v0.21 (+26°, final)",
+    cfg: {
+      levels: 3, frame_x0: -217.5, frame_x1: 282.5, frame_y_half: 197.5,
+      corner_post_x: 105.5, cantilever_top_beam: false, pg5_in_core: true,
+      chute_angle: 26, chute_entry: 126, chute_middle: 70, chute_lower: 50,
+      chute_depth: 74, ramp_deg: 38, flare_x: 24, mouth_side: 12, servo_side: -1,
+      c4_x: 129, c4_y: 20, c4_exit: -14, c3_bearing: 213, c3_drop: 80,
+      helical_heading: 180, helical_length: 215, helical_tilt: 30,
+      helical_lip_z: 170, helical_lip_radius: 111, helical_lip_side: 76,
+      c3_mast_deg: 180, c4_mast_deg: 135, probe_kind: "beam", probe_deg: 0
+    }
+  },
+  {
+    name: "Deep +28° (d=82)",
+    cfg: {
+      levels: 3, frame_x0: -217.5, frame_x1: 282.5, frame_y_half: 197.5,
+      corner_post_x: 105.5, cantilever_top_beam: false, pg5_in_core: true,
+      chute_angle: 28, chute_entry: 124, chute_middle: 70, chute_lower: 50,
+      chute_depth: 82, ramp_deg: 38, flare_x: 14, mouth_side: 10, servo_side: -1,
+      c4_x: 126, c4_y: 20, c4_exit: -15, c3_bearing: 213, c3_drop: 80,
+      helical_heading: 180, helical_length: 215, helical_tilt: 30,
+      helical_lip_z: 170, helical_lip_radius: 110, helical_lip_side: 72,
+      c3_mast_deg: 180, c4_mast_deg: 135, probe_kind: "frame5x11", probe_deg: 0
+    }
+  }
+];
+
+const rad = d => d * Math.PI / 180;
+const deg = r => r * 180 / Math.PI;
+const hypot = Math.hypot;
+const polar = (r, a) => [r * Math.cos(rad(a)), r * Math.sin(rad(a))];
+const mod360 = a => ((a % 360) + 360) % 360;
+
+function fromChute(cfg, x, y) {
+  const c = Math.cos(rad(cfg.chute_angle)), s = Math.sin(rad(cfg.chute_angle));
+  return [x * c - y * s, x * s + y * c];
+}
+function toChute(cfg, x, y) {
+  const c = Math.cos(rad(cfg.chute_angle)), s = Math.sin(rad(cfg.chute_angle));
+  return [x * c + y * s, -x * s + y * c];
+}
+function halfWidth(cfg, level) {
+  if (level === 1) return cfg.chute_entry / 2;
+  if (level === cfg.levels) return cfg.chute_lower / 2;
+  return cfg.chute_middle / 2;
+}
+function lipX(cfg, level) {
+  const n = CONST.BIN_COUNTS[cfg.levels][level - 1];
+  const f = CONST.FACETS[n];
+  const facet = rad(180 / n / f);
+  const inner = (CONST.R_DRUM - CONST.BIN_RIM) * Math.cos(facet) - CONST.CARDBOARD;
+  const hw = halfWidth(cfg, level);
+  const x = f === 2 ? (inner - hw * Math.sin(facet)) / Math.cos(facet) : inner;
+  return x - 0.8;
+}
+function binInnerHalfAt(cfg, level, x) {
+  const n = CONST.BIN_COUNTS[cfg.levels][level - 1];
+  const halfSector = rad(180 / n);
+  return x * Math.tan(halfSector) - (CONST.BIN_GAP / 2 + CONST.CARDBOARD) / Math.cos(halfSector);
+}
+
+// Clip CCW convex polygon against half-plane fn(p) <= 0
+function clipPoly(pts, fn) {
+  const out = [];
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    const fa = fn(a), fb = fn(b);
+    if (fa <= 0) out.push(a);
+    if ((fa < 0) !== (fb < 0)) {
+      const t = fa / (fa - fb);
+      out.push([a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]);
+    }
+  }
+  return out;
+}
+function polyArea(pts) {
+  let s = 0;
+  for (let i = 0; i < pts.length; i++) {
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    s += a[0] * b[1] - b[0] * a[1];
+  }
+  return Math.abs(s) * 0.5;
+}
+function distToSeg(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const k = len2 > 0 ? Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  return hypot(px - (ax + k * dx), py - (ay + k * dy));
+}
+function signedInsidePoly(px, py, poly) {
+  let minD = Infinity;
+  for (let i = 0; i < poly.length; i++) {
+    const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+    const L = hypot(bx - ax, by - ay);
+    if (L > 1e-9) {
+      const sd = ((bx - ax) * (py - ay) - (by - ay) * (px - ax)) / L;
+      if (sd < minD) minD = sd;
+    }
+  }
+  return minD;
+}
+function minDistBoxPoly(box, poly) {
+  // Distance from AABB [x0,x1,y0,y1] to polygon (0 if intersecting)
+  const bPts = [[box[0], box[2]], [box[1], box[2]], [box[1], box[3]], [box[0], box[3]]];
+  for (const [x, y] of bPts) if (signedInsidePoly(x, y, poly) >= 0) return 0;
+  for (const [x, y] of poly) if (x >= box[0] && x <= box[1] && y >= box[2] && y <= box[3]) return 0;
+  let d = Infinity;
+  for (const [x, y] of bPts) {
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      d = Math.min(d, distToSeg(x, y, a[0], a[1], b[0], b[1]));
+    }
+  }
+  for (const [x, y] of poly) {
+    const dx = Math.max(0, box[0] - x, x - box[1]);
+    const dy = Math.max(0, box[2] - y, y - box[3]);
+    d = Math.min(d, hypot(dx, dy));
+  }
+  return d;
+}
+
+function exitArcPoints(c4x, c4y, c4Exit) {
+  const low = c4Exit - CONST.EXIT, high = c4Exit + CONST.EXIT;
+  const pts = [];
+  for (let i = 0; i <= 24; i++) {
+    const a = low + (high - low) * i / 24;
+    const [dx, dy] = polar(CONST.STATOR, a);
+    pts.push([c4x + dx, c4y + dy]);
+  }
+  for (let i = 24; i >= 0; i--) {
+    const a = low + (high - low) * i / 24;
+    const [dx, dy] = polar(CONST.RIM, a);
+    pts.push([c4x + dx, c4y + dy]);
+  }
+  return pts;
+}
+
+function helixLipLitres(inner, len, tiltDeg) {
+  const a = rad(tiltDeg), n = 400, ta = Math.tan(a);
+  let total = 0;
+  for (let i = 0; i < n; i++) {
+    const z = len * (i + 0.5) / n;
+    const c = Math.max(-1, Math.min(1, 1 - (len - z) * ta / inner));
+    const h = Math.acos(c);
+    total += inner * inner * (h - Math.sin(h) * Math.cos(h)) * len / n;
+  }
+  return total / 1e6;
+}
+
+function solve(cfg) {
+  const slope = rad(cfg.ramp_deg);
+  const chuteNear = CONST.R_DRUM + CONST.CHUTE_DRUM_CLR;
+  const chuteFar = chuteNear + CONST.CHUTE_WALL + cfg.chute_depth;
+  const openingNear = chuteNear + CONST.CHUTE_WALL + CONST.OPENING_INSET;
+  const openHalf = cfg.chute_entry / 2 - 2.0;
+
+  // Exact bottom-up vertical coupling from params.py
+  const levels = [];
+  const heights = CONST.HEIGHTS[cfg.levels];
+  const baseTop = CONST.FEET + CONST.EXT;
+  const botBearingZ = baseTop + CONST.BEARING_FLOOR;
+
+  for (let lv = cfg.levels; lv >= 1; lv--) {
+    const lx = lipX(cfg, lv);
+    let lzShelf;
+    if (lv === cfg.levels) {
+      lzShelf = botBearingZ + CONST.JOURNAL_TOP + CONST.DECK_PLY;
+    } else {
+      const below = levels[0];
+      const hasFlap = (lv + 1) < cfg.levels;
+      const ball = (hasFlap ? CONST.BALL_UPPER : CONST.BALL_LOWER) + 0.4;
+      const gap = (CONST.R_DRUM - below.lipX) * Math.tan(slope) + ball / Math.cos(slope) + (hasFlap ? 1.0 : 0.0);
+      lzShelf = Math.ceil(below.lipZ + gap) + CONST.DECK_PLY;
+    }
+    const wallH = heights[lv - 1][0], frontH = heights[lv - 1][1];
+    const lipZ = lzShelf + frontH + CONST.RIM_CLR + CONST.LIP_EDGE;
+    const rampZ = x => lipZ + (x - lx) * Math.tan(slope);
+    const hx = chuteNear + CONST.CHUTE_WALL + 5.2;
+    const hz = rampZ(hx - CONST.FLAP_BARREL * Math.sin(slope)) + 1.0 - CONST.FLAP_BARREL * Math.cos(slope);
+    const flapLen = (chuteFar - 1.2 - hx + CONST.FLAP_BARREL * Math.sin(slope)) / Math.cos(slope);
+    const binMargin = binInnerHalfAt(cfg, lv, lx) - halfWidth(cfg, lv);
+    levels.unshift({
+      level: lv, nBins: CONST.BIN_COUNTS[cfg.levels][lv - 1],
+      shelfZ: lzShelf, wallH, frontH, halfW: halfWidth(cfg, lv),
+      lipX: lx, lipZ, rampZ, hx, hz, flapLen, hasFlap: lv < cfg.levels, binMargin
+    });
+  }
+
+  const l1 = levels[0];
+  const edgeZ = l1.rampZ(openingNear) + 1.0 + (CONST.BALL_UPPER + 0.6) / Math.cos(slope);
+  const closedFlapZ = l1.hz + l1.flapLen + 2.0;
+  const underPlate = Math.ceil(Math.max(edgeZ, closedFlapZ));
+  const plateTop = underPlate + CONST.PLATE_T;
+  const heightDriver = closedFlapZ >= edgeZ ? "Flap 1 length" : "Ø64 ball edge";
+  const heightDelta = (plateTop - (CONST.BASE_HEIGHT[cfg.levels] - 296.4)); // compare plate top baseline (480 / 364)
+
+  const openFlap1TipZ = l1.hz + l1.flapLen * Math.sin(slope) + CONST.FLAP_BARREL * Math.cos(slope) + 1.0;
+  const freeFlareDz = underPlate - openFlap1TipZ;
+  const flareXSlope = cfg.flare_x > 0.01 ? deg(Math.atan2(freeFlareDz, cfg.flare_x)) : 90.0;
+  const flareYSlope = cfg.mouth_side > 0.01 ? deg(Math.atan2(freeFlareDz, cfg.mouth_side)) : 90.0;
+
+  // Chute 2-piece print halves check (split_z = shelf_under(1) - 4)
+  const splitZ = l1.shelfZ - CONST.DECK_PLY - 4.0;
+  const lastLv = levels[levels.length - 1];
+  const chuteTopH = underPlate - splitZ;
+  const chuteBotH = splitZ - Math.min(lastLv.lipZ - CONST.LIP_EDGE, lastLv.rampZ(chuteNear - 4.0) - CONST.RAMP_THICK);
+
+  // Core PG5 vertical clearances
+  const topBearingZ = underPlate - 102.0;
+  const coreSpareAboveShelf1 = topBearingZ - l1.shelfZ;
+  const pg5ClearAboveL1Bins = (underPlate - CONST.PG5_LEN) - (l1.shelfZ + l1.wallH);
+
+  // Plate & frame bounds
+  const fy = cfg.frame_y_half;
+  const fx0 = cfg.frame_x0, fx1 = cfg.frame_x1;
+  const plateW = fx1 - fx0, plateD = 2 * fy;
+  const plateAreaCm2 = (plateW * plateD) / 100.0;
+  const halfLeftW = CONST.GANTRY - fx0, halfRightW = fx1 - CONST.GANTRY;
+  const laser2HalfOk = plateD <= 400.0 + 1e-6 && Math.max(halfLeftW, halfRightW) <= 300.0 + 1e-6;
+
+  // Upper opening polygon (chute frame), clipped along feeder plate edges when flared
+  const hasFlare = cfg.flare_x > 0 || cfg.mouth_side > 0;
+  const border = 8.0;
+  const cA = Math.cos(rad(cfg.chute_angle)), sA = Math.sin(rad(cfg.chute_angle));
+  let openPolyChute;
+  if (!hasFlare) {
+    openPolyChute = [
+      [openingNear, -openHalf],
+      [chuteFar, -openHalf],
+      [chuteFar, openHalf],
+      [openingNear, openHalf]
+    ];
+  } else {
+    const half = cfg.chute_entry / 2 + cfg.mouth_side;
+    const box = [
+      [openingNear, -half],
+      [chuteFar + cfg.flare_x, -half],
+      [chuteFar + cfg.flare_x, half],
+      [openingNear, half]
+    ];
+    openPolyChute = clipPoly(
+      clipPoly(box, p => (p[0] * cA - p[1] * sA) - (fx1 - border)),
+      p => (p[0] * sA + p[1] * cA) - (fy - border)
+    );
+  }
+  const openPolyWorld = openPolyChute.map(([x, y]) => fromChute(cfg, x, y));
+  const openArea = polyArea(openPolyChute);
+
+  // Feeder plate outline (trims dead corner past outer mouth edge when flared)
+  const plateRect = [[fx0, -fy], [fx1, -fy], [fx1, fy], [fx0, fy]];
+  const plateOutline = hasFlare
+    ? clipPoly(plateRect, p => p[0] * cA + p[1] * sA - (chuteFar + cfg.flare_x + border))
+    : plateRect;
+
+  // Plate rim clearance of upper opening against plate outline
+  const plateRimMin = Math.min(...openPolyWorld.map(([x, y]) => signedInsidePoly(x, y, plateOutline)));
+
+  // Exit arc & vertical ball under C4 (chute frame)
+  const arcPts = exitArcPoints(cfg.c4_x, cfg.c4_y, cfg.c4_exit);
+  const arcMinMargin = Math.min(...arcPts.map(([x, y]) => signedInsidePoly(x, y, openPolyChute)));
+
+  const notchEnds = [cfg.c4_exit - CONST.EXIT, cfg.c4_exit + CONST.EXIT].map(a => [
+    polar(CONST.RIM, a), polar(CONST.CHAN_R, a)
+  ]);
+  const freeAt = (x, y) => {
+    const u = x - cfg.c4_x, v = y - cfg.c4_y;
+    let room = Math.min(hypot(u, v) - CONST.RIM, signedInsidePoly(x, y, openPolyChute));
+    for (const [[ax, ay], [bx, by]] of notchEnds) {
+      room = Math.min(room, distToSeg(u, v, ax, ay, bx, by));
+    }
+    return room;
+  };
+  const xs = openPolyChute.map(p => p[0]), ys = openPolyChute.map(p => p[1]);
+  const bx0 = Math.min(...xs), bx1 = Math.max(...xs), by0 = Math.min(...ys), by1 = Math.max(...ys);
+  let bestR = -999, bestAt = [(bx0 + bx1) / 2, (by0 + by1) / 2];
+  for (let x = bx0; x <= bx1; x += 2) {
+    for (let y = by0; y <= by1; y += 2) {
+      const r = freeAt(x, y);
+      if (r > bestR) { bestR = r; bestAt = [x, y]; }
+    }
+  }
+  let step = 2.0;
+  while (step > 1e-3) {
+    let nearR = bestR, nearAt = bestAt;
+    for (const dx of [-step, 0, step]) {
+      for (const dy of [-step, 0, step]) {
+        const x = bestAt[0] + dx, y = bestAt[1] + dy;
+        const r = freeAt(x, y);
+        if (r > nearR) { nearR = r; nearAt = [x, y]; }
+      }
+    }
+    if (nearR > bestR) { bestR = nearR; bestAt = nearAt; } else { step /= 2; }
+  }
+  const vBallDia = Math.max(0, 2 * bestR);
+
+  // 1x15 beam flat entry margins (matches layout.py when flared!)
+  const bTurn = rad(cfg.c4_exit - 90);
+  const [bxOff, byOff] = polar(CONST.CHAN_R + CONST.BEAM[1] / 2 + 0.5, cfg.c4_exit);
+  const beX = cfg.c4_x + bxOff, beY = cfg.c4_y + byOff;
+  let beamMX, beamMY;
+  if (hasFlare) {
+    const cc = Math.cos(bTurn), ss = Math.sin(bTurn);
+    const ends = [];
+    for (const i of [-1, 1]) for (const k of [-1, 1]) {
+      ends.push([
+        beX + i * CONST.BEAM[0] / 2 * cc - k * CONST.BEAM[1] / 2 * ss,
+        beY + i * CONST.BEAM[0] / 2 * ss + k * CONST.BEAM[1] / 2 * cc
+      ]);
+    }
+    const edges = [];
+    for (let i = 0; i < openPolyChute.length; i++) {
+      const [ax, ay] = openPolyChute[i], [bx, by] = openPolyChute[(i + 1) % openPolyChute.length];
+      const len = hypot(bx - ax, by - ay);
+      if (len > 1e-9) {
+        const nx = (by - ay) / len, ny = (ax - bx) / len;
+        edges.push([nx, ny, ax * nx + ay * ny]);
+      }
+    }
+    beamMX = Math.min(...ends.flatMap(([x, y]) => edges.filter(e => Math.abs(e[0]) > 1e-9).map(([nx, ny, far]) => (far - nx * x - ny * y) / Math.abs(nx))));
+    beamMY = Math.min(...ends.flatMap(([x, y]) => edges.filter(e => Math.abs(e[1]) > 1e-9).map(([nx, ny, far]) => (far - nx * x - ny * y) / Math.abs(ny))));
+  } else {
+    const bc = Math.abs(Math.cos(bTurn)), bs = Math.abs(Math.sin(bTurn));
+    beamMX = (chuteFar - openingNear - CONST.BEAM[0] * bc - CONST.BEAM[1] * bs) / 2;
+    beamMY = (2 * openHalf - CONST.BEAM[0] * bs - CONST.BEAM[1] * bc) / 2;
+  }
+
+  // Test piece probe
+  const pDim = cfg.probe_kind === "frame5x11" ? CONST.FRAME_5X11 : CONST.BEAM;
+  const pCx = (cfg.probe_kind === "beam" && hasFlare) ? beX : (openingNear + chuteFar + cfg.flare_x) / 2;
+  const pCy = (cfg.probe_kind === "beam" && hasFlare) ? beY : 0;
+  const pAng = rad(cfg.c4_exit - 90 + cfg.probe_deg);
+  const pCorners = [
+    [-pDim[0]/2, -pDim[1]/2], [pDim[0]/2, -pDim[1]/2],
+    [pDim[0]/2, pDim[1]/2], [-pDim[0]/2, pDim[1]/2]
+  ].map(([lx, ly]) => [
+    pCx + lx * Math.cos(pAng) - ly * Math.sin(pAng),
+    pCy + lx * Math.sin(pAng) + ly * Math.cos(pAng)
+  ]);
+  const probeClear = Math.min(...pCorners.map(([x, y]) => {
+    const inside = signedInsidePoly(x, y, openPolyChute);
+    const rotorClr = hypot(x - cfg.c4_x, y - cfg.c4_y) - CONST.RIM;
+    return Math.min(inside, rotorClr);
+  }));
+
+  // Channels C4 & C3 in world coords
+  const [c4wx, c4wy] = fromChute(cfg, cfg.c4_x, cfg.c4_y);
+  const [c3dx, c3dy] = polar(CONST.C3_TO_C4, cfg.c3_bearing);
+  const c3wx = c4wx + c3dx, c3wy = c4wy + c3dy;
+  const c4ExitW = cfg.chute_angle + cfg.c4_exit;
+  const c3ExitW = cfg.c3_bearing - 180;
+  const c4Travel = mod360(cfg.c3_bearing - c4ExitW);
+
+  const c4PlateM = Math.min(c4wx - CONST.CHAN_R - fx0, fx1 - (c4wx + CONST.CHAN_R), c4wy - CONST.CHAN_R + fy, fy - (c4wy + CONST.CHAN_R));
+  const c3PlateM = Math.min(c3wx - CONST.CHAN_R - fx0, fx1 - (c3wx + CONST.CHAN_R), c3wy - CONST.CHAN_R + fy, fy - (c3wy + CONST.CHAN_R));
+
+  // C4 motor & C3 motor
+  const [c4mx, c4my] = polar(CONST.C4_MOTOR.r, c4ExitW + CONST.C4_MOTOR.bearing);
+  const c4Motor = [c4wx + c4mx, c4wy + c4my];
+  const c4MotorRot = rad(c4ExitW + CONST.C4_MOTOR.rot);
+  const c4mAABB = 21 * (Math.abs(Math.cos(c4MotorRot)) + Math.abs(Math.sin(c4MotorRot)));
+  const c4MotorPG5Gap = cfg.pg5_in_core
+    ? 6.0 // separated in Z across the 6 mm plate
+    : (() => {
+        const dx = Math.max(0, Math.abs(c4Motor[0]) - CONST.PG5_HALF - c4mAABB);
+        const dy = Math.max(0, Math.abs(c4Motor[1]) - CONST.PG5_HALF - c4mAABB);
+        return (dx > 0 || dy > 0) ? hypot(dx, dy) : -Math.min(CONST.PG5_HALF + c4mAABB - Math.abs(c4Motor[0]), CONST.PG5_HALF + c4mAABB - Math.abs(c4Motor[1]));
+      })();
+  const [c3mx, c3my] = polar(CONST.C3_MOTOR.r, c3ExitW + CONST.C3_MOTOR.bearing);
+  const c3Motor = [c3wx + c3mx, c3wy + c3my];
+  const c3Cols = CONST.C3_COLS.map(a => {
+    const [dx, dy] = polar(CONST.C3_COL_R, c3ExitW + a);
+    return [c3wx + dx, c3wy + dy];
+  });
+  const c3Mast = (() => { const [dx, dy] = polar(CONST.CHAN_R + 7, cfg.c3_mast_deg); return [c3wx + dx, c3wy + dy]; })();
+  const c4Mast = (() => { const [dx, dy] = polar(CONST.CHAN_R + 7, cfg.c4_mast_deg); return [c4wx + dx, c4wy + dy]; })();
+
+  // Mini helical 3D pose
+  const tilt = rad(cfg.helical_tilt);
+  const ax0 = [Math.cos(tilt), 0, Math.sin(tilt)];
+  const up0 = [-Math.sin(tilt), 0, Math.cos(tilt)];
+  const safeSide = Math.max(-cfg.helical_lip_radius + 1, Math.min(cfg.helical_lip_radius - 1, cfg.helical_lip_side));
+  const lipLocal = [-Math.sqrt(cfg.helical_lip_radius ** 2 - safeSide ** 2), safeSide, cfg.helical_lip_z + cfg.c3_drop - 80];
+  const base0 = [0, 1, 2].map(i => lipLocal[i] + CONST.HELIX_INNER * up0[i] - cfg.helical_length * ax0[i]);
+  const ch = Math.cos(rad(cfg.helical_heading)), sh = Math.sin(rad(cfg.helical_heading));
+  const rotH = v => [v[0] * ch - v[1] * sh, v[0] * sh + v[1] * ch, v[2]];
+  const hBaseL = rotH(base0), hAxis = rotH(ax0);
+  const hLipL = rotH(lipLocal);
+  const hBase = [hBaseL[0] + c3wx, hBaseL[1] + c3wy, hBaseL[2]];
+  const hLip = [hLipL[0] + c3wx, hLipL[1] + c3wy, hLipL[2]];
+  const hRim = [0, 1, 2].map(i => hBase[i] + cfg.helical_length * hAxis[i]);
+  const c3Travel = mod360(deg(Math.atan2(hLip[1] - c3wy, hLip[0] - c3wx)) - c3ExitW);
+
+  const ringZ = [cfg.helical_length - 75.8, cfg.helical_length - 68.0];
+  let hx0 = Infinity, hx1 = -Infinity, hy0 = Infinity, hy1 = -Infinity, hz0 = Infinity, hz1 = -Infinity;
+  for (const [r, ends] of [[CONST.HELIX_BODY, [0, cfg.helical_length]], [CONST.HELIX_RING, ringZ]]) {
+    for (const z of ends) {
+      const rx = r * Math.sqrt(Math.max(0, 1 - hAxis[0] ** 2));
+      const ry = r * Math.sqrt(Math.max(0, 1 - hAxis[1] ** 2));
+      const rz = r * Math.sqrt(Math.max(0, 1 - hAxis[2] ** 2));
+      hx0 = Math.min(hx0, hBase[0] + z * hAxis[0] - rx);
+      hx1 = Math.max(hx1, hBase[0] + z * hAxis[0] + rx);
+      hy0 = Math.min(hy0, hBase[1] + z * hAxis[1] - ry);
+      hy1 = Math.max(hy1, hBase[1] + z * hAxis[1] + ry);
+      hz0 = Math.min(hz0, hBase[2] + z * hAxis[2] - rz);
+      hz1 = Math.max(hz1, hBase[2] + z * hAxis[2] + rz);
+    }
+  }
+  const helixPlateM = Math.min(hx0 - fx0, fx1 - hx1, hy0 + fy, fy - hy1);
+  const helixLitres = helixLipLitres(CONST.HELIX_INNER, cfg.helical_length, cfg.helical_tilt);
+
+  // 3D finite tilted cylinder/ring distance matching layout.py:barrel_to_c3_rim,
+  // plus C4 rim, C3/C4 lamp rings, and C3 stand columns
+  const distToBarrel = (px, py, pz) => {
+    const vx = px - hBase[0], vy = py - hBase[1], vz = pz - hBase[2];
+    const along = vx * hAxis[0] + vy * hAxis[1] + vz * hAxis[2];
+    const beside = Math.sqrt(Math.max(0, vx * vx + vy * vy + vz * vz - along * along));
+    const dBody = hypot(Math.max(beside - CONST.HELIX_BODY, 0), Math.max(-along, along - cfg.helical_length, 0));
+    const dRing = hypot(Math.max(beside - CONST.HELIX_RING, 0), Math.max(ringZ[0] - along, along - ringZ[1], 0));
+    return Math.min(dBody, dRing);
+  };
+  let barrelClr = Infinity;
+  const c3Top = cfg.c3_drop + CONST.CHAN_H;
+  for (const r of [CONST.CHAN_R, CONST.CHAN_R - 3]) {
+    const off = a => { const [dx, dy] = polar(r, a); return distToBarrel(c3wx + dx, c3wy + dy, c3Top); };
+    let best = Infinity, at = 0;
+    for (let a = 0; a < 360; a += 2) { const d = off(a); if (d < best) { best = d; at = a; } }
+    let st = 1.0;
+    while (st > 1e-4) {
+      const dm = off(at - st), dp = off(at + st);
+      if (dm < best && dm <= dp) { best = dm; at -= st; }
+      else if (dp < best) { best = dp; at += st; }
+      else { st /= 2; }
+    }
+    barrelClr = Math.min(barrelClr, best);
+  }
+  for (let a = 0; a < 360; a += 10) {
+    const [dx4, dy4] = polar(CONST.CHAN_R, a);
+    barrelClr = Math.min(barrelClr, distToBarrel(c4wx + dx4, c4wy + dy4, CONST.CHAN_H));
+    const [lx, ly] = polar(75, a);
+    for (const lz of CONST.LAMP) {
+      barrelClr = Math.min(barrelClr, distToBarrel(c4wx + lx, c4wy + ly, lz));
+      barrelClr = Math.min(barrelClr, distToBarrel(c3wx + lx, c3wy + ly, cfg.c3_drop + lz));
+    }
+  }
+  for (const [qx, qy] of c3Cols) {
+    for (const qz of [0, cfg.c3_drop / 2, cfg.c3_drop]) {
+      barrelClr = Math.min(barrelClr, distToBarrel(qx, qy, qz) - 14.2);
+    }
+  }
+
+  // Posts, beams, chute-to-beam/post clearances & exact 4-foot tipping polygon
+  const fHalf = fy - CONST.EXT / 2;
+  const posts = [
+    [fx0 + 10, -fHalf], [fx1 - 10, -fHalf], [cfg.corner_post_x, fHalf], [fx0 + 10, fHalf]
+  ];
+  const shiftPostBox = [cfg.corner_post_x - 10, cfg.corner_post_x + 10, fHalf - 10, fHalf + 10];
+  const postDrumClr = hypot(Math.max(0, shiftPostBox[0], -shiftPostBox[1]), Math.max(0, shiftPostBox[2], -shiftPostBox[3])) - CONST.R_DRUM;
+
+  const chuteBodyOuterW = [
+    [chuteNear, -cfg.chute_entry / 2 - CONST.CHUTE_WALL],
+    [chuteFar + CONST.CHUTE_WALL, -cfg.chute_entry / 2 - CONST.CHUTE_WALL],
+    [chuteFar + CONST.CHUTE_WALL, cfg.chute_entry / 2 + CONST.CHUTE_WALL],
+    [chuteNear, cfg.chute_entry / 2 + CONST.CHUTE_WALL]
+  ].map(([x, y]) => fromChute(cfg, x, y));
+  let openOuterW;
+  if (hasFlare) {
+    const w = CONST.CHUTE_WALL;
+    const nearO = openingNear - w;
+    const farO = chuteFar + cfg.flare_x + w * hypot(1, cfg.flare_x / freeFlareDz);
+    const halfO = cfg.chute_entry / 2 + cfg.mouth_side + w * hypot(1, cfg.mouth_side / freeFlareDz);
+    const boxO = [[nearO, -halfO], [farO, -halfO], [farO, halfO], [nearO, halfO]];
+    const openOuterChute = clipPoly(
+      clipPoly(boxO, p => (p[0] * cA - p[1] * sA) - (fx1 + w - border)),
+      p => (p[0] * sA + p[1] * cA) - (fy + w - border)
+    );
+    openOuterW = openOuterChute.map(([x, y]) => fromChute(cfg, x, y));
+  } else {
+    openOuterW = openPolyChute.map(([x, y]) => {
+      const dx = x === openingNear ? -3 : 3;
+      const dy = y < 0 ? -3 : 3;
+      return fromChute(cfg, x + dx, y + dy);
+    });
+  }
+  const postChuteClr = Math.min(minDistBoxPoly(shiftPostBox, chuteBodyOuterW), minDistBoxPoly(shiftPostBox, openOuterW));
+
+  const topBeamX1 = cfg.cantilever_top_beam ? fx1 : (cfg.corner_post_x + 10);
+  const topBeamBox = [fx0 + 20, topBeamX1, fHalf - 10, fHalf + 10];
+  const beamChuteClr = cfg.cantilever_top_beam
+    ? Math.min(minDistBoxPoly(topBeamBox, chuteBodyOuterW), minDistBoxPoly(topBeamBox, openOuterW))
+    : postChuteClr;
+
+  const cog = CONST.COG_EST[cfg.levels][cfg.pg5_in_core ? "core" : "top"];
+  const tippingMargin = Math.min(...posts.map((a, i) => {
+    const b = posts[(i + 1) % posts.length];
+    return ((b[0] - a[0]) * (cog[1] - a[1]) - (b[1] - a[1]) * (cog[0] - a[0])) / hypot(b[0] - a[0], b[1] - a[1]);
+  }));
+
+  const totalH = plateTop + Math.max(cfg.c3_drop + CONST.LAMP[1], hz1);
+  const loadingH = plateTop + cfg.helical_lip_z + (cfg.c3_drop - 80);
+
+  // Servo keepout box in chute frame
+  const sSide = cfg.servo_side;
+  const sOff = cfg.chute_entry / 2 + CONST.CHUTE_WALL;
+  const servoPolyW = (sSide > 0
+    ? [[l1.hx - CONST.SERVO.back, sOff], [l1.hx + CONST.SERVO.ahead, sOff], [l1.hx + CONST.SERVO.ahead, sOff + CONST.SERVO.side], [l1.hx - CONST.SERVO.back, sOff + CONST.SERVO.side]]
+    : [[l1.hx - CONST.SERVO.back, -sOff - CONST.SERVO.side], [l1.hx + CONST.SERVO.ahead, -sOff - CONST.SERVO.side], [l1.hx + CONST.SERVO.ahead, -sOff], [l1.hx - CONST.SERVO.back, -sOff]]
+  ).map(([x, y]) => fromChute(cfg, x, y));
+
+  const checks = {
+    footprint: { ok: laser2HalfOk, val: `${plateW.toFixed(0)}×${plateD.toFixed(0)}`, sub: `${plateAreaCm2.toFixed(0)} cm²` },
+    plateRim: plateRimMin >= 4 ? "ok" : plateRimMin >= 0 ? "warn" : "bad",
+    opening: openArea,
+    arcOk: arcMinMargin >= 4 ? "ok" : arcMinMargin >= 0 ? "warn" : "bad",
+    vBallOk: vBallDia >= 62 ? "ok" : vBallDia >= 52 ? "warn" : "bad",
+    beamOk: Math.min(beamMX, beamMY) >= 3 ? "ok" : Math.min(beamMX, beamMY) > 0 ? "warn" : "bad",
+    flareOk: (flareXSlope >= 48 && flareYSlope >= 48) ? "ok" : (flareXSlope >= 40 && flareYSlope >= 40) ? "warn" : "bad",
+    c3tOk: c3Travel >= 170 ? "ok" : "bad",
+    c4tOk: (c4Travel >= 200 && c4Travel <= 250) ? "ok" : (c4Travel >= 190 && c4Travel <= 260) ? "warn" : "bad",
+    helixOk: (helixPlateM >= 0 && hz0 >= 14 && cfg.helical_length <= 220 && barrelClr >= 5) ? "ok" : "bad",
+    postOk: (postDrumClr >= 10 && postChuteClr >= 20 && beamChuteClr >= 3) ? "ok" : "bad",
+    pg5Ok: (c4MotorPG5Gap >= 3 && (!cfg.pg5_in_core || (coreSpareAboveShelf1 >= 25 && pg5ClearAboveL1Bins >= 0))) ? "ok" : "bad",
+    tipOk: tippingMargin >= 120 ? "ok" : tippingMargin >= 100 ? "warn" : "bad",
+    printOk: (chuteTopH <= 220 && chuteBotH <= 220 && levels.every(l => l.binMargin >= 0)) ? "ok" : "bad"
+  };
+  const allOk = laser2HalfOk && checks.plateRim !== "bad" && checks.arcOk !== "bad" &&
+    checks.vBallOk !== "bad" && checks.beamOk !== "bad" && checks.flareOk !== "bad" &&
+    checks.c3tOk === "ok" && checks.c4tOk !== "bad" && checks.helixOk === "ok" &&
+    checks.postOk === "ok" && checks.pg5Ok === "ok" && checks.tipOk !== "bad" && checks.printOk === "ok";
+
+  return {
+    chuteNear, chuteFar, openingNear, openHalf, levels, underPlate, plateTop,
+    heightDriver, heightDelta, openFlap1TipZ, freeFlareDz, flareXSlope, flareYSlope,
+    splitZ, chuteTopH, chuteBotH, topBearingZ, coreSpareAboveShelf1, pg5ClearAboveL1Bins,
+    openPolyChute, openPolyWorld, openOuterW, chuteBodyOuterW, openArea, plateOutline,
+    plateW, plateD, plateAreaCm2, halfLeftW, halfRightW, laser2HalfOk, plateRimMin,
+    arcPts, arcMinMargin, vBallDia, vBallAt: bestAt, beamMX, beamMY, pCorners, probeClear,
+    c4: [c4wx, c4wy], c3: [c3wx, c3wy], c4ExitW, c3ExitW, c3Travel, c4Travel, c4PlateM, c3PlateM,
+    c4Motor, c4MotorRot, c4MotorPG5Gap, c3Motor, c3Cols, c3Mast, c4Mast,
+    hBase, hAxis, hLip, hRim, ringZ, hBox: [hx0, hx1, hy0, hy1, hz0, hz1], helixPlateM, helixLitres, barrelClr,
+    posts, shiftPostBox, topBeamBox, topBeamX1, postDrumClr, postChuteClr, beamChuteClr,
+    cog, tippingMargin, totalH, loadingH, servoPolyW, checks, allOk
+  };
+}
+
+// ---------------------------------------------------------------------------
+// State & UI wiring (guarded so Node.js can load pure math without DOM)
+// ---------------------------------------------------------------------------
+if (typeof window !== "undefined") {
+  let state = { ...PRESETS[2].cfg };
+  let layers = { keepouts: true, probes: true, tipping: true, laser: true, feederDetail: true, helix3d: true };
+  let sideTab = "chute";
+  let cam = { cx: 30, cy: 0, scale: 1.05 };
+  let saved = [];
+  let drag = null;
+
+  const planCanvas = document.getElementById("planCanvas");
+  const sideCanvas = document.getElementById("sideCanvas");
+  const pCtx = planCanvas.getContext("2d");
+  const sCtx = sideCanvas.getContext("2d");
+
+  const CTRL_CHUTE = [
+    ["chute_angle", "Chute angle", -35, 45, 0.5, "°"],
+    ["chute_entry", "L1 width (entry)", 80, 130, 1, "mm"],
+    ["chute_middle", "L2 width (mid)", 55, 85, 1, "mm"],
+    ["chute_lower", "L3 width (lower)", 42, 62, 1, "mm"],
+    ["chute_depth", "Chute depth (X)", 62, 98, 1, "mm"],
+    ["ramp_deg", "Ramp / flap angle", 30, 48, 0.5, "°"],
+    ["flare_x", "Top flare +X", 0, 42, 1, "mm"],
+    ["mouth_side", "Top flare ±Y", 0, 30, 1, "mm"],
+    ["servo_side", "Servo side (-Y / +Y)", -1, 1, 2, ""]
+  ];
+  const CTRL_FEEDER = [
+    ["c4_x", "C4 X (chute frame)", 100, 165, 0.5, "mm"],
+    ["c4_y", "C4 Y (chute frame)", -60, 75, 0.5, "mm"],
+    ["c4_exit", "C4 exit (chute)", -40, 40, 0.5, "°"],
+    ["c3_bearing", "C3 bearing from C4", 120, 260, 0.5, "°"],
+    ["c3_drop", "C3 drop over plate", 80, 100, 20, "mm"],
+    ["helical_heading", "Helix heading", 120, 240, 1, "°"],
+    ["helical_length", "Helix barrel length", 180, 220, 1, "mm"],
+    ["helical_tilt", "Helix tilt", 25, 35, 0.5, "°"],
+    ["helical_lip_side", "Helix lip side", -85, 85, 0.5, "mm"]
+  ];
+  const CTRL_FRAME = [
+    ["corner_post_x", "+Y post X", 80, 272.5, 0.5, "mm"],
+    ["frame_x0", "Frame X min", -245, -200, 0.5, "mm"],
+    ["frame_x1", "Frame X max", 240, 330, 0.5, "mm"],
+    ["frame_y_half", "Frame Y half", 190, 230, 0.5, "mm"],
+    ["probe_deg", "Test piece angle", -90, 90, 1, "°"]
+  ];
+
+  const sliderEls = {};
+  function mountSliders(elId, defs) {
+    const box = document.getElementById(elId);
+    for (const [key, label, min, max, step, unit] of defs) {
+      const wrap = document.createElement("div");
+      wrap.className = "ctrl";
+      const lbl = document.createElement("label");
+      lbl.textContent = label;
+      const val = document.createElement("span");
+      val.className = "val";
+      const inp = document.createElement("input");
+      inp.type = "range"; inp.min = min; inp.max = max; inp.step = step; inp.value = state[key];
+      inp.addEventListener("input", () => { state[key] = parseFloat(inp.value); render(); });
+      wrap.append(lbl, val, inp);
+      box.appendChild(wrap);
+      sliderEls[key] = { inp, val, unit };
+    }
+  }
+  mountSliders("ctrlChute", CTRL_CHUTE);
+  mountSliders("ctrlFeeder", CTRL_FEEDER);
+  mountSliders("ctrlFrame", CTRL_FRAME);
+
+  // Piece selector inside Frame card
+  const pRow = document.createElement("div");
+  pRow.className = "btn-row";
+  pRow.style.marginTop = "6px";
+  const bBeam = document.createElement("button"); bBeam.textContent = "Probe: 1×15";
+  const bFrame = document.createElement("button"); bFrame.textContent = "Probe: 5×11";
+  bBeam.onclick = () => { state.probe_kind = "beam"; render(); };
+  bFrame.onclick = () => { state.probe_kind = "frame5x11"; render(); };
+  pRow.append(bBeam, bFrame);
+  document.getElementById("ctrlFrame").appendChild(pRow);
+
+  // Preset buttons
+  const presetsEl = document.getElementById("presets");
+  PRESETS.forEach((p, idx) => {
+    const b = document.createElement("button");
+    b.textContent = p.name;
+    b.onclick = () => { state = { ...p.cfg }; fit(); render(); };
+    presetsEl.appendChild(b);
+  });
+
+  // Layer toggles
+  const togEl = document.getElementById("toggles");
+  for (const [k, label] of [["keepouts","Keep-outs"],["probes","Flow probes"],["tipping","Tipping quad"],["laser","400×300 split"],["feederDetail","Cols & motors"],["helix3d","Helix ring"]]) {
+    const l = document.createElement("label");
+    const c = document.createElement("input");
+    c.type = "checkbox"; c.checked = layers[k];
+    c.onchange = () => { layers[k] = c.checked; render(); };
+    l.append(c, label); togEl.appendChild(l);
+  }
+
+  document.getElementById("btn3lvl").onclick = () => { state.levels = 3; render(); };
+  document.getElementById("btn2lvl").onclick = () => { state.levels = 2; render(); };
+  document.getElementById("btnPG5Core").onclick = () => { state.pg5_in_core = !state.pg5_in_core; render(); };
+  document.getElementById("btnCantilever").onclick = () => { state.cantilever_top_beam = !state.cantilever_top_beam; render(); };
+  document.getElementById("tabChute").onclick = () => { sideTab = "chute"; render(); };
+  document.getElementById("tabFeeder").onclick = () => { sideTab = "feeder"; render(); };
+  document.getElementById("btnFit").onclick = () => { fit(); render(); };
+
+  const toast = msg => {
+    const t = document.getElementById("toast");
+    t.textContent = msg; t.classList.add("show");
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove("show"), 1800);
+  };
+
+  document.getElementById("btnSave").onclick = () => {
+    const m = solve(state);
+    saved.push({ label: `#${saved.length + 1} (${state.chute_angle}°/${state.chute_depth}d)`, cfg: { ...state }, m });
+    renderCompare(); toast("Saved to SBCE comparison table");
+  };
+  document.getElementById("btnClearCompare").onclick = () => { saved = []; renderCompare(); };
+  document.getElementById("btnCopy").onclick = async () => {
+    const m = solve(state);
+    const payload = {
+      params: { ...state },
+      metrics: {
+        footprint_mm: [m.plateW, m.plateD], area_cm2: +m.plateAreaCm2.toFixed(0),
+        laser_2half_ok: m.laser2HalfOk, under_plate: m.underPlate, plate_top: m.plateTop,
+        total_height_mm: +m.totalH.toFixed(1), height_driver: m.heightDriver,
+        opening_area_mm2: +m.openArea.toFixed(0), flare_slopes_deg: [+m.flareXSlope.toFixed(1), +m.flareYSlope.toFixed(1)],
+        vertical_ball_mm: +m.vBallDia.toFixed(2), exit_arc_margin_mm: +m.arcMinMargin.toFixed(2),
+        beam_1x15_margin_mm: [+m.beamMX.toFixed(2), +m.beamMY.toFixed(2)],
+        helix_litres: +m.helixLitres.toFixed(2), barrel_clr_mm: +m.barrelClr.toFixed(1),
+        travel_deg: { C3: Math.round(m.c3Travel), C4: Math.round(m.c4Travel) },
+        tipping_margin_mm: +m.tippingMargin.toFixed(1), all_ok: m.allOk
+      }
+    };
+    const txt = JSON.stringify(payload, null, 2);
+    try { await navigator.clipboard.writeText(txt); toast("Copied config JSON to clipboard!"); }
+    catch { prompt("Copy config JSON:", txt); }
+  };
+
+  function renderCompare() {
+    const tbody = document.getElementById("compareBody");
+    tbody.innerHTML = "";
+    saved.forEach((row, i) => {
+      const m = row.m;
+      const tr = document.createElement("tr"); tr.className = "row-click";
+      tr.innerHTML = `<td>${row.label}</td><td>${m.plateW.toFixed(0)}×${m.plateD.toFixed(0)} (${m.plateAreaCm2.toFixed(0)})</td>
+        <td>${m.totalH.toFixed(1)}</td><td>${m.openArea.toFixed(0)}</td>
+        <td>Ø${m.vBallDia.toFixed(1)}</td><td>${m.beamMX.toFixed(1)}/${m.beamMY.toFixed(1)}</td>
+        <td>${m.helixLitres.toFixed(2)}</td><td>${m.tippingMargin.toFixed(1)}</td>
+        <td>${m.heightDriver === "Flap 1 length" ? "Flap1" : "Ø64"}</td>
+        <td class="${m.allOk ? "badge-ok" : "badge-bad"}">${m.allOk ? "YES" : "NO"}</td>
+        <td><button data-del="${i}" style="padding:1px 5px;font-size:10px;">×</button></td>`;
+      tr.onclick = e => {
+        if (e.target.dataset.del !== undefined) { saved.splice(+e.target.dataset.del, 1); renderCompare(); return; }
+        state = { ...row.cfg }; fit(); render();
+      };
+      tbody.appendChild(tr);
+    });
+  }
+
+  function resizeCanvas(cv) {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const r = cv.parentElement.getBoundingClientRect();
+    const w = Math.max(10, Math.round(r.width)), h = Math.max(10, Math.round(r.height));
+    if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+      cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+    }
+    return { w, h, dpr };
+  }
+  function fit() {
+    const { w, h } = resizeCanvas(planCanvas);
+    const bw = (state.frame_x1 - state.frame_x0) + 120;
+    const bh = state.frame_y_half * 2 + 120;
+    cam.cx = (state.frame_x0 + state.frame_x1) / 2;
+    cam.cy = 0;
+    cam.scale = Math.min(w / bw, h / bh);
+  }
+  const w2s = (x, y, w, h) => [w / 2 + (x - cam.cx) * cam.scale, h / 2 - (y - cam.cy) * cam.scale];
+  const s2w = (sx, sy, w, h) => [cam.cx + (sx - w / 2) / cam.scale, cam.cy - (sy - h / 2) / cam.scale];
+
+  function drawPoly(ctx, pts, w, h, fill, stroke, lw = 1.5, dash = []) {
+    ctx.save(); ctx.beginPath();
+    pts.forEach(([x, y], i) => { const [sx, sy] = w2s(x, y, w, h); i ? ctx.lineTo(sx, sy) : ctx.moveTo(sx, sy); });
+    ctx.closePath(); ctx.setLineDash(dash);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawRectW(ctx, x0, x1, y0, y1, w, h, fill, stroke, lw = 1.5, dash = []) {
+    drawPoly(ctx, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], w, h, fill, stroke, lw, dash);
+  }
+  function drawCircleW(ctx, x, y, r, w, h, fill, stroke, lw = 1.5, dash = []) {
+    const [sx, sy] = w2s(x, y, w, h);
+    ctx.save(); ctx.beginPath(); ctx.arc(sx, sy, r * cam.scale, 0, Math.PI * 2); ctx.setLineDash(dash);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+  }
+  function drawHandle(ctx, x, y, w, h, color, label) {
+    const [sx, sy] = w2s(x, y, w, h);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(sx, sy, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = color; ctx.fill();
+    ctx.strokeStyle = "#0b0f14"; ctx.lineWidth = 2; ctx.stroke();
+    ctx.font = "600 10px " + getComputedStyle(document.body).fontFamily;
+    ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.fillText(label, sx, sy - 10);
+    ctx.restore();
+  }
+
+  function renderPlan(m) {
+    const { w, h, dpr } = resizeCanvas(planCanvas);
+    pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    pCtx.clearRect(0, 0, w, h);
+
+    // Grid (50 mm)
+    pCtx.strokeStyle = "rgba(255,255,255,0.045)"; pCtx.lineWidth = 1;
+    const [wx0, wy1] = s2w(0, 0, w, h), [wx1, wy0] = s2w(w, h, w, h);
+    for (let x = Math.floor(wx0 / 50) * 50; x <= wx1; x += 50) {
+      const [sx] = w2s(x, 0, w, h); pCtx.beginPath(); pCtx.moveTo(sx, 0); pCtx.lineTo(sx, h); pCtx.stroke();
+    }
+    for (let y = Math.floor(wy0 / 50) * 50; y <= wy1; y += 50) {
+      const [, sy] = w2s(0, y, w, h); pCtx.beginPath(); pCtx.moveTo(0, sy); pCtx.lineTo(w, sy); pCtx.stroke();
+    }
+
+    // Feeder plate
+    drawPoly(pCtx, m.plateOutline, w, h, "rgba(181,137,82,0.14)", "#b58952", 2);
+
+    // 400x300 laser split line
+    if (layers.laser) {
+      const [lx0, ly0] = w2s(CONST.GANTRY, -state.frame_y_half, w, h);
+      const [lx1, ly1] = w2s(CONST.GANTRY, state.frame_y_half, w, h);
+      pCtx.save(); pCtx.setLineDash([5, 5]); pCtx.strokeStyle = m.laser2HalfOk ? "rgba(74,163,255,0.55)" : "#ff5c5c";
+      pCtx.beginPath(); pCtx.moveTo(lx0, ly0); pCtx.lineTo(lx1, ly1); pCtx.stroke(); pCtx.restore();
+    }
+
+    // Drum & hollow core
+    drawCircleW(pCtx, 0, 0, CONST.R_DRUM, w, h, "rgba(160,175,195,0.06)", "rgba(160,175,195,0.45)", 1.2, [4, 4]);
+    drawCircleW(pCtx, 0, 0, CONST.BIN_BACK_R, w, h, null, "rgba(160,175,195,0.3)", 1, [3, 3]);
+
+    // Tipping quad
+    if (layers.tipping) {
+      drawPoly(pCtx, m.posts, w, h, "rgba(46,204,113,0.06)", m.checks.tipOk === "bad" ? "#ff5c5c" : "rgba(46,204,113,0.55)", 1.2, [6, 4]);
+      drawCircleW(pCtx, m.cog[0], m.cog[1], 4, w, h, "#2ecc71", "#0b0f14", 1);
+    }
+
+    // Keep-outs
+    if (layers.keepouts) {
+      drawRectW(pCtx, state.frame_x0, state.frame_x0 + CONST.PSU.deep, CONST.PSU.y - CONST.PSU.wide/2, CONST.PSU.y + CONST.PSU.wide/2, w, h, "rgba(255,90,90,0.22)", "#ff5a5a", 1);
+      drawRectW(pCtx, state.frame_x0, state.frame_x0 + CONST.BAY.out, CONST.BAY.y0, CONST.BAY.y1, w, h, "rgba(46,204,113,0.18)", "#2ecc71", 1);
+      drawRectW(pCtx, CONST.WIRES.x - CONST.WIRES.w/2, CONST.WIRES.x + CONST.WIRES.w/2, CONST.WIRES.y - CONST.WIRES.l/2, CONST.WIRES.y + CONST.WIRES.l/2, w, h, "rgba(241,196,15,0.28)", "#f1c40f", 1);
+      drawPoly(pCtx, m.servoPolyW, w, h, "rgba(74,130,255,0.25)", "#4a82ff", 1.2);
+    }
+
+    // Aluminum +Y top beam & posts
+    drawRectW(pCtx, m.topBeamBox[0], m.topBeamBox[1], m.topBeamBox[2], m.topBeamBox[3], w, h,
+      state.cantilever_top_beam ? "rgba(255,92,92,0.28)" : "rgba(180,192,208,0.26)",
+      state.cantilever_top_beam ? "#ff5c5c" : "#b4c0d0", 1.2);
+    for (const [px, py] of m.posts) drawRectW(pCtx, px - 10, px + 10, py - 10, py + 10, w, h, "#9aa8b8", "#111", 1);
+
+    // PG5 footprint at (0,0)
+    drawRectW(pCtx, -21, 21, -21, 21, w, h, state.pg5_in_core ? "rgba(46,204,113,0.18)" : "rgba(255,140,66,0.35)", state.pg5_in_core ? "#2ecc71" : "#ff8c42", 1.2, state.pg5_in_core ? [3, 2] : []);
+
+    // Chute body outer + enlarged opening polygon
+    drawPoly(pCtx, m.chuteBodyOuterW, w, h, "rgba(85,155,215,0.28)", "#559bd7", 1.5);
+    if (state.flare_x > 0 || state.mouth_side > 0) {
+      drawPoly(pCtx, m.openOuterW, w, h, "rgba(85,155,215,0.18)", "#7dc0ff", 1.2, [4, 3]);
+    }
+    drawPoly(pCtx, m.openPolyWorld, w, h, "rgba(10,16,24,0.82)", m.checks.plateRim === "bad" ? "#ff5c5c" : "#8dd0ff", 2);
+
+    // C3 & C4 envelopes
+    drawCircleW(pCtx, m.c3[0], m.c3[1], CONST.CHAN_R, w, h, "rgba(145,155,168,0.16)", m.c3PlateM >= 0 ? "#aeb9c7" : "#ff5c5c", 1.6);
+    drawCircleW(pCtx, m.c3[0], m.c3[1], 99, w, h, null, "rgba(174,185,199,0.32)", 1);
+    drawCircleW(pCtx, m.c4[0], m.c4[1], CONST.CHAN_R, w, h, "rgba(145,155,168,0.19)", m.c4PlateM >= 0 ? "#dce5f0" : "#ff5c5c", 1.8);
+    drawCircleW(pCtx, m.c4[0], m.c4[1], CONST.RIM, w, h, "rgba(70,78,88,0.35)", "#8d99a6", 1);
+
+    // C3 columns & motors
+    if (layers.feederDetail) {
+      for (const [qx, qy] of m.c3Cols) drawRectW(pCtx, qx - 10, qx + 10, qy - 10, qy + 10, w, h, "rgba(174,185,199,0.35)", "#cfd8e3", 1);
+      drawCircleW(pCtx, m.c3Motor[0], m.c3Motor[1], 21, w, h, "rgba(40,48,58,0.7)", "#8fa0b5", 1);
+      drawCircleW(pCtx, m.c4Motor[0], m.c4Motor[1], 22, w, h, m.c4MotorPG5Gap < 3 ? "rgba(255,92,92,0.55)" : "rgba(40,48,58,0.75)", m.c4MotorPG5Gap < 3 ? "#ff5c5c" : "#8fa0b5", 1.4);
+      drawCircleW(pCtx, m.c3Mast[0], m.c3Mast[1], 7, w, h, "#d0dae6", "#111", 1);
+      drawCircleW(pCtx, m.c4Mast[0], m.c4Mast[1], 7, w, h, "#d0dae6", "#111", 1);
+    }
+
+    // Flow probes: C4 44 deg exit arc, vertical ball circle, test piece
+    if (layers.probes) {
+      const arcW = m.arcPts.map(([x, y]) => fromChute(state, x, y));
+      drawPoly(pCtx, arcW, w, h, "rgba(255,92,168,0.48)", m.arcMinMargin >= 0 ? "#ff5ca8" : "#ff5c5c", 1.4);
+      const [vbx, vby] = fromChute(state, m.vBallAt[0], m.vBallAt[1]);
+      drawCircleW(pCtx, vbx, vby, m.vBallDia / 2, w, h, "rgba(155,89,182,0.30)", "#c77dff", 1.6, [4, 3]);
+      const pieceW = m.pCorners.map(([x, y]) => fromChute(state, x, y));
+      drawPoly(pCtx, pieceW, w, h, m.probeClear >= 0 ? "rgba(241,196,15,0.45)" : "rgba(255,92,92,0.45)", m.probeClear >= 0 ? "#f1c40f" : "#ff5c5c", 1.5);
+    }
+
+    // Mini helical barrel shadow (exact tilted projection!)
+    const u = [m.hAxis[0], m.hAxis[1]], uL = hypot(u[0], u[1]) || 1;
+    const ux = u[0] / uL, uy = u[1] / uL, nx = -uy, ny = ux;
+    const drawCylProj = (r, z0, z1, fill, stroke, dash = []) => {
+      const pts = [
+        [m.hBase[0] + z0 * m.hAxis[0] - r * nx, m.hBase[1] + z0 * m.hAxis[1] - r * ny],
+        [m.hBase[0] + z1 * m.hAxis[0] - r * nx, m.hBase[1] + z1 * m.hAxis[1] - r * ny],
+        [m.hBase[0] + z1 * m.hAxis[0] + r * nx, m.hBase[1] + z1 * m.hAxis[1] + r * ny],
+        [m.hBase[0] + z0 * m.hAxis[0] + r * nx, m.hBase[1] + z0 * m.hAxis[1] + r * ny]
+      ];
+      drawPoly(pCtx, pts, w, h, fill, stroke, 1.5, dash);
+    };
+    drawCylProj(CONST.HELIX_BODY, 0, state.helical_length, "rgba(104,174,230,0.34)", m.checks.helixOk === "ok" ? "#7fc4ff" : "#ff5c5c");
+    if (layers.helix3d) drawCylProj(CONST.HELIX_RING, m.ringZ[0], m.ringZ[1], "rgba(127,196,255,0.28)", "#a9dcff");
+    drawCircleW(pCtx, m.hLip[0], m.hLip[1], 5, w, h, "#7fc4ff", "#0b0f14", 1);
+
+    // Center-distance line C3 <-> C4
+    const [s3x, s3y] = w2s(m.c3[0], m.c3[1], w, h), [s4x, s4y] = w2s(m.c4[0], m.c4[1], w, h);
+    pCtx.save(); pCtx.strokeStyle = "rgba(255,255,255,0.35)"; pCtx.setLineDash([3, 3]);
+    pCtx.beginPath(); pCtx.moveTo(s3x, s3y); pCtx.lineTo(s4x, s4y); pCtx.stroke(); pCtx.restore();
+
+    // Drag handles
+    const chuteH = fromChute(state, m.chuteFar + state.flare_x, 0);
+    const helixH = [m.hBase[0] + m.hAxis[0] * state.helical_length * 0.25, m.hBase[1] + m.hAxis[1] * state.helical_length * 0.25];
+    drawHandle(pCtx, chuteH[0], chuteH[1], w, h, "#4aa3ff", `${state.chute_angle.toFixed(1)}°`);
+    drawHandle(pCtx, m.c4[0], m.c4[1], w, h, "#f1c40f", "C4");
+    drawHandle(pCtx, m.c3[0], m.c3[1], w, h, "#2ecc71", "C3");
+    drawHandle(pCtx, helixH[0], helixH[1], w, h, "#7fc4ff", "Helix");
+    drawHandle(pCtx, state.corner_post_x, state.frame_y_half - 10, w, h, "#ff8c42", "Post");
+
+    document.getElementById("hudPlan").textContent =
+      `${m.plateW.toFixed(0)}×${m.plateD.toFixed(0)} mm (${m.plateAreaCm2.toFixed(0)} cm²) · Hole ${m.openArea.toFixed(0)} mm² · Ø${m.vBallDia.toFixed(1)} v-ball`;
+  }
+
+  function renderSideChute(m, w, h) {
+    const xMin = 100, xMax = Math.max(330, m.chuteFar + state.flare_x + 25);
+    const zMin = 0, zMax = m.plateTop + 70;
+    const padL = 46, padR = 20, padT = 36, padB = 26;
+    const sc = Math.min((w - padL - padR) / (xMax - xMin), (h - padT - padB) / (zMax - zMin));
+    const tx = x => padL + (x - xMin) * sc;
+    const tz = z => h - padB - (z - zMin) * sc;
+
+    // Grid
+    sCtx.strokeStyle = "rgba(255,255,255,0.05)"; sCtx.lineWidth = 1;
+    sCtx.fillStyle = "#7a8da3"; sCtx.font = "10px " + getComputedStyle(document.body).fontFamily;
+    for (let z = 0; z <= zMax; z += 100) {
+      sCtx.beginPath(); sCtx.moveTo(tx(xMin), tz(z)); sCtx.lineTo(tx(xMax), tz(z)); sCtx.stroke();
+      sCtx.fillText(`${z}`, 8, tz(z) + 3);
+    }
+
+    // Feeder plate & opening hole
+    sCtx.fillStyle = "#b58952";
+    sCtx.fillRect(tx(xMin), tz(m.plateTop), (m.openingNear - xMin) * sc, CONST.PLATE_T * sc);
+    sCtx.fillRect(tx(m.chuteFar + state.flare_x), tz(m.plateTop), Math.max(0, (xMax - 15 - (m.chuteFar + state.flare_x)) * sc), CONST.PLATE_T * sc);
+
+    // Split Z line & 220 mm note
+    sCtx.save(); sCtx.setLineDash([4, 4]); sCtx.strokeStyle = "rgba(74,163,255,0.5)";
+    sCtx.beginPath(); sCtx.moveTo(tx(m.chuteNear - 15), tz(m.splitZ)); sCtx.lineTo(tx(m.chuteFar + 20), tz(m.splitZ)); sCtx.stroke(); sCtx.restore();
+    sCtx.fillStyle = "#7dc0ff"; sCtx.fillText(`split_z ${m.splitZ.toFixed(0)} (top ${m.chuteTopH.toFixed(0)} / bot ${m.chuteBotH.toFixed(0)} mm)`, tx(m.chuteFar + 8), tz(m.splitZ) - 3);
+
+    // Chute outer back wall + upper flare above open flap 1 tip
+    sCtx.strokeStyle = "#6bb5ff"; sCtx.lineWidth = 2.5;
+    sCtx.beginPath();
+    sCtx.moveTo(tx(m.chuteFar + state.flare_x), tz(m.underPlate));
+    sCtx.lineTo(tx(m.chuteFar), tz(m.openFlap1TipZ));
+    sCtx.lineTo(tx(m.chuteFar), tz(m.levels[m.levels.length - 1].rampZ(m.chuteFar)));
+    sCtx.stroke();
+
+    // Flare slope annotation
+    if (state.flare_x > 0) {
+      sCtx.fillStyle = m.flareXSlope >= 48 ? "#2ecc71" : "#ff5c5c";
+      sCtx.fillText(`flare ${m.flareXSlope.toFixed(0)}°`, tx(m.chuteFar + state.flare_x / 2) + 4, tz((m.underPlate + m.openFlap1TipZ) / 2));
+    }
+
+    // Levels: bins, shelves, ramps, closed & open flaps, balls
+    for (const lv of m.levels) {
+      // Shelf
+      sCtx.fillStyle = "rgba(181,137,82,0.55)";
+      sCtx.fillRect(tx(xMin), tz(lv.shelfZ), (CONST.R_DRUM - xMin) * sc, CONST.DECK_PLY * sc);
+      // Bin front wall
+      sCtx.fillStyle = "rgba(181,137,82,0.22)";
+      sCtx.fillRect(tx(xMin), tz(lv.shelfZ + lv.frontH), (lv.lipX + 0.8 - xMin) * sc, lv.frontH * sc);
+      sCtx.fillStyle = "#c7d3e2";
+      sCtx.fillText(`L${lv.level} (${lv.nBins}) z=${lv.shelfZ.toFixed(0)}`, tx(xMin + 6), tz(lv.shelfZ + 12));
+
+      // Lip/ramp
+      const isLast = !lv.hasFlap;
+      const rxEnd = isLast ? m.chuteFar : m.chuteNear + CONST.CHUTE_WALL;
+      sCtx.strokeStyle = "#559bd7"; sCtx.lineWidth = 3;
+      sCtx.beginPath(); sCtx.moveTo(tx(lv.lipX), tz(lv.lipZ)); sCtx.lineTo(tx(rxEnd), tz(lv.rampZ(rxEnd))); sCtx.stroke();
+
+      // Test ball on lip
+      const ballR = (isLast ? CONST.BALL_LOWER : CONST.BALL_UPPER) / 2;
+      const bx = lv.lipX - ballR * Math.sin(rad(state.ramp_deg));
+      const bz = lv.lipZ + ballR * Math.cos(rad(state.ramp_deg)) + 1;
+      sCtx.beginPath(); sCtx.arc(tx(bx), tz(bz), ballR * sc, 0, Math.PI * 2);
+      sCtx.fillStyle = "rgba(199,125,255,0.28)"; sCtx.fill(); sCtx.strokeStyle = "#c77dff"; sCtx.lineWidth = 1.2; sCtx.stroke();
+
+      if (lv.hasFlap) {
+        // Closed flap (vertical, solid red)
+        sCtx.strokeStyle = "#ff6b4a"; sCtx.lineWidth = 3;
+        sCtx.beginPath(); sCtx.moveTo(tx(lv.hx), tz(lv.hz - 7.4)); sCtx.lineTo(tx(lv.hx), tz(lv.hz + lv.flapLen)); sCtx.stroke();
+        // Open flap (sloped at ramp_deg, dashed orange)
+        const ex = lv.hx + lv.flapLen * Math.cos(rad(state.ramp_deg));
+        const ez = lv.hz + lv.flapLen * Math.sin(rad(state.ramp_deg));
+        sCtx.save(); sCtx.setLineDash([4, 3]); sCtx.strokeStyle = "#ffa94d"; sCtx.lineWidth = 2.2;
+        sCtx.beginPath(); sCtx.moveTo(tx(lv.hx), tz(lv.hz)); sCtx.lineTo(tx(ex), tz(ez)); sCtx.stroke(); sCtx.restore();
+      }
+    }
+
+    // Highlight active height driver at under_plate
+    sCtx.fillStyle = m.heightDriver === "Flap 1 length" ? "#ff922b" : "#c77dff";
+    sCtx.fillText(`under_plate=${m.underPlate} mm (driven by: ${m.heightDriver}) · open_flap_1 free dz=${m.freeFlareDz.toFixed(1)} mm`, padL, padT + 14);
+    document.getElementById("hudSide").textContent =
+      `ramp ${state.ramp_deg.toFixed(1)}° · plate_top ${m.plateTop.toFixed(0)} mm · total ${m.totalH.toFixed(1)} mm`;
+  }
+
+  function renderSideFeeder(m, w, h) {
+    const xMin = state.frame_x0 - 30, xMax = state.frame_x1 + 30;
+    const zMin = 0, zMax = m.totalH + 40;
+    const padL = 44, padR = 20, padT = 36, padB = 24;
+    const sc = Math.min((w - padL - padR) / (xMax - xMin), (h - padT - padB) / (zMax - zMin));
+    const tx = x => padL + (x - xMin) * sc;
+    const tz = z => h - padB - (z - zMin) * sc;
+
+    sCtx.fillStyle = "#7a8da3"; sCtx.font = "10px " + getComputedStyle(document.body).fontFamily;
+    for (let z = 0; z <= zMax; z += 200) {
+      sCtx.strokeStyle = "rgba(255,255,255,0.05)";
+      sCtx.beginPath(); sCtx.moveTo(tx(xMin), tz(z)); sCtx.lineTo(tx(xMax), tz(z)); sCtx.stroke();
+      sCtx.fillText(`${z}`, 8, tz(z) + 3);
+    }
+
+    // Plate
+    sCtx.fillStyle = "#b58952";
+    sCtx.fillRect(tx(state.frame_x0), tz(m.plateTop), m.plateW * sc, CONST.PLATE_T * sc);
+
+    // Drum shelves & L1 bin top
+    for (const lv of m.levels) {
+      sCtx.fillStyle = "rgba(181,137,82,0.26)";
+      sCtx.fillRect(tx(-CONST.R_DRUM), tz(lv.shelfZ + lv.wallH), 2 * CONST.R_DRUM * sc, lv.wallH * sc);
+      sCtx.fillStyle = "rgba(181,137,82,0.6)";
+      sCtx.fillRect(tx(-CONST.R_DRUM), tz(lv.shelfZ), 2 * CONST.R_DRUM * sc, CONST.DECK_PLY * sc);
+    }
+
+    // PG5 (core vs top)
+    if (state.pg5_in_core) {
+      sCtx.fillStyle = "rgba(46,204,113,0.45)"; sCtx.strokeStyle = "#2ecc71";
+      sCtx.fillRect(tx(-21), tz(m.underPlate), 42 * sc, CONST.PG5_LEN * sc);
+      sCtx.strokeRect(tx(-21), tz(m.underPlate), 42 * sc, CONST.PG5_LEN * sc);
+      sCtx.fillStyle = "rgba(0,170,170,0.45)";
+      sCtx.fillRect(tx(-36), tz(m.underPlate - 54), 72 * sc, (m.underPlate - 54 - m.topBearingZ) * sc);
+    } else {
+      sCtx.fillStyle = m.c4MotorPG5Gap < 3 ? "rgba(255,92,92,0.6)" : "rgba(255,140,66,0.5)";
+      sCtx.fillRect(tx(-21), tz(m.plateTop + CONST.PG5_LEN), 42 * sc, CONST.PG5_LEN * sc);
+    }
+
+    // C4 & C3 & lamps
+    const drawChan = (cx, z0, label) => {
+      sCtx.fillStyle = "rgba(160,170,184,0.4)"; sCtx.strokeStyle = "#cbd5e1";
+      sCtx.fillRect(tx(cx - 120), tz(m.plateTop + z0 + CONST.CHAN_H), 240 * sc, CONST.CHAN_H * sc);
+      sCtx.strokeRect(tx(cx - 120), tz(m.plateTop + z0 + CONST.CHAN_H), 240 * sc, CONST.CHAN_H * sc);
+      sCtx.fillRect(tx(cx - 75), tz(m.plateTop + z0 + CONST.LAMP[1]), 150 * sc, 30 * sc);
+      sCtx.fillStyle = "#e6edf5"; sCtx.fillText(label, tx(cx - 8), tz(m.plateTop + z0 + 30));
+    };
+    drawChan(m.c4[0], 0, "C4");
+    drawChan(m.c3[0], state.c3_drop, "C3");
+
+    // C4 motor
+    sCtx.fillStyle = m.c4MotorPG5Gap < 3 ? "#ff5c5c" : "#445163";
+    sCtx.fillRect(tx(m.c4Motor[0] - 21), tz(m.plateTop + 40), 42 * sc, 40 * sc);
+
+    // Helix X-Z projection
+    const bx = m.hBase[0], bz = m.plateTop + m.hBase[2];
+    const ex = m.hRim[0], ez = m.plateTop + m.hRim[2];
+    sCtx.save(); sCtx.strokeStyle = "#7fc4ff"; sCtx.lineWidth = CONST.HELIX_BODY * 2 * sc; sCtx.globalAlpha = 0.35;
+    sCtx.beginPath(); sCtx.moveTo(tx(bx), tz(bz)); sCtx.lineTo(tx(ex), tz(ez)); sCtx.stroke(); sCtx.restore();
+    sCtx.strokeStyle = "#7fc4ff"; sCtx.lineWidth = 2;
+    sCtx.beginPath(); sCtx.moveTo(tx(bx), tz(bz)); sCtx.lineTo(tx(ex), tz(ez)); sCtx.stroke();
+
+    document.getElementById("hudSide").textContent =
+      `loading H ${m.loadingH.toFixed(0)} mm · helix tail z=${m.hBox[4].toFixed(1)} mm · PG5 core spare ${m.coreSpareAboveShelf1.toFixed(0)} mm`;
+  }
+
+  function render() {
+    const m = solve(state);
+
+    // Sync sliders & buttons
+    for (const [key, obj] of Object.entries(sliderEls)) {
+      if (document.activeElement !== obj.inp) obj.inp.value = state[key];
+      obj.val.textContent = key === "servo_side" ? (state[key] < 0 ? "-Y (in)" : "+Y (out)") : `${(+state[key]).toFixed(stepDecimals(obj.inp.step))}${obj.unit ? " " + obj.unit : ""}`;
+    }
+    document.getElementById("btn3lvl").classList.toggle("active", state.levels === 3);
+    document.getElementById("btn2lvl").classList.toggle("active", state.levels === 2);
+    document.getElementById("btnPG5Core").classList.toggle("active", state.pg5_in_core);
+    document.getElementById("btnCantilever").classList.toggle("active", state.cantilever_top_beam);
+    document.getElementById("tabChute").classList.toggle("active", sideTab === "chute");
+    document.getElementById("tabFeeder").classList.toggle("active", sideTab === "feeder");
+    bBeam.classList.toggle("active", state.probe_kind === "beam");
+    bFrame.classList.toggle("active", state.probe_kind === "frame5x11");
+
+    // Checks panel
+    const pills = [
+      [m.laser2HalfOk ? "ok" : "bad", "Footprint / 2-half", `${m.plateW.toFixed(0)}×${m.plateD.toFixed(0)} (${m.plateAreaCm2.toFixed(0)} cm²)`],
+      [m.checks.vBallOk, "V-Ball under C4", `Ø${m.vBallDia.toFixed(1)} mm`],
+      [m.checks.arcOk, "C4 44° arc margin", `${m.arcMinMargin.toFixed(1)} mm`],
+      [m.checks.beamOk, "1×15 flat margin", `${m.beamMX.toFixed(1)} / ${m.beamMY.toFixed(1)} mm`],
+      [m.checks.flareOk, "Flare wall slope", `X:${m.flareXSlope.toFixed(0)}° Y:${m.flareYSlope.toFixed(0)}°`],
+      [m.checks.plateRim, "Opening plate rim", `${m.plateRimMin.toFixed(1)} mm`],
+      [m.checks.c3tOk, "C3 CW travel", `${Math.round(m.c3Travel)}° (≥170°)`],
+      [m.checks.c4tOk, "C4 CW travel", `${Math.round(m.c4Travel)}° (200–250)`],
+      [m.checks.helixOk, "Helix L / clr", `${m.helixLitres.toFixed(2)} L · ${m.barrelClr.toFixed(1)} mm`],
+      [m.checks.postOk, "Post/beam clr", `D:${m.postDrumClr.toFixed(1)} C:${m.beamChuteClr.toFixed(1)}`],
+      [m.checks.pg5Ok, "PG5 / C4 motor", state.pg5_in_core ? `core +${m.coreSpareAboveShelf1.toFixed(0)}mm` : `${m.c4MotorPG5Gap.toFixed(1)} mm`],
+      [m.checks.tipOk, "Tipping quad [E]", `${m.tippingMargin.toFixed(1)} mm`],
+      [m.checks.printOk, "Chute halves ≤220", `${m.chuteTopH.toFixed(0)} / ${m.chuteBotH.toFixed(0)} mm`],
+      [m.probeClear >= 0 ? "ok" : "warn", state.probe_kind === "beam" ? "Probe 1×15" : "Probe 5×11", `${m.probeClear.toFixed(1)} mm`]
+    ];
+    document.getElementById("checks").innerHTML = pills.map(([cls, k, v]) => `<div class="pill ${cls}"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
+    document.getElementById("overallStatus").innerHTML = m.allOk ? `<span class="badge-ok">● ALL OK</span>` : `<span class="badge-bad">● CHECK</span>`;
+    document.getElementById("heightDriver").textContent =
+      `Height ${m.totalH.toFixed(1)} mm (plate ${m.plateTop.toFixed(0)} mm, ${m.heightDelta >= 0 ? "+" : ""}${m.heightDelta.toFixed(0)} vs v0.21) · driver: ${m.heightDriver} · ΔL1: ${m.levels[0].binMargin.toFixed(1)} mm`;
+
+    renderPlan(m);
+
+    const { w, h, dpr } = resizeCanvas(sideCanvas);
+    sCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    sCtx.clearRect(0, 0, w, h);
+    if (sideTab === "chute") renderSideChute(m, w, h); else renderSideFeeder(m, w, h);
+  }
+  const stepDecimals = s => (String(s).includes(".") ? String(s).split(".")[1].length : 0);
+
+  // Pointer drag interactions on plan canvas
+  planCanvas.addEventListener("pointerdown", e => {
+    const r = planCanvas.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const [wx, wy] = s2w(sx, sy, r.width, r.height);
+    const m = solve(state);
+    const chuteH = fromChute(state, m.chuteFar + state.flare_x, 0);
+    const helixH = [m.hBase[0] + m.hAxis[0] * state.helical_length * 0.25, m.hBase[1] + m.hAxis[1] * state.helical_length * 0.25];
+    const handles = [
+      ["chute", chuteH[0], chuteH[1]],
+      ["c4", m.c4[0], m.c4[1]],
+      ["c3", m.c3[0], m.c3[1]],
+      ["helix", helixH[0], helixH[1]],
+      ["post", state.corner_post_x, state.frame_y_half - 10]
+    ];
+    let hit = null, best = 16 / cam.scale;
+    for (const [id, hx, hy] of handles) {
+      const d = hypot(wx - hx, wy - hy);
+      if (d < best) { best = d; hit = id; }
+    }
+    drag = { kind: hit || "pan", sx, sy, cx0: cam.cx, cy0: cam.cy };
+    planCanvas.setPointerCapture(e.pointerId);
+  });
+  planCanvas.addEventListener("pointermove", e => {
+    if (!drag) return;
+    const r = planCanvas.getBoundingClientRect();
+    const sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const [wx, wy] = s2w(sx, sy, r.width, r.height);
+    if (drag.kind === "pan") {
+      cam.cx = drag.cx0 - (sx - drag.sx) / cam.scale;
+      cam.cy = drag.cy0 + (sy - drag.sy) / cam.scale;
+    } else if (drag.kind === "chute") {
+      state.chute_angle = Math.max(-35, Math.min(45, Math.round(deg(Math.atan2(wy, wx)) * 2) / 2));
+    } else if (drag.kind === "c4") {
+      const [cx, cy] = toChute(state, wx, wy);
+      state.c4_x = Math.max(100, Math.min(165, Math.round(cx * 2) / 2));
+      state.c4_y = Math.max(-60, Math.min(75, Math.round(cy * 2) / 2));
+    } else if (drag.kind === "c3") {
+      const m = solve(state);
+      const ang = deg(Math.atan2(wy - m.c4[1], wx - m.c4[0]));
+      state.c3_bearing = Math.max(120, Math.min(260, Math.round(mod360(ang) * 2) / 2));
+    } else if (drag.kind === "helix") {
+      const m = solve(state);
+      // Barrel points FROM closed tail TO lip over C3, so heading ≈ opposite of tail-from-C3 vector
+      const ang = deg(Math.atan2(m.c3[1] - wy, m.c3[0] - wx));
+      state.helical_heading = Math.max(120, Math.min(240, Math.round(mod360(ang))));
+    } else if (drag.kind === "post") {
+      state.corner_post_x = Math.max(80, Math.min(state.frame_x1 - 10, Math.round(wx * 2) / 2));
+    }
+    render();
+  });
+  planCanvas.addEventListener("pointerup", () => { drag = null; });
+  planCanvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const f = e.deltaY < 0 ? 1.12 : 1 / 1.12;
+    cam.scale = Math.max(0.45, Math.min(4.0, cam.scale * f));
+    render();
+  }, { passive: false });
+  window.addEventListener("resize", render);
+
+  fit();
+  render();
+}
+</script>
+</body>
+</html>

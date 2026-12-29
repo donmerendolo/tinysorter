@@ -56,12 +56,12 @@ def _parser() -> argparse.ArgumentParser:
     pose.add_argument("--angle", type=float, default=0.0, help="of the drum, in degrees")
     pose.add_argument("--flap", type=int, help="the level whose flap is open (default: none)")
     pose.add_argument("--frame", choices=("world", "chute"), default="world", help="chute: turned back, so that the chute points along +x")
-    matching = "A PATTERN is a glob for a whole label, kind or sub-assembly (bin_L1_[1]), or any part of one (servo), in any case."
+    matching = "A PATTERN is a glob for a whole label, kind or group (bin_L1_[1], level_1, c3), or any part of one (servo), in any case."
     inspect = commands.add_parser("inspect", parents=[pose], help="answer a question about the placed solids, as JSON in mm", description=matching)
     what = inspect.add_mutually_exclusive_group(required=True)
     what.add_argument("--list", action="store_true", help="every solid")
     what.add_argument("--bbox", nargs="+", metavar="PATTERN", help="the boxes of these solids")
-    what.add_argument("--clearance", nargs=2, metavar=("PAT_A", "PAT_B"), help="exact distance between two sets of solids, and where it is")
+    what.add_argument("--clearance", action="append", nargs=2, metavar=("PAT_A", "PAT_B"), help="exact distance between two sets of solids, and where it is; may be repeated, for a list")
     what.add_argument("--clashes", action="store_true", help="what overlaps in the machine, and what stands in a keep-out")
     snap = commands.add_parser("snap", parents=[pose], help="draw the solids that match as one small PNG; needs the packages of the dev group", description=matching)
     snap._negative_number_matcher = re.compile(r"-[\d.]")  # "--view -30,20" is a value. Private; without it "--view=-30,20" still works

@@ -17,14 +17,13 @@ LOWER_MOUNT = (-28.0, 50.0, 28.0)  # ends of the lower mount along X and half it
 
 
 def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Corners of the hole under the exit of C4, in the machine: the shaft of the chute behind the closed flaps, so that nothing falls on a flap, a sill or a bin."""
-    a, b, h = cfg.opening_near, cfg.chute_far, cfg.opening_half
-    return [cfg.from_chute(*p) for p in ((a, -h), (b, -h), (b, h), (a, h))]
+    """Corners of the hole under the exit of C4, in the machine: the mouth of the chute behind the closed flaps, so that nothing falls on a flap, a sill or a bin."""
+    return [cfg.from_chute(*p) for p in cfg.mouth()]
 
 
 def feeder_plate(cfg: SorterConfig) -> Solid:
     low, high = cfg.under_plate, cfg.feeder_plate_top
-    slab = box(*cfg.frame_x, -cfg.frame_y, cfg.frame_y, low, high)
+    slab = prism(cfg.plate_outline, Plane.XY.offset(low), high - low)
     return part(slab - prism(opening(cfg), Plane.XY.offset(low - 1), high - low + 2), "feeder_plate", "board")
 
 

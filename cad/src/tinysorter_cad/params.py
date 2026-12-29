@@ -12,7 +12,7 @@ The highest point of the machine is the upper rim of the mouth of the helix, abo
 """
 
 from dataclasses import dataclass, replace
-from math import ceil, cos, radians, sin, sqrt, tan
+from math import ceil, cos, hypot, radians, sin, sqrt, tan
 
 BIN_COUNTS = (8, 12, 16)  # 45, 30 and 22.5 deg
 FACETS = {8: 2, 12: 1, 16: 1}  # flat pieces of the front wall of a bin
@@ -53,15 +53,18 @@ class SorterConfig:
     journal_top: float = 34.0  # from the lower bearing to the lowest shelf
 
     # Chute, in its own frame
-    chute_angle: float = 24.0  # about the drum axis, into the corner that the shifted post leaves free
+    chute_angle: float = 26.0  # about the drum axis, into the corner that the shifted post leaves free: here the mouth is largest
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
     chute_lower: float = 50.0  # inside, over the 22.5 deg bins
     chute_middle: float = 70.0  # inside, over the 30 deg bins
-    chute_entry: float = 124.0  # width in Y under C4 and of the ramp of level 1: a 1 x 15 beam drops in flat
+    chute_entry: float = 126.0  # width in Y of the ramp of level 1 and of the shaft over it: a 1 x 15 beam drops in flat
     chute_depth: float = 74.0  # inside, in X, down to the open end of the lowest flap
     chute_taper: float = 15.0  # slope of the outer wall under that, off the vertical: a 40 mm ball still passes
     opening_inset: float = 7.0  # from the wall of the sills to the hole in the feeder plate, which covers the closed flap of level 1
+    mouth_out: float = 24.0  # by how much the outer wall leans out from the end of the open flap of level 1 up to the feeder plate
+    mouth_side: float = 12.0  # and both sides
+    mouth_border: float = 8.0  # of the feeder plate round the hole: the mouth stops there, along the edges of the plate
     ramp_deg: float = 38.0  # slope of every ramp, lip and open flap
     rim_clearance: float = 4.0  # from the bins that pass below to a lip
     lip_edge: float = 2.0  # thickness of a lip at its tip
@@ -76,7 +79,7 @@ class SorterConfig:
     feet: float = 10.0  # air left under the frame for feet, which are not modelled
     frame_half: float = 187.5  # centre line of the posts along Y
     frame_x: tuple[float, float] = (-217.5, 282.5)  # both outer faces along X
-    corner_post_x: float = 105.5  # centre line of the +Y post on the side of the chute, moved in along the rail to make way for it
+    corner_post_x: float = 105.5  # centre line of the +Y post on the side of the chute, moved in to make way for it: both +Y beams end there
     gantry: float = 38.0  # x of the centre lines of the pair that carries motor and upper bearing; the feeder plate can be cut in two over one of them
     feeder_plate_thickness: float = 6.0
 
@@ -106,17 +109,17 @@ class SorterConfig:
     channel_od: float = 240.0
     channel_height: float = 69.0
     c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
-    c4_at: tuple[float, float] = (124.0, 25.0)  # axis of C4 in the frame of the chute
+    c4_at: tuple[float, float] = (129.0, 20.0)  # axis of C4 in the frame of the chute
     c4_exit: float = -14.0  # and the bearing of the middle of its exit there: all of the 44 deg drop into the shaft
-    c3_bearing: float = 214.0  # from C4 to C3, in the machine: both channels stay over the plate
+    c3_bearing: float = 213.0  # from C4 to C3, in the machine: both channels stay over the plate
 
     # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
     # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps and the edges of the plate
     helical_heading: float = 180.0
     helical_tilt: float = 30.0
     helical_lip_z: float = 170.0  # at the 80 mm drop; it goes up with C3
-    helical_lip_radius: float = 110.0
-    helical_lip_side: float = 72.0
+    helical_lip_radius: float = 111.0
+    helical_lip_side: float = 76.0
 
     def __post_init__(self):
         if len(self.bin_counts) not in HEIGHTS:
@@ -237,9 +240,31 @@ class SorterConfig:
         return self.chute_near + self.chute_wall + self.opening_inset
 
     @property
-    def opening_half(self) -> float:
-        """Half the width of that hole."""
-        return self.chute_entry / 2 - 2
+    def mouth_low(self) -> float:
+        """Height from which the chute widens up to the plate: over the end of the open flap of level 1, so that whatever slides down lands on it."""
+        a = radians(self.ramp_deg)
+        return self.hinge(1)[1] + self.flap_length(1) * sin(a) + self.flap_barrel * cos(a) + 1.0
+
+    def mouth(self, wall: float = 0.0) -> list[tuple[float, float]]:
+        """Corners of the mouth in the frame of the chute, counter-clockwise, at the underside of the feeder plate, whose hole has the same outline. A
+        rectangle that leans out from the shaft, cut along the edges of the plate. With the thickness of the wall it is the outside of the mouth."""
+        high, c, s = self.under_plate - self.mouth_low, cos(radians(self.chute_angle)), sin(radians(self.chute_angle))
+        near, far = self.opening_near - wall, self.chute_far + self.mouth_out + wall * hypot(1, self.mouth_out / high)
+        half, edge = self.half_width(1) + self.mouth_side + wall * hypot(1, self.mouth_side / high), wall - self.mouth_border
+        box = [(near, -half), (far, -half), (far, half), (near, half)]
+        return clip(clip(box, (c, -s), self.frame_x[1] + edge), (s, c), self.frame_y + edge)
+
+    @property
+    def beam_entry(self) -> tuple[float, float]:
+        """Middle of a flat 1 x 15 beam that falls just outside C4, along the tangent at the middle of its exit, in the frame of the chute."""
+        x, y = polar(self.channel_od / 2 + BEAM[1] / 2 + 0.5, self.c4_exit)
+        return self.c4_at[0] + x, self.c4_at[1] + y
+
+    @property
+    def plate_outline(self) -> list[tuple[float, float]]:
+        """Corners of the feeder plate in the machine: what would stick out beyond the mouth is cut off, along its outer wall."""
+        (x0, x1), y, a = self.frame_x, self.frame_y, self.chute_angle
+        return clip([(x0, -y), (x1, -y), (x1, y), (x0, y)], polar(1, a), self.chute_far + self.mouth_out + self.mouth_border)
 
     @property
     def bin_outer_radius(self) -> float:
@@ -277,15 +302,14 @@ class SorterConfig:
     @property
     def bars(self) -> list[tuple[str, tuple[float, float, float], str, float]]:
         """Name, start of the centre line, axis and length of every bar of the frame. The +X side, where the chute stands, has no beam between its
-        posts: the feeder plate and the long beams hold them. The +Y post on that side stands further in, under a top beam that goes on over the chute
-        to the edge of the plate, and the base beam ends at it. A single beam at x = 0 carries the drum."""
+        posts: the feeder plate and the long beams hold them. The +Y post on that side stands further in, and both beams along +Y end at it, so that
+        nothing but the plate is over the corner of the chute. A single beam at x = 0 carries the drum."""
         (x0, x1), half, e = self.frame_x, self.frame_half, self.ext
         low, high, side = self.feet + e / 2, self.under_plate - e / 2, 2 * half - e
         tall, corner = self.under_plate - self.feet, self.corner_post_x
-        out = [("post", (x, y, self.feet), "z", tall) for x, y in ((x0 + e / 2, -half), (x0 + e / 2, half), (x1 - e / 2, -half))]
-        out.append(("post", (corner, half, self.feet), "z", tall - e))
-        for name, z, end in (("base_beam", low, corner - e / 2), ("top_beam", high, x1)):
-            out += [(name, (x0 + e, -half, z), "x", x1 - x0 - 2 * e), (name, (x0 + e, half, z), "x", end - x0 - e), (name, (x0 + e / 2, -side / 2, z), "y", side)]
+        out = [("post", (x, y, self.feet), "z", tall) for x, y in ((x0 + e / 2, -half), (x0 + e / 2, half), (x1 - e / 2, -half), (corner, half))]
+        for name, z in (("base_beam", low), ("top_beam", high)):
+            out += [(name, (x0 + e, -half, z), "x", x1 - x0 - 2 * e), (name, (x0 + e, half, z), "x", corner - x0 - 1.5 * e), (name, (x0 + e / 2, -side / 2, z), "y", side)]
         return out + [("base_cross_beam", (0, -side / 2, low), "y", side), *(("gantry_beam", (s * self.gantry, -side / 2, high), "y", side) for s in (-1, 1))]
 
     # Mini helix -------------------------------------------------------------------
@@ -301,6 +325,18 @@ class SorterConfig:
 
 # The first one is what the pages open with
 PRESETS = {"desktop_3lvl": SorterConfig(bin_counts=(8, 12, 16)), "desktop_2lvl": SorterConfig(bin_counts=(8, 16))}
+
+
+def clip(corners, normal: tuple[float, float], limit: float) -> list[tuple[float, float]]:
+    """What a convex outline keeps where x * normal[0] + y * normal[1] <= limit."""
+    out = []
+    for a, b in zip(corners, [*corners[1:], corners[0]]):
+        over_a, over_b = (p[0] * normal[0] + p[1] * normal[1] - limit for p in (a, b))
+        out += [a] if over_a <= 0 else []
+        if over_a * over_b < 0:
+            k = over_a / (over_a - over_b)
+            out.append((a[0] + k * (b[0] - a[0]), a[1] + k * (b[1] - a[1])))
+    return out
 
 
 def polar(radius: float, angle_deg: float) -> tuple[float, float]:

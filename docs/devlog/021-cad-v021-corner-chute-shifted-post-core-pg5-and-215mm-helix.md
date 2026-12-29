@@ -117,3 +117,65 @@ Orchestrator: Orchestrator (Neon). Executor: Claude Opus 5.6 (Brief 1).
 
 1. Review `v0.21` in `viewer.html` (and confirm whether to keep `+24°` corner chute + core `PG5` as the new baseline).
 2. Triage Kaizen items `#1–#5` and `#7` (optional small tooling brief vs park).
+
+## Brief 2 addendum · Dropped `+Y` cantilever, `127.5 cm²` corner mouth, `Ø68.3 mm` drop & 5 Kaizen upgrades
+
+Date: 2026-12-29. Orchestrator: Orchestrator (Neon). Executor: Claude Opus 5.6 (Brief 2).
+
+**Summary.** After the owner spotted on mobile (`1000190917.png`) that Brief 1's cantilevered `+Y` `top_beam` still blocked the corner over unused plywood, Brief 2 dropped the cantilever entirely (`480 → 293 mm`, all 4 posts full height `464 / 348 mm`) and gave the executor real optimization freedom over chute angle, mouth cross-section, and feeder poses (`chute_angle = +26°`, `chute_entry = 126 mm`, chamfered `91 × 150 mm` / `127.5 cm²` corner mouth trimming the dead plywood corner). Straight-down drop under `C4` rose **`Ø57.7 → Ø68.3 mm`** (`> Ø64 mm` chute below!) and exit-arc margin rose **`0.92 → 5.92 mm`** at `+0 cm²` footprint (`500 × 395 mm`) and `+0 mm` height (`776.4 / 660.4 mm`). Brief 2 also shipped **5 accepted Kaizen tooling upgrades** and was paired with the offline interactive [`docs/tools/layout-explorer.html`](../tools/layout-explorer.html) playground (published to GitHub Pages).
+
+### SBCE trade-off table (`v0.21` Brief 1 → Brief 2, `[C]`)
+
+| Metric | `v0.21` Brief 1 | `v0.21` Brief 2 | Delta / note |
+|---|---:|---:|---|
+| Footprint × height `3lvl / 2lvl` (mm) | `500 × 395 × 776.4 / 660.4` | `500 × 395 × 776.4 / 660.4` | `+0 cm²`, `+0 mm` |
+| `+Y` `top_beam` / shifted post `3lvl / 2lvl` (mm) | `480` (cantilever) / `444 / 328` | **`293`** (no cantilever) / **`464 / 348`** | All 4 posts full height |
+| Chute angle / shaft entry width (mm) | `+24°` / `124` | **`+26°`** / **`126`** | Maximizes mouth inside `500 × 395` |
+| Plate hole (mm, area) | `67 × 120` (`80.4 cm²`) | **`91 × 150` chamfered (`127.5 cm²`)** | **`+59%`**, dead ply corner trimmed |
+| Straight-down vertical ball under `C4` | `Ø57.71 mm` | **`Ø68.27 mm`** | **`+10.56 mm`**, clears `Ø64` chute |
+| Tightest `C4` exit-arc margin (mm) | `0.92` | **`5.92`** | **`+5.00 mm`** |
+| Flat `1×15` beam margin `X / Y` (mm) | `15.20 / 1.20` | **`25.50 / 6.08`** *(clear of `C4`)* | `4.2 mm` in shaft |
+| Mouth slopes, outer / sides | none (vertical) | **`53.6° / 69.8°`** | Both `>= 48°` |
+| Chute ↔ shifted post (mm) | `50.18` | `37.42` | Still generous |
+| `C3 / C4` clockwise travel (deg) | `285° / 204°` | `284° /` **`201°`** | Only `1°` above `200°` floor |
+| Barrel ↔ `C3` rim (mm) | `6.22` | `6.11` | `215 mm` / `1.49 L` helix unchanged |
+| Upper chute half (mm) | `106 × 130 × 163` | `130.6 × 156.4 × 163.0` | `<= 220 mm` bed |
+| Tipping margin `3lvl / 2lvl` (mm) | `162.7 / 165.5` | **`164.2 / 167.1`** | `33.7 / 40.7 N` push |
+| Modeled envelope mass `3lvl / 2lvl` (kg) | `10.14 / 9.13` | **`10.05 / 9.04`** | `−0.09 kg` |
+| `viewer.html` / GLBs (`3lvl / 2lvl`) | `386 KB` / `1.09 / 0.95 MB` | `389 KB` / `1.11 / 0.96 MB` | `psu_cuts == 0` |
+
+### Deviations, caveats & self-audit catches
+
+- **Orchestrator blind spot logged:** Brief 1 over-prescribed the `480 mm` cantilevered `+Y` `top_beam` and G6 missed the wasted plywood corner until the owner caught it on mobile (`1000190917.png`). Recorded in [`docs/agents/methodology.md`](../agents/methodology.md) alongside new **Rule 11 (Give the executor real optimization freedom)**.
+- **Pre-existing funnel angle fixed:** Level-1 narrowing under the lip measured `47.2°` in Brief 1; steepened to `48.2°` (`FUNNEL = 1.12`).
+- **Tight `C4` travel (`201°`):** only `1°` above the `200°` floor — primary trade-off of the wider corner mouth.
+- **Unsupported open-corner plate rim:** no beam runs between the shifted `+Y` post and `(+X, -Y)` post, leaving `8 mm` of `6 mm` birch framing the mouth; chute stiffening is a Phase-2/3 check (`backlog.md`) `[E]`.
+- **Thin chute wall watch item:** local **`0.87 mm`** spot at the nose over `flap_2` (below Phase-3 `min_wall >= 1.1 mm`; parked in `backlog.md`).
+- **Firmware bin-1 angles shifted again:** **`3.5° / 11° / 14.75°`** (index pulse still `60°`, real `PG5` ratio `5.18:1` `[F]`).
+- **No bypass past closed `flap_1`:** side pockets begin behind closed `flap_1` with their own drum-facing wall, and all walls are upright below open `flap_1`'s tip.
+
+### Shipped Kaizen tooling (from Brief 1)
+
+- **Shipped (`5` upgrades + `1` doc clarification):** `#1 diff` matches `cuts_2020` by `(part, mm)`; `#2 inspect --clearance` accepts repeatable pairs; `#3a` group-name matching in `inspect`/`snap`; `#5 check-layout` reports `travel_deg` and `barrel_to_c3_rim_mm` (verified vs CAD); `#6` warm `10 s` budget clarified as `pytest`-reported time; `#7 cad/scripts/check_nodev.py` wraps fresh `build123d`-only venv parity.
+- **Parked in [`docs/backlog.md`](../backlog.md):** `#3b` multi-view `snap`, `#4` maintained feeder optimizer (re-raised below as Brief 2 `#1`).
+
+### Independent G6 verification gates
+
+| Gate | Command / check | Result | Pass? |
+|---|---|---|---|
+| `check-layout` | `uv --directory cad run tinysorter-cad check-layout` | `exit=0` (`0.46 s`), `ok: true` on both presets | Yes |
+| `ruff` | `uv --directory cad run ruff check src tests scripts` | `exit=0` (`0.17 s`), `0` errors | Yes |
+| Cold `pytest` | `uv --directory cad run pytest -q --cache-clear` | `62 passed, 3 deselected in 14.90s`, `0` warnings | Yes |
+| Warm default `pytest` | `uv --directory cad run pytest -q` | **`62 passed, 3 deselected in 7.21s`**, `0` warnings | Yes |
+| Full release `pytest` | `uv --directory cad run pytest -q -m ""` | `65 passed in 15.28s`, `0` warnings | Yes |
+| Pure OCCT | `uv --directory cad run pytest -q --exact -k "... or clash_details"` | `33 passed, 32 deselected in 12.95s`, `0` warnings | Yes |
+| `report` & `inspect` | `report`, `--clashes` (both presets), repeatable `--clearance` | `unexpected: 0` (only declared `5280 mm³` wiring/plate crossing); `post↔drum 11.56`, `post↔chute 37.42`, `plate↔chute 0.0 mm` | Yes |
+| Fresh `no-dev` venv | `uv --directory cad run python scripts/check_nodev.py` | `exit=0` (`56.2 s`), `index.html`, `viewer.html`, both GLBs byte-identical | Yes |
+| Visual review | `hero_desktop_3lvl.png`, `overview_desktop_3lvl.png`, `detail_chute_desktop_3lvl.png`, `detail_chute_desktop_2lvl.png`, `detail_feeder.png`, corner `snap` (`28 kB`) | Clean; zero cantilever, chamfered corner mouth, `Ø68.3` ball & `1×15` beam clear | Yes |
+
+### Kaizen / *Soikufu* suggestions from Opus Brief 2 (orchestrator recommendations)
+
+1. **`tinysorter-cad search` (pure-Python layout optimizer):** Opus wrote a throwaway search script twice now → **Accept** on next geometry pass (parked in `backlog.md` pending owner confirmation).
+2. **Slack column in `check-layout`:** print distance to each limit so tight margins like `201°` `C4` travel stand out immediately → **Accept** (tiny pure-Python edit, high ROI).
+3. **Warn on slow exact distances in `inspect --clearance`:** barrel measurement takes `~1.5 s`/preset vs instant cylinders → **Reject / low ROI** (`1.5 s` is fine for an on-demand CLI check; not worth complicating `analysis.py`).
+4. **Chute thinnest-wall watch line in `report`:** track the `0.87 mm` nose spot → **Park for Phase 3** (`min_wall >= 1.1 mm` is deferred out of Phase 1 and already tracked in `backlog.md`).

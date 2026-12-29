@@ -1,8 +1,8 @@
-"""Drop chute: one smooth body, open towards the drum, with a lip over every level, and the flaps that close it there.
+"""Drop chute: one smooth body, open towards the drum, with a lip over every level, the flaps that close it there, and a wide mouth under C4.
 
 In plan its inner face stands on x = `chute_near`. Everything is drawn in the frame of the chute, which the machine turns by `chute_angle`, as
 intersections of outlines seen from the side (x, z) and from the drum (y, z). The outer wall is flat behind the flaps, where the chute narrows in Y
-alone, and leans in under the lowest one.
+alone, and leans in under the lowest one. Over the end of the open flap of level 1 the outer wall and both sides lean out up to the feeder plate.
 With its flaps closed, everything drops to the lowest level. How the body is divided for the printer, hung up and driven is left to Phase 3.
 ponytail: nothing closes a flap whose servo loses power while it is open; add return springs if that has to be fail-safe.
 """
@@ -16,6 +16,7 @@ from .params import SorterConfig
 
 RAMP = 3.8  # vertical thickness of a ramp: 3 mm square to it
 SWEEP = 0.35  # the root of a lip is cut back that much from the way of the tongue of its flap
+FUNNEL = 1.12  # fall of the narrowing sides by their run, 48.2 deg: steep enough for LEGO
 TONGUE = 7.4  # length of the sliding face of a flap beyond its hinge, over the root of the lip
 HOOD, HOOD_OUT = 2.4, 24.0  # thickness of the visor at its end, and how far that is over the bin, beyond the lip
 
@@ -51,10 +52,10 @@ def split_z(cfg: SorterConfig) -> float:
 
 
 def widths(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Inner half width by height, from the top down: every step is a funnel steeper than 45 deg."""
+    """Inner half width by height, from the top down: every step is a funnel of 48 deg or more."""
     top, w, last = cfg.under_plate, cfg.half_width, cfg.levels
-    low = cfg.lip(1)[1] - cfg.lip_edge - 1.5  # just under the lip of level 1; from there on it narrows over the end of the next flap
-    out = [(top, w(1)), (low, w(1)), (low - 1.08 * (w(1) - w(2)), w(2))]
+    low = cfg.lip(1)[1] - cfg.lip_edge - 0.5  # just under the lip of level 1; from there on it narrows over the end of the next flap
+    out = [(top, w(1)), (low, w(1)), (low - FUNNEL * (w(1) - w(2)), w(2))]
     if last == 3:
         z = cfg.hinge(2)[1]
         out += [(z - TONGUE - 1, w(2)), (z - TONGUE - 13, w(3))]
@@ -85,6 +86,21 @@ def foot_of_wall(cfg: SorterConfig) -> tuple[tuple[float, float], tuple[float, f
     return meet(cfg.chute_far, 0.0), meet(cfg.chute_far + cfg.chute_wall / cos(radians(cfg.chute_taper)), RAMP)
 
 
+def _mouth(cfg: SorterConfig, wall: float) -> Solid:
+    """Inside of the part that widens up to the plate or, with the thickness of the wall, its outside. The sides open only beyond the closed flap of
+    level 1: up to there they go straight up beside it, and nothing gets past it."""
+    low, top = cfg.mouth_low, cfg.under_plate
+    spots = []
+    for start, run in ((cfg.chute_far, cfg.mouth_out), (cfg.half_width(1), cfg.mouth_side)):
+        k = run / (top - low)
+        z = low - wall * (hypot(1, k) - 1) / k  # where the leaning face leaves the upright one, `wall` further out
+        end = top if wall else top + 1  # the inside goes on, to cut cleanly
+        spots.append((start + wall, z, start + wall + k * (end - z), end))
+    (x, zx, x_top, end), (y, zy, y_top, _) = spots
+    leaning = _side([(0, zx), (x, zx), (x_top, end), (0, end)]) & _front([(end, y_top), (zy, y)], 0)
+    return leaning & prism(cfg.mouth(wall), Plane.XY.offset(low - 10), end - low + 20)
+
+
 def hood_low(cfg: SorterConfig, x: float) -> float:
     """Underside of the hood: along the ramp of level 1, just over the largest ball."""
     return cfg.ramp_z(1, x) + 1.0 + (cfg.ball_upper + 1.8) / cos(radians(cfg.ramp_deg))
@@ -112,7 +128,7 @@ def chute_body(cfg: SorterConfig) -> Solid:
     outside = _front(widths(cfg), t)
     inside = _side([(0, cfg.ramp_z(last, 0)), (in_x, in_z), (wide, cfg.taper_top), (wide, top + 1), (0, top + 1)])
     inside &= _front([(top + 1, cfg.half_width(1)), *widths(cfg)[1:]], 0)
-    body = (_side([*edge, *foot, (wide + t, top)]) & outside) - inside
+    body = (_side([*edge, *foot, (wide + t, top)]) & outside) + _mouth(cfg, t) - inside - _mouth(cfg, 0)
     return part(body.fuse(*(_sill(cfg, level) & outside for level in range(1, last))).clean(), "chute_body", "print_wall")
 
 

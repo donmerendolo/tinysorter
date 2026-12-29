@@ -16,7 +16,7 @@ from build123d import Compound, Location, Vector
 
 from machine import FLAPS, LEVELS, NAMES, cfg_of, of, solid, solids
 from tinysorter_cad import analysis as an
-from tinysorter_cad import chute, cli, diff, export, mini_helical as mini
+from tinysorter_cad import chute, cli, diff, export, inspect, mini_helical as mini
 from tinysorter_cad.assembly import MACHINE_SUBASSEMBLIES, SUBASSEMBLIES, build_sorter, sub
 from tinysorter_cad.bins import bin_centers
 from tinysorter_cad.core import MATERIALS, box, cyl, leaves
@@ -214,6 +214,8 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
     gap = said(capsys, "inspect", "--clearance", "keepout_psu", "drum", "--frame", "chute")
     assert gap["a"] == "keepout_psu" and gap["distance_mm"] >= 18
     assert gap["distance_mm"] == pytest.approx(hypot(*(p - q for p, q in zip(gap["point_a"], gap["point_b"]))), abs=0.03)
+    pairs = said(capsys, "inspect", "--clearance", "keepout_psu", "drum", "--clearance", "post_4", "shelf", "--frame", "chute")
+    assert isinstance(pairs, list) and len(pairs) == 2 and pairs[0] == gap and pairs[1]["a"] == "post_4"  # one pair alone stays a dict
     found = said(capsys, "inspect", "--clashes")
     assert found["unexpected"] == 0
     assert [({c["a"], c["b"]}, c["declared"]) for c in found["clashes"]] == [({"keepout_wiring", "feeder_plate"}, True)]
@@ -221,6 +223,35 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
         with pytest.raises(SystemExit) as stop:
             cli.main(["inspect", *wrong])
         assert "no solid matches 'no_such_part'" in str(stop.value) or "no flap 3" in str(stop.value)
+
+
+def test_patterns_match_every_group():
+    """A solid is found by the name of any node over it, not by that of the sub-assembly alone."""
+    placed = inspect.placed("desktop_3lvl")
+    assert len(placed) == len(solids(cfg_of("desktop_3lvl"), *SUBASSEMBLIES)) and all(s.groups[0] == s.subassembly for s in placed)
+    by_label = {s.label: s for s in placed}
+    assert by_label["bin_L1_1"].groups == ("drum", "level_1", "bins") and by_label["keepout_servo_1"].groups == ("keepouts", "keepout_servos")
+
+    def labels(*patterns):
+        return {s.label for s in inspect.match_solids(placed, patterns)}
+
+    assert labels("keepout_servos") == {"keepout_servo_1", "keepout_servo_2"}
+    assert len(labels("bins")) == 36 and {s.kind for s in inspect.match_solids(placed, ["LEVEL_1"])} == {"shelf", by_label["bin_L1_1"].kind}
+    assert "helical_barrel" in labels("mini_helical") and "roller_cradle" in labels("mini_[h]elical")
+    assert {"C3_stator", "c3_column_1"} <= labels("c3") and "C4_rotor" in labels("c4") and not labels("c4") & labels("c3")
+
+
+def test_diff_matches_cuts_by_part_and_length():
+    """A new cut in the middle of the list is one line, and does not shift all that follow."""
+    rows = [{"part": "post", "mm": 464.0, "count": 3}, {"part": "top_beam", "mm": 480.0, "count": 1}, {"part": "top_beam", "mm": 355.0, "count": 1}]
+    new = [{**rows[0], "count": 4}, {"part": "top_beam", "mm": 293.0, "count": 1}, rows[2]]
+    assert diff.changes({"cuts": rows}, {"cuts": new}) == [
+        {"kind": "changed", "path": "cuts.post 464.count", "before": 3, "after": 4, "delta": 1},
+        {"kind": "removed", "path": "cuts.top_beam 480", "before": rows[1]},
+        {"kind": "added", "path": "cuts.top_beam 293", "after": new[1]}]
+    assert diff.changes(rows, rows[::-1]) == [] and diff.changes([], rows[:1])[0]["path"] == "post 464"
+    twice = [rows[0], rows[0]]  # no name of its own: by position, so that no row is lost
+    assert [c["path"] for c in diff.changes(twice, [rows[0], new[0]])] == ["[1].count"]
 
 
 def test_diff_cli_and_no_kernel(tmp_path, capsys):

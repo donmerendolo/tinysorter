@@ -22,10 +22,11 @@ from .channels import channel_center
 from .core import MATERIALS, box, leaves, part
 from .export import edge_segments
 from .inspect import match_solids, placed
+from .layout import vertical_ball
 from .params import PRESETS, VIEW_ANGLES, SorterConfig
 from .zones import ball_path, ball_size
 
-INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
+INK, ACCENT, PAPER, PROBE = (29, 39, 51), (176, 42, 28), (255, 255, 255), (140, 51, 158)
 FADED = 0.22  # opacity of what `snap` shows only for orientation
 
 
@@ -257,11 +258,17 @@ def detail_chute(name: str, path: Path) -> Path:
     tiles.append(("One smooth body, with the space of the fixed servos", outside))
 
     top, low = cfg.feeder_plate_top, cfg.level_z(1) + cfg.front_height(1) + 20
-    v = View((x - 5, 0, 0), 90, 89.9, 170)
+    v = View((x + 12, 0, 0), 90, 89.9, 200)
     plan, = shoot([*near(solids, "feeder_plate", "C4_stator", "C4_rotor", "flap_panel_1"), *near(solids, "probe_c4", "probe_beam_1x15_entry")], [v])
-    dimension(plan, v, (cfg.opening_near, -cfg.opening_half, top), (cfg.chute_far, -cfg.opening_half, top), f"{cfg.chute_far - cfg.opening_near:g}", (0, 40))
-    dimension(plan, v, (cfg.chute_far, -cfg.opening_half, top), (cfg.chute_far, cfg.opening_half, top), f"{2 * cfg.opening_half:g}", (-60, 0))
-    callout(plan, v, (cfg.c4_at[0] + 109 * cos(radians(cfg.c4_exit)), cfg.c4_at[1] + 109 * sin(radians(cfg.c4_exit)), top), "exit arc of C4: 44\u00b0,\nall of it over the shaft", (260, 860))
+    far, half = cfg.chute_far + cfg.mouth_out, cfg.half_width(1) + cfg.mouth_side
+    dimension(plan, v, (cfg.opening_near, half, top), (far, half, top), f"{far - cfg.opening_near:g}", (0, 45))
+    dimension(plan, v, (far, -half, top), (far, half, top), f"{2 * half:g}", (-65, 0))
+    ball, (bx, by) = vertical_ball(cfg)
+    draw, edge = ImageDraw.Draw(plan), [v.pixel((*p, top)) for p in cfg.mouth()]
+    draw.line([*edge, edge[0]], fill=INK, width=3)
+    draw.line([v.pixel((bx + ball / 2 * cos(k / 20), by + ball / 2 * sin(k / 20), top)) for k in range(127)], fill=PROBE, width=4)
+    callout(plan, v, (bx, by, top), f"\u00d8{ball:.1f} falls\nstraight down", (330, 130))
+    callout(plan, v, (cfg.c4_at[0] + 109 * cos(radians(cfg.c4_exit)), cfg.c4_at[1] + 109 * sin(radians(cfg.c4_exit)), top), "exit arc of C4: 44\u00b0,\nall of it over the hole", (980, 880))
     tiles.append(("The hole in the plate from above, with a 1 \u00d7 15 beam", plan))
     v = View((115, 0, 0), 90, 89.9, 300)
     parts_ = near(solids, "bin_45", "shelf", "chute_body", "flap_panel_1", "probe_beam_1x15_bin1")

@@ -11,7 +11,7 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
 - **`mini_helical` real drive & roller mechanics:** `79T`/`20T` module-2 `20°` involute gear mesh (`contact_ratio = 1.69`), `3 × 608` roller bearings, lift-off cradle loads, flip-to-empty `45°` flight wall.
 - **`C3` stand stiffness & adjustable drop:** T-panel birch stand supporting `80 mm` default drop and `100 mm` **B1** fallback.
 - **Core-mounted `PG5` access, mounting & cooling (`v0.21`):** `nema17_pg5` sits enclosed in `upper_mount` flush under `feeder_plate` (`6 mm` below `C4_nema17`); design bolt access, ventilation slots, and removal without dismantling `C4` `[E]`.
-- **Cantilevered `+Y` `top_beam` joint stiffness (`v0.21`):** verify corner bracket / gusset rigidity at the shifted `+Y` post (`x = 105.5 mm`, `167 mm` cantilever overhang supporting `C4`'s corner).
+- **Unsupported open-corner `feeder_plate` rim stiffness (`v0.21`):** no beam holds `feeder_plate` between the shifted `+Y` post (`x = 105.5 mm`) and the `(+X, -Y)` post, and only `8 mm` of `6 mm` birch surrounds the chamfered `91 × 150 mm` corner mouth; verify how the hanging chute stiffens the corner in Phase 2/3 `[E]`.
 
 ## Phase 3 · DFM, fasteners & fabrication
 
@@ -19,12 +19,18 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
 - **Laser-cut fabrication & DXFs:** `<= 400 × 300 mm` bed nesting, kerf compensation, `calibration_6mm.dxf` coupon, folded corrugated cardboard DXF flat patterns (`bin_*_cardboard.dxf`), zero laser-cut PVC.
 - **Bin retention:** press-fit PETG `bin_clip` stops (`clip_fit = 0.05 mm`) with smooth cardboard bin floors (recoverable from `v0.19`).
 - **Electronics bay hardware:** `4`-board birch PSU cradle (zero zip ties, `psu_cuts == 0`), printed `switch_guard` and `buck_clip`, Neutrik D-type panel-mount `USB-C` feedthrough (documented `1.71 mm` ligament exception to the `2.0 mm` wood rule), `KCD1` `24 V` master switch, `24 → 6 V` servo buck, wire-tie slots outside the drum.
-- **Chute fabrication:** 2-piece bolted split shell (`chute_top` + `chute_lower`) on both presets, `40 mm` outer-wall print-foot skirt on `desktop_2lvl` so the ramp edge never prints in mid-air, `45°` `-Y` flange corner chamfer (`FLANGE_CORNER = 66 mm`), nut pockets & straight hex-key access, `0 mm²` unsupported overhang checks, `min_wall >= 1.1 mm`.
+- **Chute fabrication:** 2-piece bolted split shell (`chute_top` + `chute_lower`) on both presets, `40 mm` outer-wall print-foot skirt on `desktop_2lvl` so the ramp edge never prints in mid-air, `45°` `-Y` flange corner chamfer (`FLANGE_CORNER = 66 mm`), nut pockets & straight hex-key access, `0 mm²` unsupported overhang checks, `min_wall >= 1.1 mm` *(watch item from `v0.21`: local **`0.87 mm`** thin spot at the nose over `flap_2`)*.
 - **Bill of materials & thumbnails:** `bom.py`, `bom.html`, `thumbs.py`, EU pack pricing & `?focus=` deep links (with tightened `bin_.*cardboard` / `birch_6mm_\d+` regexes from `v0.19` commit `69ce900`).
 
 ## Phase 4 · Prototype & bench validation (`B1–B5`)
 
-- **Bench tests `B1–B5`** ([ADR 0003](adr/0003-desktop-compact-architecture.md)): `1×15` & `5×11` through unmodified V2 `C3 → C4` at `80/100 mm` (plus verifying the `0.92 mm` exit-arc and `1.2 mm` flat-beam entry margins from `v0.21` on a printed prototype), `mini_helical` metering, cardboard bin bounce & mikado capacity, `1080p`/`2K` vs `4K` camera on `C4`, `PG5` indexing & backlash.
+- **Bench tests `B1–B5`** ([ADR 0003](adr/0003-desktop-compact-architecture.md)): `1×15` & `5×11` through unmodified V2 `C3 → C4` at `80/100 mm` (Brief 2 raised exit-arc margin `0.92 → 5.92 mm` and clear-of-`C4` flat-beam margin to `25.5 / 6.1 mm`; watch `C4` clockwise travel at `201°`, `1°` above the `200°` floor), `mini_helical` metering, cardboard bin bounce & mikado capacity, `1080p`/`2K` vs `4K` camera on `C4`, `PG5` indexing & backlash.
 - **Real vendor quotes & headline cost:** keep headline EUR build-cost totals omitted from `README.md` until `[M]` quotes, shipping, and laser-cutting prices are measured.
-- **Firmware notes:** `5.18:1` real StepperOnline `PG5` ratio (not `5.0:1`), optical index pulse at `60°`, bin 1 angles `1.5° / 9° / 12.75°` (shifted from `−14.5° / −7° / −3.25°` when `chute_angle` moved to `+24°` in `v0.21`).
+- **Firmware notes:** `5.18:1` real StepperOnline `PG5` ratio (not `5.0:1`), optical index pulse at `60°`, bin 1 angles **`3.5° / 11° / 14.75°`** (shifted from `1.5° / 9° / 12.75°` when `chute_angle` moved `+24° → +26°` in `v0.21` Brief 2).
 - **Optional upgrades (deferred):** dedicated status OLED (`2–7 €` `[E]`) for laptop-free demos; Motedis internal brackets (`Innenwinkel` slot 6).
+
+## Tooling & workflow backlog (Kaizen)
+
+- **Multi-view `snap`** (`v0.21` Brief 1 `#3b`): contact-sheet output in `tinysorter-cad snap` — parked until needed.
+- **Maintained pure-Python layout optimizer (`tinysorter-cad search`)** (`v0.21` Brief 1 `#4` / Brief 2 `#1`): reusable search over chute, `C4`, `C3`, and helix poses replacing throwaway scripts *(recommended: **Accept** on the next geometry pass)*.
+- **Chute thinnest-wall watch line in `report`** (`v0.21` Brief 2 `#4`): parked for Phase 3 (`min_wall >= 1.1 mm`; `0.87 mm` nose spot already logged above).

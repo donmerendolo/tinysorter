@@ -16,14 +16,23 @@ def _number(value) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
-def _by_variant(value) -> bool:
-    return isinstance(value, list) and bool(value) and all(isinstance(v, dict) and "variant" in v for v in value)
+KEYS = (("variant",), ("part", "mm"))  # what names a row, of a list of machines and of a list of cuts
+
+
+def _by_key(value, keys) -> dict | None:
+    """The rows of a list by what names them, if every one has a name of its own."""
+    if not (isinstance(value, list) and all(isinstance(v, dict) and all(k in v for k in keys) for v in value)):
+        return None
+    rows = {" ".join(f"{v[k]:g}" if _number(v[k]) else str(v[k]) for k in keys): v for v in value}
+    return rows if len(rows) == len(value) else None
 
 
 def changes(before, after, tol: float = 1e-6, path: str = "") -> list[dict]:
-    """Every field that differs. Lists of machines are matched by their `variant`, any other list by position."""
-    if _by_variant(before) and _by_variant(after):
-        before, after = ({v["variant"]: v for v in side} for side in (before, after))
+    """Every field that differs. Lists of machines are matched by `variant` and lists of cuts by `part` and `mm`, any other list by position."""
+    for keys in KEYS:
+        named = _by_key(before, keys), _by_key(after, keys)
+        if any(named) and None not in named:
+            before, after = named
     if isinstance(before, dict) and isinstance(after, dict):
         keys = [(f"{path}.{k}" if path else str(k), k) for k in [*before, *(k for k in after if k not in before)]]
         old, new = before, after

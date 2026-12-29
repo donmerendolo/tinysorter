@@ -13,25 +13,35 @@ DECLARED = {frozenset(("keepout_wiring", "feeder_plate"))}  # cables pass the pl
 
 
 def placed(preset: str, angle: float = 0.0, flap: int | None = None, frame: str = "world") -> list:
-    """Every solid of the posed machine and of its overlays, each with the name of its `subassembly`."""
+    """Every solid of the posed machine and of its overlays, each with its `subassembly` and the names of all the `groups` it is in, from there down."""
     cfg = PRESETS[preset]
     if flap is not None and not 1 <= flap < cfg.levels:
         raise ValueError(f"{preset} has no flap {flap}, only 1 to {cfg.levels - 1}")
     sorter, turn = build_sorter(cfg, angle, flap), Location((0, 0, 0), (0, 0, -cfg.chute_angle)) if frame == "chute" else Location()
     out = []
     for name in SUBASSEMBLIES:
-        for s in leaves(sub(sorter, name), turn):
-            s.subassembly = name
+        node = sub(sorter, name)
+        for s, groups in zip(leaves(node, turn), _groups(node), strict=True):
+            s.subassembly, s.groups = name, groups
             out.append(s)
     return out
 
 
+def _groups(node, above: tuple[str, ...] = ()):
+    """For every leaf, in the order of `leaves`, the labels of the nodes over it."""
+    if node.children:
+        for c in node.children:
+            yield from _groups(c, (*above, node.label))
+    else:
+        yield above
+
+
 def match_solids(solids, patterns) -> list:
-    """Those whose label, kind or sub-assembly fits a glob as a whole or contains the pattern, in any case. Each pattern has to find something."""
+    """Those whose label, kind or group, at any depth, fits a glob as a whole or contains the pattern, in any case. Each pattern has to find something."""
     solids, hits = list(solids), set()
     for pattern in patterns:
         p = pattern.lower()
-        found = {i for i, s in enumerate(solids) if any(p in name.lower() or fnmatchcase(name.lower(), p) for name in (s.label, s.kind, s.subassembly))}
+        found = {i for i, s in enumerate(solids) if any(p in name.lower() or fnmatchcase(name.lower(), p) for name in (s.label, s.kind, *s.groups))}
         if not found or not p:
             raise ValueError(f"no solid matches {pattern!r}; `tinysorter-cad inspect --list` shows them all")
         hits |= found
@@ -66,5 +76,6 @@ def answer(args):
     if args.bbox:
         return boxes(match_solids(solids, args.bbox))
     if args.clearance:
-        return clearance_between(*(match_solids(solids, [p]) for p in args.clearance))
+        found = [clearance_between(*(match_solids(solids, [p]) for p in pair)) for pair in args.clearance]
+        return found if len(found) > 1 else found[0]
     return clashes(solids)
