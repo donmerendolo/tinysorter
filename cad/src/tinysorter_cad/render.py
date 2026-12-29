@@ -255,11 +255,11 @@ def detail_chute(name: str, path: Path) -> Path:
     for level in range(1, cfg.levels):
         hx, hz = cfg.hinge(level)
         callout(outside, v, (hx + 20, -cfg.half_width(level) - 60, hz + 20), f"keepout_servo_{level}", (190, round(v.pixel((hx, -60, hz))[1]) + 60))
-    callout(outside, v, (cfg.chute_far + cfg.chute_wall, 15, (cfg.step_low + cfg.foot[0][1]) / 2), "outer wall: flat and vertical\nunder one step, down to the ramp", (960, 420))
+    callout(outside, v, (cfg.chute_far + cfg.chute_wall, 15, (cfg.throat[3] + cfg.foot[0][1]) / 2), "outer wall: flat and vertical\nfrom the plate to the lowest ramp", (960, 420))
     tiles.append(("One smooth body, with the space of the fixed servos", outside))
 
     top, low = cfg.feeder_plate_top, cfg.level_z(1) + cfg.front_height(1) + 20
-    v = View((x + 12, 0, 0), 90, 89.9, 200)
+    v = View((sum(bounds(cfg.mouth)[:2]) / 2, 0, 0), 90, 89.9, 215)
     plan, = shoot([*near(solids, "feeder_plate", "C4_stator", "C4_rotor", "flap_panel_1"), *near(solids, "probe_c4", "probe_beam_1x15_entry")], [v])
     near_, far, _, half = bounds(cfg.mouth)
     dimension(plan, v, (near_, half, top), (far, half, top), f"{far - near_:.0f}", (0, 45))
@@ -271,13 +271,13 @@ def detail_chute(name: str, path: Path) -> Path:
     callout(plan, v, (bx, by, top), f"\u00d8{ball:.1f} falls\nstraight down", (330, 130))
     callout(plan, v, (cfg.c4_at[0] + 109 * cos(radians(cfg.c4_exit)), cfg.c4_at[1] + 109 * sin(radians(cfg.c4_exit)), top), "exit arc of C4: 44\u00b0,\nall of it over the hole", (1000, 700))
     tiles.append(("The hole in the plate from above, with a 1 \u00d7 15 beam", plan))
-    v = View((115, 0, 0), 90, 89.9, 300)
-    parts_ = near(solids, "bin_60", "shelf", "chute_body", "flap_panel_1", "probe_beam_1x15_bin1")
+    v = View((130, 0, 0), 90, 89.9, 300)
+    parts_ = near(solids, "bin_45", "shelf", "chute_body", "flap_panel_1", "probe_beam_1x15_bin1")
     plan, = shoot(_cut(parts_, box(0, 400, -200, 200, cfg.level_z(1) - 6, low)), [v])
     for turn, text, at in zip(cfg.beam_turns, ("1 \u00d7 15 beam, flat, still\nturned as it left C4", "and square across:\nthe two worst ways in"), ((900, 140), (330, 930))):
         _, x, y, _ = cfg.beam_drop(turn)
         callout(plan, v, (x, y, low), text, at)
-    tiles.append(("Level 1 under the lip, cut open, from above: a bin of 60\u00b0", plan))
+    tiles.append(("Level 1 under the lip, cut open, from above: a bin of 45\u00b0", plan))
     return sheet(f"Chute, flaps and flow probes, {name}  (mm)", tiles, path)
 
 

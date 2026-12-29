@@ -1,7 +1,7 @@
 """Stationary 2020 frame, the feeder plate, and the drive on the axis of the drum.
 
-The motor hangs under the feeder plate between both gantry beams, down into the hollow core of the drum, and turns it through a coupler, so it carries no
-load but torque. The lower bearing is fixed and carries all the weight; in the upper one the journal may slide. How any of it is joined is left to Phase 3.
+The motor hangs under the feeder plate between both gantry beams, just over the bins, and turns the drum through a coupler in its hollow core, so it carries
+no load but torque. The lower bearing is fixed and carries all the weight; in the upper one the journal may slide. How any of it is joined is left to Phase 3.
 """
 
 from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint, Solid

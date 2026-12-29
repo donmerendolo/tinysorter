@@ -13,13 +13,14 @@ from .params import BEAM, SorterConfig
 
 PSU_SIZE, PSU_PLUG = (35.0, 67.0, 167.0), 15.0  # certified external 24 V 120 W supply, upright, and the room for its plugs above and below
 PSU_AT = (-141.5, 145.0)  # y and z of its middle
-BAY = (27.5, 88.0, 176.0, 32.0, 295.0)  # depth, y and z of the bay of SKR Pico, 24 to 6 V converter, PCA9685, master switch and USB-C
-WIRES = (-185.0, 153.0, 20.0, 44.0)  # middle, width and length of the cable corridor, in the corner outside the drum. A USB-A plug passes
+# Both stand in the corner at -X and +Y, whose outer faces are `frame_x[0]` and `frame_y`, outside the drum
+BAY = (45.0, 160.0, 40.0, 32.0, 295.0)  # of SKR Pico, 24 to 6 V converter, PCA9685, master switch and USB-C: depth from -X, both ends from +Y, and z
+WIRES = (35.0, 70.0, 20.0, 44.0)  # cable corridor over it: its middle from -X and from +Y, width and length. A USB-A plug passes
 WIRES_UP = 60.0  # it ends this far over the feeder plate
 SERVO = (11.0, 10.0, 57.0)  # of an MG995 and its linkage: behind the hinge, beyond the axis of the servo, and out from the -Y side of the chute, into the machine
 SERVO_AXIS = (31.2, 18.0)  # from the hinge of flap 2
 SERVO_1 = (18.0, 38.0, 10.5)  # flap 1 turns by 92 deg, too far for that linkage, so the MG995 sits on its hinge: from there to the ears at both ends, and half its width
-PULL_OUT, LIFT = 150.0, 5.0  # how far the corridor of the bins goes on in front of the frame, and how much a bin is lifted
+PULL_OUT, LIFT = 175.0, 5.0  # how far the corridor of the bins goes on in front of the frame, and how much a bin is lifted
 PLAY = 0.1  # a ball is carried this far off every surface it rolls on
 
 
@@ -29,6 +30,7 @@ def build_keepouts(cfg: SorterConfig) -> Compound:
     psu = box(x0, x0 + deep, y - wide / 2, y + wide / 2, z - high / 2 - PSU_PLUG, z + high / 2 + PSU_PLUG)
     out, y0, y1, z0, z1 = BAY
     u, v, across, along = WIRES
+    y0, y1, u, v = cfg.frame_y - y0, cfg.frame_y - y1, x0 + u, cfg.frame_y - v
     servos = []
     for level in range(1, cfg.levels):
         (hx, hz), side = cfg.hinge(level), cfg.half_width(level) + cfg.chute_wall
@@ -106,7 +108,7 @@ def beam_drop(cfg: SorterConfig, turn: float, step: float = 8.0) -> list[Vector]
     def lies(at):  # height of what is under that corner: the face of the flap, or the ramp
         return max(hz + r / cos(a) + (at + out - hx) * tan(a), cfg.ramp_z(1, at + out)) + PLAY
 
-    slide = [Vector(at, y, lies(at)) for at in (x, hx - out - r * sin(a), over)]
+    slide = [Vector(at, y, lies(at)) for at in (x, hx - out - r * sin(a), over) if at <= x]  # it may come down on the ramp already
     return _resample([Vector(x, y, cfg.feeder_plate_top + 20), *slide, Vector(over, y, cfg.level_z(1) + cfg.cardboard + PLAY)], step)
 
 

@@ -11,27 +11,28 @@ from math import cos, radians, sin
 from build123d import Compound, Edge, Face, Location, Plane, Pos, Shell, Solid, Vector, Wire
 
 from .core import box, cyl, group, part, prism
+from .params import HELIX_AXES as AXES
+from .params import HELIX_BASE, HELIX_LEGS, HELIX_WING, NEMA17, NEMA17_LONG, SorterConfig
 from .params import HELIX_BODY as BODY
+from .params import HELIX_CONTACT as CONTACT
 from .params import HELIX_INNER as INNER
 from .params import HELIX_LENGTH as LENGTH
+from .params import HELIX_PINION as PINION_R
+from .params import HELIX_REAR as REAR
 from .params import HELIX_RING as RING
 from .params import HELIX_RING_Z as RING_Z
-from .params import SorterConfig
+from .params import HELIX_ROLLER as ROLLER
+from .params import HELIX_TRACK as TRACK
+from .params import HELIX_YOKE as YOKE
 
 FLOOR = 2.4  # of the closed end
 # The flight leans towards the mouth by a little more than 45 deg; pieces lie in the groove between it and the wall. Its depth, thickness along the
 # barrel, slope and rise per turn, and the bevel of its crest towards the mouth, so that nothing wedges there
 FIN, FIN_THICK, LEAN, PITCH, BEVEL = 20.0, 3.8, 1.05, 62.0, 1.8
-TRACK, TRACK_Z = 78.0, (RING_Z[0] - 8, RING_Z[0])  # radius of the rolling track and both of its ends; the gear ring follows
+TRACK_Z = RING_Z[0] - 8, RING_Z[0]  # both ends of the rolling track; the gear ring follows
 
 # The drive, for its torque: module 2, 20 deg, 79 : 20 teeth. The pinion is drawn over its tips
 MODULE, PRESSURE, TEETH, PINION = 2.0, radians(20), 79, 20
-PINION_R = 22.0
-AXES = RING + PINION_R
-ROLLER, CONTACT = 11.0, 55.0  # radius of a 608, and angle from the lowest line of the barrel
-YOKE = (123.0, 129.0)  # along the barrel: the plate that carries the pinion and the front rollers
-REAR = (-14.0, -8.0)  # and the one behind it
-BASE = 40.0  # half the width of what joins both on the plate, beside C4
 
 
 def tube_frame(cfg: SorterConfig) -> Plane:
@@ -90,16 +91,17 @@ def _cradle(f: Plane) -> Solid:
         p = f.from_local_coords(Vector(-d, 0, z))
         return p.X, p.Z
 
-    def leg(z0, z1, d0, d1, wide):
+    def leg(ds, zs, wide):
         """From d0 to d1 under the axis square to the barrel, and on down to the plate."""
+        (d0, d1), (z0, z1) = ds, zs
         a, b, c, d = at(d0, z0), at(d0, z1), at(d1, z1), at(d1, z0)
         return Pos(0, f.origin.Y, 0) * prism([a, b, c, (c[0], 0), (d[0], 0), d], Plane.XZ, wide, both=True), d[0], c[0]
 
-    rear, x0, _ = leg(*REAR, -15, 110, 30)
-    front, _, x1 = leg(*YOKE, 60, AXES + 25, 48)
+    (rear, x0, _), (front, _, x1) = (leg(*sizes) for sizes in HELIX_LEGS)
+    (half, high), (end, more) = HELIX_BASE, HELIX_WING
     side, down = (TRACK + ROLLER) * sin(radians(CONTACT)), (TRACK + ROLLER) * cos(radians(CONTACT))
-    wing = box(-93, 12 - down, -side - 12, side + 12, *YOKE) - cyl(BODY + 3, YOKE[0] - 1, YOKE[1] + 1)
-    body = rear + front + box(x0, x1, f.origin.Y - BASE, f.origin.Y + BASE, 0, 12) + f.location * wing
+    wing = box(-end, more - down, -side - more, side + more, *YOKE) - cyl(BODY + 3, YOKE[0] - 1, YOKE[1] + 1)
+    body = rear + front + box(x0, x1, f.origin.Y - half, f.origin.Y + half, 0, high) + f.location * wing
     body -= f.location * (cyl(BODY + 3, YOKE[0] - 1, YOKE[1] + 1) + cyl(12, YOKE[0] - 1, YOKE[1] + 1, -AXES))
     body += [f.location * cyl(4, YOKE[1] - 1, TRACK_Z[0] + 0.5, -down, s * side) for s in (-1, 1)]
     return part(body, "roller_cradle", "board")
@@ -113,6 +115,6 @@ def build_helix(cfg: SorterConfig) -> Compound:
     placed = where * f.location
     return group("mini_helical", [
         part(where * _cradle(f), "roller_cradle", "board"), *(part(placed * r, "roller_608", "steel") for r in rollers),
-        part(placed * box(-AXES - 21, -AXES + 21, -21, 21, YOKE[0] - 40, YOKE[0]), "helical_nema17", "motor"),
+        part(placed * box(-AXES - NEMA17 / 2, -AXES + NEMA17 / 2, -NEMA17 / 2, NEMA17 / 2, YOKE[0] - NEMA17_LONG, YOKE[0]), "helical_nema17", "motor"),
         part(placed * (cyl(PINION_R, *RING_Z, -AXES) + cyl(8, YOKE[0], RING_Z[0] + 1, -AXES)), "drive_pinion", "print"),
         part(placed * barrel(), "helical_barrel", "print_wall")])

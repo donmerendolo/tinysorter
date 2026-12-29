@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-29, CAD v0.23 (Phase 1 schematic — 6×60° Level 1, vertical single-step chute back wall & all-angle 1×15 proof).
+Living document. Last updated: 2026-12-29, CAD v0.24 (Phase 1 schematic — spacious 620×480 / Ø430 mm drum, 8×45° L1, 0-step flat vertical back wall, pulled-back C4 & real V2 motor fix).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -374,10 +374,10 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 45 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 15 |
-| Previously published errors found later | 4 | — | 1 |
-| Human-only interventions | 2 | 5 | 57 |
+| Executor errors caught pre-commit | 7 | 7 | 46 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 16 |
+| Previously published errors found later | 4 | — | 2 |
+| Human-only interventions | 2 | 5 | 61 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

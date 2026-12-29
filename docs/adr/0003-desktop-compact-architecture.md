@@ -91,6 +91,16 @@ Both presets share the same `Ø380 mm` drum, `2020` footprint, `C3 + C4` layout,
 | Corrugated cardboard wear over time | Fast, cheap, flat-cut replacement; proven in V2 | Sagging walls after repeated emptying: thicker `3 mm` double-wall flute or switch worn bays to birch |
 | `1080p` camera misses subtle printed tiles or tiny pins | Robotics Technic collections rely on shape + color across ~50–150 refs, not 70k BrickLink tiles | Fails `B4`: upgrade only `C4` to `IMX415 4K` (same lamp mount) |
 
+## v0.24 spacious desktop addendum (2026-12-29)
+
+After reviewing `v0.23` (`500 × 395 mm`, `Ø380 mm` drum, `6 × 60°` Level 1, `0–1.6 mm` edge slack), the project owner explicitly authorized expanding the Phase-1 desktop envelope to **`620 × 480 mm` (cap `<= 640 × 500 mm`)** with a **`Ø430 mm` drum (`R = 215 mm`)**:
+
+1. **Restored `8 × 45°` Level 1 (`36` bins on `desktop_3lvl`, `24` bins on `desktop_2lvl`):** keeps flat `1×15` beams clear across every `0°–90°` angle (`6.05 mm` least room at `65°`, live landings `4.76 / 4.77 mm` without turning), brings `5×7` frames cleanly inside Level 2 (`12 × 30°`, `4.88 mm` least room), and lifts bin payloads to `0.63 / 0.41 / 0.31 L` (`3lvl`) and `0.70 / 0.41 L` (`2lvl`).
+2. **Laser-bed strategy:** `feeder_plate` cuts in **2 halves (`323 / 297 × 480 mm`)** on standard `600 × 500 mm` FabLab laser beds, or **4 quadrants (`<= 323 × 240 mm`)** on `400 × 300 mm` hobby beds. `Ø430 mm` shelves cut cleanly in `90°` quadrants (`215 × 215 mm`) aligning directly with `8`, `12`, and `16` bin walls. All printed parts (`chute_halves <= 199.5 mm`, `helical_barrel = 215 mm`) remain strictly `<= 220 × 220 mm`.
+3. **Zero-step vertical back chute & pulled-back `C4`:** `0°` flat vertical outer back wall with `0 mm` step (`158 × 150 mm` / `237.6 cm²` mouth, `22.8%` `C4` blockage, `Ø121.3 mm` vertical ball drop, `180° / 180°` yaw spans, `C3 = 290°` / `C4 = 245°` travel, `30.6 mm` plate border, `>= 20.5 mm` channel/helix edge buffers).
+4. **Compact `< 220 mm` motor brackets, untouched V2 `stator` + `rotor`:** direct STL slicing of V2's `nema-bracket` (`256 mm`, too large for `220 mm` beds) and `stator` (`224°–266°` skirt cutout at `-46.6°`) showed `C4`'s stock motor lands directly over the chute mouth. `C3_nema17` tucks beneath `C3` (`r = 55 mm`, inside the `80 mm` stand) and `C4_nema17` sits above the plate at `+165°` (`141.4 mm` stock gear radius, `152 mm` from the mouth) using redesigned `< 220 mm` Phase-3 brackets while leaving V2 `stator` and `rotor` STLs untouched.
+5. **Drive headroom retained:** `NEMA 17 PG5` (`5.18:1`) stays well within torque budget (`4.15×` running margin on `desktop_3lvl`, `5.01×` on `desktop_2lvl`; `7 / 6 mm` above Level-1 bins).
+
 ## Conditions to move to `Accepted`
 
 1. CAD `v0.18` generates, checks, and renders both `desktop_2lvl` and `desktop_3lvl` presets cleanly (`bom.py` re-audited with realistic unit/pack pricing).

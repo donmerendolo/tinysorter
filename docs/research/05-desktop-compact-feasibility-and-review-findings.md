@@ -173,3 +173,33 @@ Checked directly against the sliced unmodified V2 `C3`/`C4` STLs (`C3` output gu
 | **`5×11`** (`64178`, `87.2 × 40 × 8`) | `68.4 mm` (grazes `C3` guide) | `65.5°` (tight) | `87.2 > 74.9 mm` (nose-first only) | `+35 mm` | **Borderline in V2** — validate in **B1** |
 | **`7×11`** (`39794`, `88 × 56 × 8`) | `52.4 mm` (**fail**) | `80.0°` (**straddles 2 fins**) | `88.0 > 74.9 mm` | — | **Incompatible** with V2 / `mini_helical` — pull by hand |
 | **`11×15`** (`39790`, `120 × 88 × 8`) | `12.4 mm` (**hits `r = 36` hub**) | `156.6°` (**2.3 sectors**) | `120.0 > 74.9 mm` | `−59.4 mm` (**too wide**) | **Incompatible everywhere** — pull by hand |
+
+## 9. V2 stator/drive STL audit and spacious `Ø430 mm` (`R = 215 mm`) scaling (`v0.24`)
+
+### Real V2 drive-train STL measurements `[F]/[C]`
+
+Direct slicing of the unmodified V2 drive STLs (`stator-323b2d1f94a5.stl`, `nema-bracket-8b2bea87360e.stl`, `output-gear-69ae2f998fe3.stl`, `idler-gear-dd13e9269f08.stl`, `input-gear-3587940de2e8.stl`) exposed a stale `v0.8` placeholder in `cad/src/tinysorter_cad/channels.py` (`C3` at `r = 55 mm`, `C4` at `r = 150 mm, 203.4°`) that had falsely created a `C4_motor ↔ C3_column` forbidden travel band at `226°–248°`:
+
+| Component | Measured STL value | Implication |
+|---|---|---|
+| `stator` open bottom center | `r_min = 103.00 mm` | Hollow underneath across all `360°`; `4.0 mm` radial gap around `130T` gear |
+| `stator` outer dovetails | `11` grooves every `25.7°` (`28.4°..285.5°` from exit) | `C3` stand columns can mount at any 3 grooves clear of `C4` & helix |
+| `stator` lower skirt cutout | `224°–266°` (`Z = -16..-4 mm`, beside exit `270°–313°`) | Fixes stock V2 motor at **`(r = 141.4 mm, exit − 46.6°)`** |
+| `output-gear` (`130T`) | `Ø198.0 mm`, `Z = [-11.0, -3.0] mm` | External teeth meshing with `24T` idler |
+| `idler-gear` (`24T`) | Center `(-39.5, -109.3)`, `r = 116.2 mm`, `Z = [-11.0, -3.0] mm` | Passes through the `224°–266°` skirt cutout |
+| `input-gear` (`12T`) | Center `(-60.0, -128.1)`, `r = 141.4 mm`, `Z = [-9.5, 11.4] mm` | `exit − 46.6°` |
+| `nema-bracket` | `210.7 × 255.9 × 34.8 mm` | Exceeds `220 × 220 mm` bed; does **not** touch LEGO flow |
+
+On `C4`, stock `exit − 46.6°` places the `NEMA 17` directly over the chute mouth (`distance_to(hole) == 0`, proven by `test_untouched_v2_channels_c3_c4_and_travel`). Keeping V2 `stator` and `rotor` STLs untouched (zero singulation change) and replacing only the bracket with compact `< 220 mm` Phase-3 mounts frees both channels: `C3_nema17` tucks under `C3` (`r = 55 mm`, inside the `80 mm` stand, columns at real dovetails `1, 6, 10`), and `C4_nema17` sits above the plate at **`+165°`** on the stock `141.4 mm` gear radius (`151.9 mm` from the mouth, `85.6 mm` from plate edge; `0.4 mm` stator↔motor gap noted for Phase-3 bracket review) `[C]`.
+
+### Drum radius scaling: restoring `8 × 45°` Level 1 without `1×15` dead zones `[C]`
+
+Sweeping `drum_outer_radius` for all-yaw (`0°–90°`) flat `1×15` beam fit, un-rotated landing from `C4`, `5×7` frame fit in Level 2 (`12 × 30°`), and `NEMA 17 PG5` inertia/torque scaling (`v0.23` `R = 190 mm` baseline = `1.00×`):
+
+| Drum `R` / `Ø` (mm) | `400×300` 2-half bed? | Best L1 (`n × angle`) | `1×15` min room (`0°–90°`) | `1×15` live land (`−100° / −110°`) | `5×7` in L2 | Scaled `vol` / `J` / `PG5` |
+|---|---:|---|---:|---:|---:|---|
+| `190` / `Ø380` | Yes (`Y = 395`) | `6 × 60°` (`34 / 22` bins) | `+8.1 mm` | `+6.7 / +6.4 mm` | `−0.1 mm` | `1.00× / 1.00× / 6.3×` |
+| `190` / `Ø380` | Yes (`Y = 395`) | `8 × 45°` (`36 / 24` bins) | **`−0.8 mm`** *(dead `55°–75°`)* | `−4.2 / −8.6 mm` | `−0.1 mm` | `1.00× / 1.00× / 6.3×` |
+| `195` / `Ø390` | Yes (`Y = 400`) | `7 × 51.4°` (`35 / 23` bins) | `+6.4 mm` | `+5.0 / +0.2 mm` | `+0.9 mm` | `1.06× / 1.11× / 5.7×` |
+| `210` / `Ø420` | No (`Y >= 430`) | `8 × 45°` (`36 / 24` bins) | `+4.7 mm` | `+3.1 / −0.9 mm` | `+3.9 mm` | `1.23× / 1.49× / 4.2×` |
+| **`215` / `Ø430` (`v0.24`)** | **4 quadrants** (`215²`) | **`8 × 45°` (`36 / 24` bins)** | **`+6.05 mm`** *(`@65°`)* | **`+4.76 / +4.77 mm`** *(`v0.24`)* | **`+4.88 mm`** | **`1.29× / 1.64× / 4.15×`** *(exact)* |

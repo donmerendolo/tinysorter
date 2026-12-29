@@ -8,7 +8,7 @@ from build123d import Plane, Solid
 from .core import part, prism
 from .params import SorterConfig
 
-BIN_LABEL = {6: "bin_60deg", 12: "bin_30deg", 16: "bin_22p5deg"}
+BIN_LABEL = {8: "bin_45deg", 12: "bin_30deg", 16: "bin_22p5deg"}
 LOW_FRONT = 6.0  # the walls are down to the height of the front rim this far inside the reach of a lip
 
 

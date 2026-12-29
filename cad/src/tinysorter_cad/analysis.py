@@ -709,6 +709,17 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
     return thickness, tuple(round(float(v), 1) for v in wspot)
 
 
+def first_hits(solid: Shape, segments) -> list[float | None]:
+    """For straight lines (start, end) that start outside of a solid, how far along each of them the kernel finds its first face, or None if there is none."""
+    rays, out = IntCurvesFace_ShapeIntersector(), []
+    rays.Load(solid.wrapped, 1e-6)
+    for a, b in segments:
+        way = Vector(*b) - Vector(*a)
+        rays.PerformNearest(gp_Lin(gp_Pnt(*a), gp_Dir(*way)), 0.0, way.length)
+        out.append(rays.WParameter(1) if rays.NbPnt() else None)
+    return out
+
+
 # Envelopes that have to be made in one piece ------------------------------------
 
 def _size(solid: Shape) -> tuple[float, float, float]:
@@ -721,10 +732,10 @@ def chute_halves(cfg: SorterConfig, sorter: Compound) -> list[tuple[float, float
     return [_size(body & box(0, 400, -200, 200, *span)) for span in ((z, 600), (0, z))]
 
 
-def plate_halves(cfg: SorterConfig, sorter: Compound) -> list[tuple[float, float, float]]:
-    """Size of both parts of the feeder plate, when it is cut over a gantry beam."""
+def plate_parts(cfg: SorterConfig, sorter: Compound, rows: int = 1) -> list[tuple[float, float, float]]:
+    """Size of both halves of the feeder plate, when it is cut over a gantry beam, or of its four quarters if it is also cut along the middle: `rows` = 2."""
     plate = child(sub(sorter, "frame"), "feeder_plate")
-    return [_size(plate & box(*span, -300, 300, 0, 800)) for span in ((-300, cfg.gantry), (cfg.gantry, 400))]
+    return [_size(plate & box(*span, *row, 0, 800)) for span in ((-400, cfg.gantry), (cfg.gantry, 400)) for row in (((-300, 300),) if rows == 1 else ((-300, 0), (0, 300)))]
 
 
 def beam_spare(cfg: SorterConfig, beam=BEAM) -> float:
@@ -998,7 +1009,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "envelope_mm": [round(size.X, 1), round(size.Y, 1), round(envelope(sorter).max.Z, 1)],  # the height counts from the desk
         "feeder_plate_height_mm": cfg.feeder_plate_top, "loading_height_mm": round(cfg.feeder_plate_top + mini.lip(cfg).Z, 1),
         "c3_lamp_top_mm": c3 + LAMP[1], "drive_under_c3_mm": round(c3 - motor, 1),
-        "chute_halves_mm": chute_halves(cfg, sorter), "barrel_mm": _size(mini.barrel()), "feeder_plate_halves_mm": plate_halves(cfg, sorter),
+        "chute_halves_mm": chute_halves(cfg, sorter), "barrel_mm": _size(mini.barrel()), "feeder_plate_halves_mm": plate_parts(cfg, sorter), "feeder_plate_quarters_mm": plate_parts(cfg, sorter, 2),
         "mass_modelled_kg": round(machine.mass, 2), "drum_kg": round(drum.mass, 2), "drum_loaded_kg": round((drum + lego).mass, 2),
         "bin_litres": {level: round(payload(cfg, level).volume / 1e6, 2) for level in range(1, cfg.levels + 1)},
         "bearing_load_n": round(weight, 1), "bearing_margin": round(cfg.bearing_static_n / 2 / weight, 1),

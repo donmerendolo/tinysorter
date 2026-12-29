@@ -63,7 +63,7 @@ def test_keepouts_stay_free(cfg):
 # Movement --------------------------------------------------------------------------
 
 def test_drum_rotates_cleanly(cfg):
-    """All the parts that stand still, over the 60 deg after which level 1 looks the same: twice the 30 deg of level 2, and more than twice the 22.5 deg of level 3."""
+    """All the parts that stand still, over the 45 deg after which level 1 looks the same: one and a half of the 30 deg of level 2, and twice the 22.5 deg of level 3."""
     still = [s for s in solids(cfg, "frame", "chute", "shaft_and_drive", "keepouts") if s.bounding_box(optimal=False).min.Z < cfg.under_plate]
     faces = [(f, b) for s in of(still, "chute_body") for f, b in an._boxes(s.faces())
              if hypot(max(b[0], 0), max(b[1], -b[4], 0)) < cfg.drum_outer_radius + 3.9]  # no part of the drum reaches beyond its radius
@@ -71,10 +71,10 @@ def test_drum_rotates_cleanly(cfg):
     assert max(v.X**2 + v.Y**2 for s in drum for v in s.vertices()) <= (cfg.drum_outer_radius + 1e-6) ** 2
     discs = [solid(cyl(cfg.drum_outer_radius, cfg.level_z(n) - cfg.deck_ply, cfg.level_z(n))) for n in range(1, cfg.levels + 1)]
     assert an.clearance_to_faces(discs, faces, 3.95) >= 3.9
-    hits = an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(22)])
+    hits = an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(16)])
     assert hits == [], f"first at {hits[0][0]} deg, " + an.format_clashes([s.moved(Location((0, 0, 0), (0, 0, hits[0][0]))) for s in drum], still)
     x0, y0, y1 = min(b[0] for _, b in faces) - 3.9, min(b[1] for _, b in faces) - 3.9, max(b[4] for _, b in faces) + 3.9
-    for angle in (0, 15, 33.75, 45):  # a wall, both quarters and nearly the centre for 6 bins; wall and centre for 12 (0, 15) and for 16 (0, 33.75)
+    for angle in (0, 15, 22.5, 33.75):  # a wall, both quarters and the centre for 8 bins; wall and centre for 12 (0, 15) and for 16 (0, 33.75)
         bins = [s.moved(Location((0, 0, 0), (0, 0, angle))) for s in of(drum, "bin_")]
         near = [s for s, b in an._boxes(bins) if b[3] >= x0 and b[4] >= y0 and b[1] <= y1]
         assert near and an.clearance_to_faces(near, faces, 3.95) >= 3.9, angle
@@ -123,7 +123,7 @@ def test_bin_slides_out(name, level):
     corridor, = of(parts, "keepout_bin_pullout")
     still = [s for s in parts if s.label != label and s is not corridor]
     static = an.StaticSet(still)
-    for out, up in [(0, 0), (0, 2.5), *((out, 5) for out in range(0, 170, 12))]:
+    for out, up in [(0, 0), (0, 2.5), *((out, 5) for out in range(0, 200, 12))]:
         moving = [mine.moved(Location((0, -out, up)))]
         assert static.interferences(moving) == [], f"{out, up} mm, " + an.format_clashes(moving, still)
     b, c = mine.moved(Location((0, 0, 5))).bounding_box(), corridor.bounding_box()
@@ -193,6 +193,8 @@ def test_clash_details_and_clearance_between():
 
 def test_min_wall_finds_the_thin_side():
     tray = solid(box(0, 40, 0, 40, 0, 20) - box(3, 39.2, 3, 37, 2, 21))
+    # and a line that ends before a wall does not hit it
+    assert an.first_hits(tray, [((10, 10, 10), (100, 10, 10)), ((10, 10, 10), (39, 10, 10)), ((10, 10, 30), (10, 10, 0))]) == [pytest.approx(29.2), None, pytest.approx(28)]
     assert an.min_wall(tray)[0] == pytest.approx(0.8, abs=1e-6)
 
 
@@ -208,7 +210,7 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
     listed = said(capsys, "inspect", "--list")
     assert len(listed) == len(solids(cfg, *SUBASSEMBLIES)) and set(listed[0]) == {"subassembly", "label", "kind", "mat"}
     plate, = said(capsys, "inspect", "--bbox", "FEEDER_plate")
-    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [500, 395, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
+    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [620, 480, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
     assert [b["label"] for b in said(capsys, "inspect", "--bbox", "bin_L1_[1]", "keepout_p*")] == ["bin_L1_1", "keepout_psu"]
     body, = said(capsys, "inspect", "--bbox", "chute_body", "--frame", "chute")
     assert body["min"][1] == -body["max"][1]  # in its own frame it is symmetric
@@ -237,7 +239,7 @@ def test_patterns_match_every_group():
         return {s.label for s in inspect.match_solids(placed, patterns)}
 
     assert labels("keepout_servos") == {"keepout_servo_1", "keepout_servo_2"}
-    assert len(labels("bins")) == 34 and {s.kind for s in inspect.match_solids(placed, ["LEVEL_1"])} == {"shelf", by_label["bin_L1_1"].kind}
+    assert len(labels("bins")) == 36 and {s.kind for s in inspect.match_solids(placed, ["LEVEL_1"])} == {"shelf", by_label["bin_L1_1"].kind}
     assert "helical_barrel" in labels("mini_helical") and "roller_cradle" in labels("mini_[h]elical")
     assert {"C3_stator", "c3_column_1"} <= labels("c3") and "C4_rotor" in labels("c4") and not labels("c4") & labels("c3")
 

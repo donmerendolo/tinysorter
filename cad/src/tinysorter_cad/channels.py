@@ -4,17 +4,18 @@ The channels are space claims, not printable parts: the V2 STLs stay as they are
 both run clockwise, and all that leaves C4 falls into the chute. Local frame: the axis of the drum at the top of the feeder plate.
 """
 
+from functools import lru_cache
+
 from build123d import Compound, Cone, Plane, Pos, Rot, Solid, Vector
 
 from .core import MID, MIN, box, cyl, group, part, prism, tube
-from .params import EXIT, LAMP, RIM, STATOR, SorterConfig, polar
+from .params import EXIT, LAMP, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, RIM, STATOR, SorterConfig, polar
 
 NAMES = ("C3", "C4")
-# Radius of the motors from the axes of their channels, bearing from the exit, and how far their sides are turned from it. That of C4 stands under C3,
-# and that of C3 hangs between its columns
-MOTOR_SPOTS = {"C3": (55, 180.0, 0.0), "C4": (150, 203.4, 41.4)}
-MASTS = {"C3": 120.0, "C4": 135.0}  # bearing of the masts of the cameras in the machine: inside the edges of the plate
-COLUMNS = (54.1, 131.3, 259.8)  # bearing from the exit of the columns of C3, clear of C4 and its motor: here the V2 stator has grooves for adapters
+# The wall of the V2 stator has 11 dovetail grooves outside, every 25.7 deg from 28.4 to 285.5 deg from the exit: the columns of C3 stand at three of them,
+# clear of C4 and the helix and as evenly spread as these allow
+GROOVES = tuple(28.4 + 360 / 14 * k for k in range(11))
+COLUMNS = GROOVES[1], GROOVES[6], GROOVES[10]
 COLUMN_RADIUS = 109.5
 LENS = 186.0  # height of the lens of a camera over the base of its channel
 
@@ -37,6 +38,7 @@ def travel(cfg: SorterConfig, name: str, landing: tuple[float, float] | None = N
     return (way.get_signed_angle(Vector(1, 0, 0), Vector(0, 0, -1)) - exit_angle(cfg, name)) % 360
 
 
+@lru_cache(maxsize=None)
 def exit_arc(cfg: SorterConfig, name: str = "C4", inner: float = RIM, outer: float = STATOR, z0: float = 0.0, z1: float = 1.0) -> Solid:
     """What is open in the stator at its exit, by default all of the gap between rotor and wall through which C4 drops its pieces."""
     c, middle = channel_center(cfg, name), exit_angle(cfg, name)
@@ -60,12 +62,12 @@ def build_channel(cfg: SorterConfig, name: str) -> Compound:
     stator = (stator - opening).solids().sort_by(lambda s: s.volume)[-1]
     far, bearing, turned = MOTOR_SPOTS[name]
     x, y = polar(far, angle + bearing)
-    top = z or 40.0
-    motor = Pos(c.X + x, c.Y + y, 0) * Rot(0, 0, angle + turned) * box(-21, 21, -21, 21, top - 40, top)
+    half, top = NEMA17 / 2, z or NEMA17_LONG  # that of C3 hangs under it, that of C4 stands on the plate
+    motor = Pos(c.X + x, c.Y + y, 0) * Rot(0, 0, angle + turned) * box(-half, half, -half, half, top - NEMA17_LONG, top)
     parts = [part(stator, f"{name}_stator", "feeder"), part(rotor, f"{name}_rotor", "feeder_rotor"), part(motor, f"{name}_nema17", "motor"),
              part(tube(75, 55, z + LAMP[0], z + LAMP[1], c.X, c.Y), f"{name}_camera_ring", "feeder")]
-    x, y = polar(r + 7, MASTS[name])
-    arm = Pos(c.X, c.Y, 0) * Rot(0, 0, MASTS[name]) * box(75, r + 7, -5, 5, z + 185, z + 200)
+    x, y = polar(MAST_RADIUS, MASTS[name])
+    arm = Pos(c.X, c.Y, 0) * Rot(0, 0, MASTS[name]) * box(75, MAST_RADIUS, -5, 5, z + 185, z + 200)
     parts.append(part(cyl(7, 0, z + 200, c.X + x, c.Y + y) + arm, f"{name}_camera_mast", "feeder"))
     camera = box(-54, 54, -4, 4, 204, 206) + box(-19, 19, -19, 19, 204, 206) + cyl(7, LENS, 205)  # board, lens and a strip across the ring
     parts.append(part(Pos(c.X, c.Y, z) * Rot(0, 0, MASTS[name]) * camera, f"{name}_camera", "sensor"))
