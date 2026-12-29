@@ -8,19 +8,22 @@ the solids or estimated `[E]`, none is measured.
 |---|---|---|
 | Bins, from the top level down | 8 + 12 + 16 = 36 | 8 + 16 = 24 |
 | Frame, width × depth | 500 × 395 mm | 500 × 395 mm |
-| Over all, flaps closed | 512 × 395 × 767 mm | 512 × 395 × 650 mm |
-| Top of the feeder plate / lip of the mini helix | 471 / 641 mm | 354 / 524 mm |
+| Over all, flaps closed | 512 × 395 × 776 mm | 512 × 395 × 660 mm |
+| Top of the feeder plate / lip of the mini helix | 480 / 650 mm | 364 / 534 mm |
 | Largest ball through the chute, wide levels / lowest level | Ø64 / Ø40 mm | Ø64 / Ø40 mm |
 | Flaps with a fixed servo | 2 | 1 |
-| Empty mass | 13.0 kg | 11.6 kg |
+| Empty mass | 13.0 kg | 11.7 kg |
 | Birch beds of 400 × 300 × 6 mm | 10 | 8 |
-| Parts: used / to order / in packs and kits `[E]` | 441 / 457 / 449 € | 404 / 422 / 414 € |
+| Parts: used / to order / in packs and kits `[E]` | 442 / 458 / 446 € | 406 / 424 / 412 € |
 
 LEGO goes into the mini helix, which pours it into C3, then C4, then the chute. A flap sends each piece to one level, and the drum
 turns the right bin to the chute. No cable, sensor or actuator turns with the drum.
 
 The chute, with C4 over it, is turned by 8° (`chute_angle`) towards +Y, which leaves the -Y half of the plate to a barrel of Ø148 × 200 mm at 30°. Its outer
-wall is flat from top to bottom, and it narrows across only: 110, 70 and 50 mm. The hole in the plate shows the shaft alone: no sill, no bin.
+wall is flat from top to bottom and has no opening, and it narrows across only: 120 × 74, 70 × 74 and 50 × 74 mm inside (the machine with two levels has no 70 mm
+part). Every flap turns on the side of the drum, at the root of its lip. Closed, it stands before the window of its level; open, it lies across the shaft. The closed flap of level 1 ends 2.3 mm
+under the feeder plate, whose edge covers it: nothing that falls down the shaft can get into level 1. The hole in the plate shows the shaft alone: no end of a flap, no sill, no bin.
+A 1×15 beam that leaves C4 along its tangent falls through that hole flat, with 9.4 mm to spare in X and 4.6 mm in Y `[C]`.
 
 ## Quick start
 
@@ -101,6 +104,8 @@ around; lift a bin by 5 mm to take it out.
 
 ## Printed parts
 
+The shell of the chute is two prints on both machines, `chute_top` and `chute_lower`, joined by four M3 × 16.
+
 Every part of ours prints without supports and fits a bed of 220 × 220 mm; `bom.html` says how each one lies on the bed and which need PETG. Drum, clips, housings, flaps and pinion must be PETG:
 PLA creeps under a clamp and beside a warm motor.
 
@@ -126,7 +131,7 @@ look at the viewer. None of this replaces a prototype.
 
 ## Known limits
 
-- **What C4 lets through is less than the chute takes.** Between its finned rotor and the edge of the opening only a ball of about Ø47 mm falls straight down; the Ø64 mm are
+- **What C4 lets through is less than the chute takes.** Between its finned rotor and the edge of the opening only a ball of about Ø51 mm falls straight down `[C]`; the Ø64 mm are
   those of the chute, checked from below C4.
 - **Friction, bounce and jams are not modelled.** The ball checks only prove that there is room along an assumed path.
 - **Each level is served at its own drum angle**: −14.5°, −7° and −3.25° for bin 1 of 8, 12 and 16, which is `chute_angle` less half a bin. The firmware has to turn the drum for each.

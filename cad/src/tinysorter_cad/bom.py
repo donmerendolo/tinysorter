@@ -107,7 +107,7 @@ EXTRA = {
                "16–18 AWG for 24 V, 0.25 mm² for the rest. Motor leads of 1.5 m. If a motor only buzzes, swap its two middle wires with the power off", "electronics_plate"),
     "e_ferrules": ("Bootlace ferrules, 0.25–1.5 mm²", ELECTRONICS, 3.0, 1, "set", "on every strand in a screw terminal; needs a crimping tool", "skr_pico|buck_servo_6v"),
     "guard": ("Clear guard with interlock switch", CONSUMABLES, 25.0, 1, "set", "a must before a classroom, or anybody under age, uses the machine", "post"),
-    "c_glue": ("Wood glue", CONSUMABLES, 3.0, 1, "pcs", "tabs of the cardboard bins; nothing else in the machine is glued", "bin_.*"),
+    "c_glue": ("Wood glue", CONSUMABLES, 3.0, 1, "pcs", "tabs of the cardboard bins; nothing else in the machine is glued", "bin_.*cardboard"),
     "c_ties": ("Nylon zip ties 2.5 × 100 mm, 100 pcs", CONSUMABLES, 2.0, 1, "pack", "for wires alone: supply and converter have holders of their own", "electronics_plate|stringer|c3_stand_.*"),
     "c_tape": ("PTFE or UHMW-PE tape, 25 mm wide", CONSUMABLES, 1.5, 1, "m", "only where pieces hang: on lips and flaps", r"flap_panel_\d|sill_\d"),
     "c_threadlocker": ("Medium blue threadlocker", CONSUMABLES, 3.0, 1, "pcs", "set screws of coupler, pinion, cranks and collars. Not on nylon locknuts, and keep it off the prints", "jaw_coupler|crank_arm|rod_collar|drive_pinion"),
@@ -124,12 +124,12 @@ PACKS = (
     ("NEMA 17, box of 3", "nema17", 26.0, 3, "Same model for all three; the geared one of the drum is bought apart"),
     ("M5 T-nuts for slot 6, bag of 100", "m5_tnut", 8.0, 100, "Roll-in or hammer nuts; both fit"),
     ("M3 assortment of cap screws, nuts and washers, 500 pcs or more", r"m3_cap_\d+|m3_nut|m3_washer", 12.0, None, "Check that it has enough M3 × 12 and × 16, and 100 washers"),
-    ("Corrugated board, sheet of 1200 × 800 mm", "bin_.*", 1.6, 8, "Eight blanks of 400 × 300 mm each. Single wall, 3 mm or thinner"),
-    ("Birch 6 mm, full sheet of 1220 × 2440 mm", r"birch_6mm_\d", 60.0, 24, "Pays only for several machines"),
+    ("Corrugated board, sheet of 1200 × 800 mm", "bin_.*cardboard", 1.6, 8, "Eight blanks of 400 × 300 mm each. Single wall, 3 mm or thinner"),
+    ("Birch 6 mm, full sheet of 1220 × 2440 mm", r"birch_6mm_\d+", 60.0, 24, "Pays only for several machines"),
 )
 # Further cuts, as the rows that then cost nothing: (name, rows, adult-only prototype, note). The certified power supply is never one of them
 FURTHER = (
-    ("Bins from old shipping boxes", "bin_.*", False, "Flat, clean single wall board of 3 mm or less"),
+    ("Bins from old shipping boxes", "bin_.*cardboard", False, "Flat, clean single wall board of 3 mm or less"),
     ("Glue, tape, zip ties and threadlocker from the drawer", "c_.*", False, "If you have them"),
     ("No guard and interlock yet", "guard", True, "Bench tests by an adult alone. NEVER leave the guard out in a classroom"),
 )

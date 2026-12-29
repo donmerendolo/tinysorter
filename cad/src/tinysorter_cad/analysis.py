@@ -31,7 +31,6 @@ from . import mini_helical as mini
 from .assembly import build_sorter, sub
 from .bins import bin_centers, bin_solid, payload
 from .channels import LAMP, channel_center, travel
-from .chute import flap_ends
 from .core import MATERIALS, is_module, leaves, pieces
 from .export import laser_sheets
 from .feeder import tilted_frame
@@ -439,7 +438,7 @@ class StaticSet:
         # What stands still is one body, and so is what turns: one Boolean for every angle. Only if they share anything are the pairs looked at
         fixed = np.nonzero(rz_hit.any(axis=0))[0].tolist() if valid_m else []
         self._ensure_static(fixed)
-        still = [m for j in fixed if (m := self.mf_cache[id(self.boxed[j][0])]) is not None]
+        still = [body for j in fixed if (body := self.mf_cache[id(self.boxed[j][0])]) is not None]
         whole = _as_one(still), _as_one([m0 for _, m0 in valid_m])
         found = []
         for angle in angles_deg:
@@ -818,10 +817,11 @@ def beam_spare(cfg: SorterConfig, beam=(119.0, 8.0, 7.0)) -> float:
 
 def psu_cuts(sorter: Compound) -> int:
     """How many parts of the machine cut into the certified power supply, which has to stay whole."""
-    supply = [p.solids for p in pieces(sorter) if p.kind == "power_supply"]
+    parts = list(pieces(sorter))
+    supply = [p.solids for p in parts if p.kind == "power_supply"]
     if len(supply) != 1:
         raise ValueError(f"{len(supply)} power supplies")
-    others = [s for p in pieces(sorter) if p.kind != "power_supply" for s in p.solids]
+    others = [s for p in parts if p.kind != "power_supply" for s in p.solids]
     return len(interferences(supply[0], others))
 
 
@@ -840,14 +840,10 @@ def _resample(points, step: float) -> list[Vector]:
 
 
 def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
-    """Centre of a ball, in the machine, that falls down the middle of what the closed flaps leave free, rolls down the ramp of a level, open flap and
-    lip in one line, tips over the lip and drops to the floor of its bin."""
+    """Centre of a ball, in the machine, that falls straight down the middle of what the barrels of the closed flaps leave free, the same line for every
+    level, rolls down a ramp, open flap and lip in one line, tips over the lip and drops to the floor of its bin."""
     r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
-    near = cfg.chute_near + cfg.chute_wall
-    lines = [min((near + cfg.hinge(1)[0] - cfg.flap_barrel) / 2, cfg.chute_far - r)]
-    if last:  # past the closed flap of the middle level into the narrow end
-        left = near if cfg.levels == 2 else cfg.hinge(level - 1)[0] + cfg.flap_barrel
-        lines.append((left + cfg.chute_far) / 2)
+    x_drop = (cfg.hinge(1)[0] + cfg.flap_barrel + cfg.chute_far) / 2
     x_tip, z_tip = cfg.lip(level)
     rise = 0.0 if last else 1.0  # of the sliding face of a flap over the line of the lip
     tip, normal = Vector(x_tip, 0, z_tip + rise), Vector(-sin(a), 0, cos(a))
@@ -856,14 +852,7 @@ def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0)
     def on_ramp(x):
         return edge.Z + (x - edge.X) * tan(a)
 
-    path = [Vector(lines[0], 0, cfg.feeder_plate_top + r)]
-    if len(lines) > 1:
-        narrow = cfg.hinge(1)[1] - 40 if cfg.levels == 2 else cfg.hinge(level - 1)[1] + 100
-        path += [Vector(lines[0], 0, narrow), Vector(lines[1], 0, narrow - 20)]
-    elif level > 1:  # between the end of the closed flap of level 1 and the nose of the sill beside it
-        low = flap_ends(cfg, 1)[0]
-        path += [Vector(lines[0] + d, 0, low - 7 * d) for d in (0, 1.5, 3)]
-    path += [Vector(path[-1].X, 0, on_ramp(path[-1].X)), edge]
+    path = [Vector(x_drop, 0, cfg.feeder_plate_top + r), Vector(x_drop, 0, on_ramp(x_drop)), edge]
     path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
     path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
     return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)

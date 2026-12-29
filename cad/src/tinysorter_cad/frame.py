@@ -130,8 +130,8 @@ def feeder_plate_sketches(cfg: SorterConfig) -> dict[str, Face]:
 
 
 def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Corners of the hole under the exit of C4, in the machine: the shaft of the chute and nothing more, so that nothing falls on a sill or a bin."""
-    a, b, h = cfg.chute_near + cfg.chute_wall, cfg.chute_far, cfg.chute_entry / 2 - 3
+    """Corners of the hole under the exit of C4, in the machine: the shaft of the chute behind the closed flaps, so that nothing falls on a flap, a sill or a bin."""
+    a, b, h = cfg.opening_near, cfg.chute_far, cfg.chute_entry / 2 - 2
     return [cfg.from_chute(*p) for p in ((a, -h), (b, -h), (b, h), (a, h))]
 
 

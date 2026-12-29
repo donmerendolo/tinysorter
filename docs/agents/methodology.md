@@ -213,6 +213,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Zero-glue enclosures, PSU cradle, top-deck cables, through-bolted casters, smooth guard & commercial `MODULES` (`v0.16`, [Devlog 016](../devlog/016-cad-v016-zero-glue-enclosures-psu-cradle-top-deck-cables-caster-bolts-and-modules.md)).** Human 3D-viewer audit of `v0.15` caught nine workshop, electrical, and architecture issues: `3.5 mm` `buck_24v_5v` terminal crush, `32 mm` PSU DC bend crush, `~600 g` PSU hanging only on zip ties, `1.7 mm` protruding `servo_buck_cover` M3 nut, glued covers lacking shear tabs, glued lower caster plates, blocky `motor_bracket` guard skirts, missing top-deck cable management, and commercial parts split in viewer/`bom.py`. All nine resolved across two bounded briefs (`M5 × 16` flush caster screws caught vs `M5 × 20/22` bottoming out; Brief 2 ran only a narrow targeted `release` filter to stay fast while the orchestrator executed the single full **`235 passed in 611.67s, 0 warnings`** `-m ""` pass during G6; `28` DXFs, zero extra beds).
 - **Beginner/workshop-trap audit: ISO bottom bearings, fastener & CSK pruning, calibration coupons & electronics hardening (`v0.17`, [Devlog 017](../devlog/017-cad-v017-iso-bottom-bearing-fastener-pruning-calibration-coupons-and-electronics-hardening.md)).** Owner-requested audit of `v0.16` caught hidden fabrication traps that green geometry tests ignore: hand-drilling aluminum on the Lazy Susan, `43`-SKU fastener bloat + unnecessary hand-cut countersinks in `3 mm` birch, a lone `M2` screw with `1 mm` PETG wall on `as5600_holder`, 5-way WAGO port overflow, missing `24 V` master switch/fuse, passive USB-C orientation/unpowered hub risks, un-dimmed LED rings, and missing kerf/gear calibration coupons. Two bounded briefs replaced the Lazy Susan with zero-drill ISO `6807-2RS + 51107` bearings (`±2 mm` self-alignment slots), moved `as5600_holder` to `M3 × 10` (`3.8 mm` wall, zero `M2`), cut fastener rows `43 → 32` (`134 → 90` CSKs, `−42` wood CSKs; `m5_csk_16` bottoming out caught on `feeder_plate` → `m5_button_16` on `2` washers at `±210 mm`), added `calibration_3mm/6mm.dxf`, modeled `KCD1` `power_switch` (`21` `MODULES`), and hardened BOM/electronics notes (`247 passed in 632.12s, 0 warnings`, `30` DXFs).
 - **Desktop compact redesign, `10×` test speedup, single central beam, `VIEW_ANGLES` & `AGENTS.md` (`v0.18`, [Devlog 018](../devlog/018-cad-v018-desktop-compact-10x-tests-single-beam-viewer-and-bom.md)).** Executed [ADR 0003](../adr/0003-desktop-compact-architecture.md) across `desktop_2lvl` (`465 × 395 × 612.2 mm`, `24` cardboard bins, `10.64 kg`, `277` fasteners, `12` DXFs) and `desktop_3lvl` (`483.5 × 395 × 722.2 mm`, `36` bins, `11.69 kg`, `357` fasteners, `15` DXFs), eliminating `base_board` and one `base_cross_beam` by integrating `index_sensor` onto `bottom_bearing_housing`. Cut warm `pytest` **`10×`** (`90.45 s → 9.22–9.66 s`) via a compact `8.51 MB` `BinTools` shared-`TShape` cache, dev-only `manifold3d` prefilter confirmed by OCCT, vectorized point-to-triangle `ball_passage`, `(r, z)` annulus filter, `BRepExtrema_DistShapeShape`, `BRepLProp_SLProps`, 1-tooth bevel sector barrel, and direct `RWGltf_CafWriter` (`0` new runtime deps, `0` warnings, `3` negative guardrails). Unified `VIEW_ANGLES["Isometric"] = (52, 22)` across `viewer.html`, `thumbs.py`, and `render.py`, added root `AGENTS.md`, and re-audited EU vendor BOM (`391.12 / 424.68 €` Used `[E]`, fresh no-dev build byte-identical).
+- **`+8°` chute, `100%` clean C4 drop, `6 mm` clamped shelves, press-fit clips, electronics safety & sealed `flap_1` (`v0.19`, [Devlog 019](../devlog/019-cad-v019-angled-chute-clean-c4-drop-6mm-shelves-clips-and-sealed-flap1.md), [Document 05](../research/05-desktop-compact-feasibility-and-review-findings.md)).** Promoted `desktop_3lvl` to default preset (`511.5 × 395.0 × 776.4 mm`, `36` bins, `13.02 kg`, `14` DXFs) alongside `desktop_2lvl` (`511.5 × 395.0 × 660.4 mm`, `24` bins, `11.74 kg`, `11` DXFs). Across two bounded briefs, flipped `chute_angle` to **`+8°`** freeing the `-Y` deck for a `Ø148 × 200 mm @ 30°` (`79T`) `mini_helical` (all 4 cradle bolts on `feeder_plate_right`), closed `opening()` past closed `flap_1` (`100%` of `C4`'s real `44°` exit arc inside the shaft), unified `6 mm` birch shelves with underneath `r = 58 mm` hubs + `6 × M5 × 20` + top clamp rings (zero `3 mm` birch), replaced bin floor ribs with press-fit `bin_clip`s, deleted the redundant `+X` base cross-bar, added a 4-board birch PSU cradle (zero zip ties, `psu_cuts == 0`), `switch_guard`, `buck_clip`, panel-mount `USB-C`, zero wood countersinks, and `WIRE_SLOT` outside the drum, unified both near-hinged flaps (`flap_1` sealing Level 1 `2.26 mm` beneath `feeder_plate` overhang), widened the chute to **`120 × 74 mm`** (`116 mm` Y opening, flat `0°` `1×15` beam drop, `Ø47.9 → Ø51.6 mm` C4 vertical drop), and split the shell into two bolted prints on both presets.
 
 ### Executor catches (caught pre-commit)
 
@@ -246,6 +247,10 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Locknuts shifted linkage `6 mm` outward (`v0.7`) | Clearance & linkage check | Extended servo screws to M3 × 35 |
 | `R2.5` bin front fillet dropped mouth margin to `19.9 mm` (`v0.7`) | Clearance check | Reduced to `R2.0` (`20.0 mm` margin) |
 | Drill template with 2 crossed keys still allowed rotation (`v0.11`) | Geometry & registration test | Replaced with 3 halved keys locking both translation and rotation (`0.14°` worst-case play) |
+| Chute `-20°` corner pose blocked `200–210 mm @ 30°` helical barrel (`v0.19` Brief 1) | Pre-edit 3D sweep stopped before coding (`40.5–51.8 mm` overhang) | Flipped `chute_angle` to `+8°` (`+15 mm` clearance, all 4 cradle bolts on `feeder_plate_right`) |
+| `self_interferences` was blind in `v0.18` (`_candidate_pairs` saw `nb = 0`) (`v0.19` Brief 1) | Negative regression test check | Fixed `self_mode` branch + added regression test (`v0.18` re-verified clean) |
+| `2lvl` `chute_lower` ramp edge started in mid-air above two `5 × 18 mm` tabs (`v0.19` Brief 2) | Visual & edge check (zero area, invisible to overhang test) | Made joint flange full width + `40 mm` outer-wall print-foot skirt + `test_lower_shell_stands_on_its_outer_wall` |
+| `StaticSet.check_rotation` overwrote variable, raising `TypeError` on real drum clash (`v0.19` Brief 2) | Reusing `check_rotation` in `test_flag_passes_the_sensor` | Renamed comprehension binding (`still = [body for j in fixed if (body := ...)]`) |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -263,6 +268,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `.github/workflows/pages.yml` copied top-level `cad/out/*.dxf` (`v0.18`) | G6 workflow check against `desktop_2lvl/` & `desktop_3lvl/` layout | Updated `Assemble site` to copy `desktop_*` subdirectories |
 | `test_viewer_moves_like_the_machine` spawned Node twice (`v0.18`) | G6 duration audit (`+1.0 s`) | Merged both presets into a single Node invocation keeping all assertions |
 | `uv run --no-dev` kept pre-installed dev packages; `PG5` ratio `5:1` vs `5.18:1` (`v0.18`) | Brief 2B executor self-audit & vendor catalog check | Verified fresh venv without `dev` group (byte-identical outputs); documented `5.18:1` real ratio for firmware |
+| `bom.py` regexes `bin_.*` matched `bin_clip` and `birch_6mm_\d` missed `birch_6mm_10` (`v0.19`) | G6 `bom.json` inspection (`9` cardboard packs vs `5`, `birch_6mm_10` dropped from full-sheet pack) | Tightened to `bin_.*cardboard` and `birch_6mm_\d+` + regression assertions in `test_bom_counts_the_machine` |
 
 ### Limits: what required a human
 
@@ -278,6 +284,8 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Requesting shingle baffles, dropping acrylic, `6 mm` stands, drill template, swap sub-plate, washers & spare-pack order quantities | Workshop manufacturability & future-proofing review (`v0.11` mechanics + `v0.12` BOM washers and `Used` vs `Order` spares) |
 | Reporting mobile `Hide`/`Controls` runaway canvas bug & commissioning `Helical angle` slider + GitHub Pages link | Real phone testing caught a `dpr = 3` Flexbox/`ResizeObserver` loop invisible in `1280 px` desktop screenshots (`v0.12`) |
 | Pivoting to desktop compact (`ADR 0003`), mandating `10×` test speedup, removing redundant `base_cross_beam`, choosing canonical `(52, 22)` view & authoring `AGENTS.md` / 2-brief auto-commit rule | Product judgment on footprint, test ergonomics, structural redundancy, framing, and experiment workflow (`v0.18`) |
+| Catching `v0.18` `C4`-to-chute drop bug, `3 mm` shelf prying, redundant `+X` base bar, blocked zip-tie slots, open Level 1 window & flat `1×15` beam entry; requesting `5×11`/`7×11` frame check & `docs/research/` + pushback rules (`v0.19`) | Visual viewer audit of workshop/physics traps and real robotics dataset priorities |
+| Formulating phase-gated CAD methodology v2 (`v0.20+`): separate Phase 1 concept envelopes from Phase 3 fasteners, explicit phase gates, deferred backlog, 2-tier invariant/HC tests & executor feedback tools | Process design insight on keeping iteration cheap across multiple concepts |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -318,15 +326,32 @@ After `v0.12` finished, the owner noticed the child thread took over an hour, tr
 - **Speedup verified:** core feedback dropped **`7.2×`** (`638.7 s → 88.4 s`), and even with 8 extra tests the full `208`-test matrix ran **`18%` faster** (`523.7 s` vs `638.7 s`).
 - **Human 3D-viewer review remained irreplaceable:** between `v0.12` and `v0.13`, the owner caught **10+ real DFM/assembly flaws that passed `200/200` green tests**—un-insertable double-D flap jaws on a round rod, `0.24 mm` `flap_1`-to-`C4` gap, short `M5 × 18` bolts leaving FDM Z-layers unclamped on both `motor_bracket` and `bearing_housing`, abrupt `cove` fillet step, unbraced `base_cross_beam`/`gantry_beam`/`chute_post` corners, `C4` overhanging `feeder_plate`, `baffle 12` stopping `7 mm` short of the mouth, `hub_step` sitting only `3 mm` high (letting lifted bins ride over it), exposed belt pinch point (`belt_guard`), and horizontal bounce path across upper bins (`hood_visor`). Every one is now fixed and guarded by automated `v0.13` core checks.
 
+## Planned methodology v2 (phase-gated CAD for `v0.20+`)
+
+Owner reflections after closing `v0.19` identified five structural upgrades for the next cycle (keeping `v0.19` intact as the full reference baseline rather than stripping detail out of working code):
+
+1. **Four explicit phases with human + orchestrator phase gates:**
+   - **Phase 1 — Concept & Hard Constraints:** kinematic envelopes, part-flow volumes, and off-model *keep-out* boxes (electronics, PSU, cables, hand access) only — zero screws, DXFs, or BOM.
+   - **Phase 2 — Structural & Kinematic Architecture:** real cross-sections, stiffness, bearings, load paths, and torque margins without fine connector/zip-tie detail.
+   - **Phase 3 — DFM, Fasteners & Fabrication:** fasteners, slots, DXFs, BOM, support-free printability.
+   - **Phase 4 — Prototype & Bench Validation (`B1–B5`):** `[M]` physical measurements override `[C]` and `[E]`.
+   - Ideas belonging to a later phase are logged into a phase-tagged backlog instead of being modeled prematurely.
+2. **Cheap parallel multi-concept exploration.** Because generating lightweight Phase-1 kinematic models in CAD takes minutes, multiple architectures can be built and compared side-by-side in the 3D viewer before committing to Phase-2/3 detailing.
+3. **Off-model systemic impact checklist in Phase 1.** Every conceptual choice checks downstream non-CAD consequences explicitly (rotating wires, stepper axis count vs `SKR Pico`, camera line-of-sight, `24 V` safety, unmodified PSU).
+4. **Two-tier automated test suite:**
+   - **Project-agnostic engineering invariants (`test_invariants.py`):** zero overlaps, coaxial fastener stacks & valid thread engagement, unobstructed slots/wire passages unless explicitly exempted, ligaments `>= 2 mm`, support-free prints, straight-key access, and a closed preferred fastener palette to block fastener zoo sprawl.
+   - **Explicit project Hard Constraints (`test_hard_constraints.py`, `HC-01..HC-N`):** traceable to the active ADR (e.g., chute mouth vs bin radius/angle, `100%` C4 arc inside shaft, flat `1×15` beam drop, zero rotating cables, `psu_cuts == 0`). Changing an `HC` requires an explicit written update.
+5. **Faster executor feedback loop:** selective subsystem rendering (`tinysorter-cad render --only <subsystem>`), a `< 0.5 s` pure-NumPy/math layout pre-checker before emitting OCCT solids, and automated `v_prev → v_curr` numeric and visual diffs for G6 review.
+
 ## Metrics per session
 
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 34 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 12 |
+| Executor errors caught pre-commit | 7 | 7 | 38 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 13 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 41 |
+| Human-only interventions | 2 | 5 | 47 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

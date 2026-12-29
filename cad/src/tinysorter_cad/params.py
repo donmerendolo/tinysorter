@@ -16,7 +16,7 @@ BIN_COUNTS = (8, 12, 16)  # 45, 30 and 22.5 deg
 FACETS = {8: 2, 12: 1, 16: 1}  # flat pieces of the front wall of a bin
 # Height of the walls and of the front rim, by number of levels, top first. The rim is low so that a piece only has to pass over
 # that much; behind it LEGO heaps up at its angle of repose
-HEIGHTS = {2: ((98.0, 38.5), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.0, 35.0))}
+HEIGHTS = {2: ((98.0, 39.0), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.0, 35.0))}
 
 # Azimuth and elevation of the camera, in degrees, for the viewer, BOM thumbnails and every render.
 # 90 deg looks from +Y (open bin bay, chute on left, electronics tucked right), 0 deg from +X (chute side),
@@ -49,8 +49,10 @@ class SorterConfig:
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
     chute_lower: float = 50.0  # inside, over the 22.5 deg bins
-    chute_middle: float = 70.0  # inside, over the 30 deg bins, and the depth all the way down: the outer wall is flat
-    chute_entry: float = 110.0  # width in Y under C4 and of the ramp of level 1
+    chute_middle: float = 70.0  # inside, over the 30 deg bins
+    chute_entry: float = 120.0  # width in Y under C4 and of the ramp of level 1: a 1 x 15 beam drops in flat
+    chute_depth: float = 74.0  # inside, in X, all the way down: the outer wall is flat
+    opening_inset: float = 7.0  # from the wall of the sills to the hole in the feeder plate, which covers the closed flap of level 1
     ramp_deg: float = 38.0  # slope of every ramp, lip and open flap
     rim_clearance: float = 4.0  # from the bins that pass below to a lip
     lip_edge: float = 2.0  # thickness of a lip at its tip
@@ -179,11 +181,15 @@ class SorterConfig:
         return ceil(z + gap) + self.deck_ply
 
     def hinge(self, level: int) -> tuple[float, float]:
-        """x and z of the pivot of a flap. That of level 1 is at the top of its ramp by the outer wall, and the closed flap hangs from
-        it; any other is at the root of the lip, and the closed flap stands on it."""
+        """x and z of the pivot of a flap, at the root of its lip: the closed flap stands on it, before the window of its level."""
         a, r = radians(self.ramp_deg), self.flap_barrel
-        x = self.chute_far - 2.0 if level == 1 else self.chute_near + self.chute_wall + 5.2
+        x = self.chute_near + self.chute_wall + 5.2
         return x, self.ramp_z(level, x - r * sin(a)) + 1.0 - r * cos(a)
+
+    def flap_length(self, level: int) -> float:
+        """From the hinge to the end of the sliding face, which lies by the outer wall when the flap is open."""
+        a = radians(self.ramp_deg)
+        return (self.chute_far - 1.0 - self.hinge(level)[0] + self.flap_barrel * sin(a)) / cos(a)
 
     def ramp_z(self, level: int, x: float) -> float:
         """Height of the line of a lip, drawn on over the whole ramp."""
@@ -192,9 +198,9 @@ class SorterConfig:
 
     @property
     def under_plate(self) -> float:
-        """The largest ball rolls down the ramp of level 1 under the edge of the feeder plate, which closes everything on this side of the shaft."""
-        edge = self.ramp_z(1, self.chute_near + self.chute_wall) + 1.0 + (self.ball_upper + 0.6) / cos(radians(self.ramp_deg))
-        return ceil(max(edge, self.hinge(1)[1] + 5.2))  # and the hub of the crank turns under it
+        """The largest ball rolls down the ramp of level 1 under the edge of the feeder plate, and the closed flap ends 2 mm or a little more under it."""
+        edge = self.ramp_z(1, self.opening_near) + 1.0 + (self.ball_upper + 0.6) / cos(radians(self.ramp_deg))
+        return ceil(max(edge, self.hinge(1)[1] + self.flap_length(1) + 2.0))
 
     @property
     def feeder_plate_top(self) -> float:
@@ -210,7 +216,12 @@ class SorterConfig:
     @property
     def chute_far(self) -> float:
         """Inner face of the outer wall, flat from top to bottom."""
-        return self.chute_near + self.chute_wall + self.chute_middle
+        return self.chute_near + self.chute_wall + self.chute_depth
+
+    @property
+    def opening_near(self) -> float:
+        """Edge of the hole in the feeder plate towards the drum: behind the closed flap of level 1, so that nothing falls on its end."""
+        return self.chute_near + self.chute_wall + self.opening_inset
 
     @property
     def bin_outer_radius(self) -> float:

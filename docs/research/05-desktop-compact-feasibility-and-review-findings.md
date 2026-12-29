@@ -1,6 +1,6 @@
 # 05 · Desktop compact feasibility, V2 STL slicing and `v0.18` review findings
 
-Date: 2026-12-28. Consolidates the quantitative engineering audits, STL measurements, top-deck packaging sweeps, structural calculations, and rejected concepts from the `2026-12-27`–`2026-12-28` desktop redesign (`v0.18` → `v0.19`). Complements [ADR 0003](../adr/0003-desktop-compact-architecture.md) and [document 04](04-part-distributions-and-bin-sizing.md).
+Date: 2026-12-29. Phase: CAD / research. Consolidates the quantitative engineering audits, STL measurements, top-deck packaging sweeps, structural calculations, worst-case 3D-diagonal routing, Technic frame fit matrix, and rejected concepts from the `2026-12-27`–`2026-12-29` desktop redesign (`v0.18` → `v0.19`). Complements [ADR 0003](../adr/0003-desktop-compact-architecture.md) and [document 04](04-part-distributions-and-bin-sizing.md).
 
 **Evidence tags**
 
@@ -22,7 +22,9 @@ Date: 2026-12-28. Consolidates the quantitative engineering audits, STL measurem
 | Drum shelves & `shelf_hub` prying | Hanging `3 mm` birch + `2 × M3/half` gives `12.4 mm` lever arm (`6.1 MPa` crush) and `3–6 mm` weak-grain tip sag (`> 4 mm` clearance) `[C]` | Upgrade to **`6 mm` birch** + underneath `r = 58 mm` hub + `6 × M5` + top clamp ring (`~9×` safer) |
 | Redundant `+X` base cross-bar | Carries `0 N` drum weight and `0` rubber feet; single-screw brackets resist torsion by friction only `[C]` | Delete `+X` lower Y cross-bar, 2 brackets, and 4 M5 screws |
 | Tilted/angled bins & tangential chute | ABS-on-cardboard friction (`arctan(μ) ≈ 22°`) prevents sliding below `22°`; tangential top chute breaks lower-level alignment `[E]/[C]` | Reject both; keep flat shelves with smooth floors + press-fit `bin_clip` stops |
-| Default preset | `desktop_3lvl` adds `+110 mm` height and `~+33 €` (`+8%`) BOM for `+50%` bins (`36` vs `24`) and clean length grading `[C]/[E]` | Promote `desktop_3lvl` to default preset; retain `desktop_2lvl` |
+| Default preset | `desktop_3lvl` adds `+110–116 mm` height and `~+33 €` (`+8%`) BOM for `+50%` bins (`36` vs `24`) and clean length grading `[C]/[E]` | Promote `desktop_3lvl` to default preset; retain `desktop_2lvl` |
+| `v0.19` Brief 2 shaft & sealed `flap_1` | Near-hinged `flap_1` closes Level 1 window shut (`2.26 mm` under `feeder_plate` overhang); `120 × 74 mm` entry (`116 mm` Y opening) passes a `1×15` beam flat at `0°` (`+9.4 / +4.6 mm`) and widens C4 vertical drop `Ø47.9 → Ø51.6 mm` `[C]` | Adopt unified near-hinged flaps & 2-piece bolted shell on both `desktop_3lvl` and `desktop_2lvl` |
+| 3D-diagonal (`ext`) routing & frames | Routing by true 3D vertex diagonal makes `100.0%` of L3 (`5,675` pcs) and L2 (`601` pcs) orientation-proof; `5×7` frame passes, `5×11` is borderline in V2 `C3`/`C4`, `7×11` and `11×15` fail V2 `[C]` | Adopt `ext` thresholds in sorter software; verify `5×11` in **B1**, pull `7×11`/`11×15` by hand |
 
 ## 2. Unmodified V2 `C3`/`C4` STL slicing and the `C4`-to-chute drop bug
 
@@ -56,6 +58,10 @@ In `v0.18`, `ball_path` in `cad/src/tinysorter_cad/analysis.py` dropped test sph
 - **Unified straight-back rectangular `70 mm` chute** (`chute_far = 269.0 mm`, clear shaft `X_local = [199.0, 264.0] mm` = `65 mm` deep on both `desktop_2lvl` and `desktop_3lvl`). Removing the `20 mm` rear-wall jog narrows only in `Y` (`70×110 → 70×50 mm` on `2lvl`; `70×110 → 70×70 → 70×50 mm` on `3lvl`), adding `+40%` lower shaft area, keeping `+24.1 mm` vertical clearance under closed `flap_1` on `2lvl` (`+49.8 mm` under `hinge(2)` on `3lvl`), and letting both split shells lie flat on the print bed at any split height.
 - **Close `opening()` at `x_local = 199.0 mm`:** eliminates all direct drop onto Bin 1 or `sill_1` when `flap_1` is closed. Passing a `64 mm` ball under the solid `feeder_plate` edge at `x_local = 199.0 mm` raises `under_plate` by **`+21 mm`** (`2lvl`: `314 → 335 mm`; `3lvl`: `424 → 445 mm`, plus `+6 / +9 mm` for `6 mm` drum shelves).
 - **Re-clock `C4` to `exit_local = -25.0°`:** puts **`100%`** of `C4`'s real `44°` stator exit arc (`r = 102.5..117.0 mm`) inside `X_local = [211.9, 258.8] mm` (`+12.9 mm` clear of `sill_1`, `+5.2 mm` clear of closed `flap_1`, `+7.4 mm` clear of `±Y` walls). At `chute_angle = +8°` with `C4` shifted `+1 mm` (`(143, +53)` chute-local), the arc sits at `X_local = [212.9, 259.8] mm` (`+13.9 mm` / `+4.2 mm` / `+7.4 mm`).
+- **Brief 2 refinement (`120 × 74 mm` shaft & sealed near-hinged `flap_1`, final `v0.19`):**
+  - Moving `flap_1`'s hinge to the near wall (`x_local = 204.2 mm`, identical to `flap_2`) closes the Level 1 window shut with zero open gap above `sill_1`, leaves the outer back wall completely solid, and unifies `LINKAGE[1] == LINKAGE[2]`.
+  - Deepening the uniform shaft to `chute_depth = 74.0 mm` (`chute_far = 273.0 mm`, `65.8 mm` behind closed `flap_1`'s barrel) and widening `chute_entry` to `120.0 mm` (`120 × 74 → 70 × 74 → 50 × 74 mm`) gives `frame.opening()` an `opening_inset = 7.0 mm` (`x_local = 206.0 mm`, shielding closed `flap_1`'s top tip `2.26 mm` under `feeder_plate`) and a `116.0 mm` Y opening. A `1×15` Technic beam (`119.2 × 8.0 × 7.4 mm`) exiting `C4` tangentially (`57.6 × 111.4 mm`) now drops flat at `0°` nose-down tilt with `+9.4 mm` X and `+4.6 mm` Y spare `[C]`.
+  - Straight-down vertical ball clearance beneath `C4`'s finned rotor improves from **`Ø47.9 mm`** (`Brief 1` geometry) to **`Ø51.6 mm`** (`Brief 2` geometry) `[C]`. The chute shell splits cleanly into two bolted prints (`chute_top` + `chute_lower`) on **both** `desktop_3lvl` and `desktop_2lvl` (with a `40 mm` outer-wall print-foot skirt on `2lvl` so the ramp edge never starts in mid-air), restoring `HEIGHTS[2]` Level 1 front rim to `39.0 mm`.
 - **Model the true `44°` exit notch** in `channels.py` rather than the `88 × 88 mm` world-aligned square cutout, and enforce 100% shaft containment via an automated test.
 
 ## 3. Per-bin bulk-volume bottlenecks and `1×15` beam capacity
@@ -138,3 +144,32 @@ Full implementation details live in [Devlog 018](../devlog/018-cad-v018-desktop-
 - Warm default `uv --directory cad run pytest -q` dropped from **`90.45 s` → `8.74–9.84 s`** (`0` warnings, `0` geometry changes, `0` report diffs, runtime `dependencies = ["build123d>=0.15.0"]` untouched).
 - Architecture: compact `BinTools` shared-`TShape` SHA-256 build cache (`109 MB → 8.51 MB`, `max_bb_diff ≤ 1.14e-13`), dev-only `manifold3d` interference prefilter confirmed by exact OCCT `common_volume` (clean fallback when absent), vectorized exact point-to-triangle prefilter in `ball_passage`, exact cylindrical `(r, z)` annulus filter in `StaticSet.check_rotation` (`55,845 → 99` pairs on `3lvl`), `BRepExtrema_DistShapeShape` on raw `TopoDS_Compound`s, and `BRepLProp_SLProps` in `min_wall`.
 - Reaching `< 1 s` wall time from CLI is impossible without a persistent Python daemon because importing `build123d`/`OCP` DLLs + `pytest` carries a fixed `~4.0–4.5 s` startup cost on Windows `[C]`.
+
+## 8. Worst-case 3D-diagonal (`ext`) chute routing and Technic frame STL fit matrix
+
+### 3D-diagonal (`ext`) routing audit `[C]`
+
+Testing every part's worst-case rigid orientation (true vertex-to-vertex 3D bounding diagonal `ext`, rather than longest bbox axis `L`) across the aggregated private robotics corpus (`13` designs, `7,200` pieces, aggregate only) and public reference kits (`SPIKE Prime` `1,137` pcs; `FLL Challenge` `7,418` pcs):
+
+| Corpus | Excluded pieces after `80–120 mm` thin beams/axles pass **B1** | Dominant excluded parts |
+|---|---:|---|
+| Private robotics sample (`7,200` pcs) | **`6` pcs (`0.08%`)** — `5` wide `80–120 mm` + `1` `> 120 mm` | Rare oversized frames/panels/plates (`294` thin `80–120 mm` beams & axles = `98.0%` of `> 80 mm`) |
+| `SPIKE Prime` (`1,137` pcs) | **`2.55%`** | `7×11` / `11×15` / `11×11` quarter-circle frames, `11L` panels, `32L` axles, `2×16` plates |
+| `FLL Challenge` (`7,418` pcs) | **`1.94%`** | Same oversized frames, long panels, `32L` axles, and `2×16` plates |
+
+Routing by true 3D diagonal `ext` (`ext ≤ 40 mm → L3`, `40 < ext ≤ 64 mm → L2`, `ext > 64 mm → L1`) eliminates orientation-dependent bridging:
+
+- **`100.0%` of L3 (`5,675` pcs)** and **`100.0%` of L2 (`601` pcs)** fit at **every** 3D orientation `[C]`.
+- `299` `3×5` L-beams (`32526`, `ext = 43.7 mm`) shift automatically from L3 into the roomier `30°` L2 bins `[C]`.
+- `41` `5×7` Technic frames (`64179`, `56 × 40 × 8 mm`, `ext = 66.0 mm`) shift out of L2 (where they carried a `0.5 mm` bridge risk) into L1 `45°` bins (`ext = 66.0 < 74 mm` chute depth, flat at any angle) `[C]`.
+
+### Technic frame V2 STL fit matrix `[C]`
+
+Checked directly against the sliced unmodified V2 `C3`/`C4` STLs (`C3` output guide inner clearance `r = 67.8 mm`, `C4` hub `r = 36.0 mm`, `C4` `5`-fin gap `68°` net, `C4` inner exit chord `74.9 mm` at `r = 100 mm`) and the `v0.19` `desktop_3lvl` chute/L1 bin:
+
+| Frame (`Rebrickable ID`, size mm) | `C3` radial `d_in` vs `67.8 mm` | `C4` angular span vs `68°` | `C4` exit chord vs `74.9 mm` | L1 `45°` bin spare | Verdict |
+|---|---:|---:|---:|---:|---|
+| **`5×7`** (`64179`, `56 × 40 × 8`) | `73.6 mm` (pass) | `41.7°` (pass) | `56.0 mm` (pass) | `+67 mm` | **Pass all** |
+| **`5×11`** (`64178`, `87.2 × 40 × 8`) | `68.4 mm` (grazes `C3` guide) | `65.5°` (tight) | `87.2 > 74.9 mm` (nose-first only) | `+35 mm` | **Borderline in V2** — validate in **B1** |
+| **`7×11`** (`39794`, `88 × 56 × 8`) | `52.4 mm` (**fail**) | `80.0°` (**straddles 2 fins**) | `88.0 > 74.9 mm` | — | **Incompatible** with V2 / `mini_helical` — pull by hand |
+| **`11×15`** (`39790`, `120 × 88 × 8`) | `12.4 mm` (**hits `r = 36` hub**) | `156.6°` (**2.3 sectors**) | `120.0 > 74.9 mm` | `−59.4 mm` (**too wide**) | **Incompatible everywhere** — pull by hand |
