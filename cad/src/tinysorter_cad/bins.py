@@ -1,21 +1,15 @@
-"""Folded cardboard bins, and what every laser-cut sheet needs: kerf, nesting and DXF.
-
-A bin is one flat piece of corrugated board: a floor with one wall folded up from each of its edges, and tabs at the ends of the
-side walls that are glued behind the front and the back. Bin frame: the drum axis is Z, the bin points along +X and stands on z = 0.
-Solid and DXF come from the same `floor` and `profile`, so they cannot disagree.
-"""
+"""Folded cardboard bins, as solids. Bin frame: the drum axis is Z, the bin points along +X and stands on z = 0."""
 
 from functools import lru_cache
 from math import cos, radians, sin, sqrt, tan
 
-from build123d import Axis, Edge, ExportDXF, Face, Kind, Plane, Pos, Solid, Unit, Vector, offset
+from build123d import Plane, Solid
 
-from .core import part, polygon, prism
+from .core import part, prism
 from .params import FACETS, SorterConfig
 
 BIN_LABEL = {8: "bin_45deg", 12: "bin_30deg", 16: "bin_22p5deg"}
 LOW_FRONT = 6.0  # the walls are down to the height of the front rim this far inside the reach of a lip
-TAB, TAB_LOW = 14.0, 8.0  # glue tabs: how far they reach, and the height at which their slanted lower edge ends
 
 
 def bin_centers(cfg: SorterConfig, level: int) -> list[float]:
@@ -55,47 +49,12 @@ def low_from(cfg: SorterConfig, level: int) -> float:
 
 @lru_cache(maxsize=None)
 def bin_solid(cfg: SorterConfig, level: int) -> Solid:
-    """A folded bin as one solid, without its glue tabs. Its floor is whole and smooth."""
+    """A folded bin as one solid. Its floor is whole and smooth."""
     count, t = cfg.bin_counts[level - 1], cfg.cardboard
     high, low, x = cfg.wall_height(level), cfg.front_height(level), low_from(cfg, level)
     body = prism(_floor(cfg, count), Plane.XY, high) - prism(_floor(cfg, count, t), Plane.XY.offset(t), high)
     body -= prism([(x - high + low, high), (x, low), (250, low), (250, high + 1), (x - high + low, high + 1)], Plane.XZ, 200, both=True)
     return part(body, f"{BIN_LABEL[count]}_cardboard", "cardboard")
-
-
-@lru_cache(maxsize=None)
-def bin_pattern(cfg: SorterConfig, level: int) -> tuple[Face, list[Edge]]:
-    """The flat piece of a bin and its fold lines, to be scored or cut halfway through."""
-    count, t = cfg.bin_counts[level - 1], cfg.cardboard
-    high, low, x_low = cfg.wall_height(level), cfg.front_height(level), low_from(cfg, level)
-    corners = [Vector(*p) for p in _floor(cfg, count)]
-    face, folds = polygon(corners), []
-    for p, q in zip(corners, corners[1:] + corners[:1]):
-        along, length = (q - p).normalized(), (q - p).length
-        out = Vector(along.Y, -along.X)
-
-        def flat(points):
-            return polygon([(v.X, v.Y) for v in (p + along * s + out * h for s, h in points)])
-
-        folds.append(Edge.make_line(p, q))
-        if abs(along.X) > 0.5:  # a side wall; s runs outwards on one of them and inwards on the other
-            c = abs(along.X)
-            down, up = (x_low - cfg.bin_back_radius) / c, (x_low - high + low - cfg.bin_back_radius) / c
-
-            def s(v):  # from the back corner
-                return v if along.X > 0 else length - v
-
-            face += flat([(s(0), 0), (s(length), 0), (s(length), low), (s(down), low), (s(up), high), (s(0), high)])
-            for end, way, top in ((0, -1, high - t), (length, 1, low - t)):
-                face += flat([(s(end), 1), (s(end + way * TAB), TAB_LOW), (s(end + way * TAB), top - 4), (s(end), top)])
-                folds.append(Edge.make_line(*(p + along * s(end) + out * h for h in (1, top))))
-        else:  # back and front stand between the side walls; two facets of a front meet at a mitre
-            back = p.X < cfg.bin_back_radius + 1 and q.X < cfg.bin_back_radius + 1
-            ends = [0.2 if abs(v.Y) < 1e-6 else t + 0.2 for v in (p, q)]
-            face += flat([(ends[0], 0), (length - ends[1], 0), (length - ends[1], high if back else low), (ends[0], high if back else low)])
-    out = face.clean().face()
-    out.label = f"{BIN_LABEL[count]}_cardboard"
-    return out, folds
 
 
 @lru_cache(maxsize=None)
@@ -107,41 +66,3 @@ def payload(cfg: SorterConfig, level: int) -> Solid:
     profile = [(300, t + 0.1), (300, low), (x, low)] + ([(top, high), (0, high)] if top > 0 else [(0, low + x * tan(radians(cfg.repose_deg)))]) + [(0, t + 0.1)]
     heap = prism(_floor(cfg, cfg.bin_counts[level - 1], t + 0.1), Plane.XY, 200) & prism(profile, Plane.XZ, 300, both=True)
     return heap.solids()[0]
-
-
-# Laser sheets ----------------------------------------------------------------------
-
-def grow(face: Face, amount: float) -> Face:
-    """Outline moved outwards, and holes inwards, by half a kerf."""
-    try:
-        return offset(face, amount=amount, kind=Kind.INTERSECTION).face()
-    except RuntimeError:  # the kernel rejects some near-flat corners; arcs always work
-        return offset(face, amount=amount, kind=Kind.ARC).face()
-
-
-def pattern_sheet(cfg: SorterConfig, level: int) -> tuple[Face, list[Edge]]:
-    """The pattern of one bin on its own bed of 400 x 300 mm, its longer side along the bed."""
-    face, folds = bin_pattern(cfg, level)
-    label, face = face.label, grow(face, cfg.kerf / 2)
-    size = face.bounding_box().size
-    if size.Y > size.X:
-        face, folds = face.rotate(Axis.Z, 90), [e.rotate(Axis.Z, 90) for e in folds]
-    low = face.bounding_box().min
-    move = Pos(-low.X, -low.Y)
-    face, folds = move * face, [move * e for e in folds]
-    face.label = label
-    return face, folds
-
-
-def write_dxf(faces: list[Face], path, folds=()) -> None:
-    dxf = ExportDXF(unit=Unit.MM)
-    dxf.add_layer("CUT", color="red")
-    for face in faces:
-        dxf.add_shape(face, layer="CUT")
-    if folds:
-        dxf.add_layer("FOLD", color="blue")
-        for edge in folds:
-            dxf.add_shape(edge, layer="FOLD")
-    dxf.write(str(path))
-
-

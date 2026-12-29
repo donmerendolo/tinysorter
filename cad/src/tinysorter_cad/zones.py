@@ -1,0 +1,95 @@
+"""What is no part of the machine: space that is claimed for what Phase 1 leaves out, and probes that show the way of a piece.
+
+Both stand in the frame of the machine and never move. Every probe is drawn for the pose that serves it: its bin square to the chute and its flap open.
+"""
+
+from math import ceil, cos, pi, radians, sin, tan
+
+from build123d import Compound, Location, Pos, Rot, Solid, Vector
+
+from .channels import exit_arc
+from .core import box, group, part
+from .params import BEAM, SorterConfig
+
+PSU_SIZE, PSU_PLUG = (35.0, 67.0, 167.0), 15.0  # certified external 24 V 120 W supply, upright, and the room for its plugs above and below
+PSU_AT = (-141.5, 145.0)  # y and z of its middle
+BAY = (27.5, 88.0, 176.0, 32.0, 295.0)  # depth, y and z of the bay of SKR Pico, 24 to 6 V converter, PCA9685, master switch and USB-C
+WIRES = (-185.0, 153.0, 20.0, 44.0)  # middle, width and length of the cable corridor, in the corner outside the drum. A USB-A plug passes
+WIRES_UP = 60.0  # it ends this far over the feeder plate
+SERVO = (11.0, 10.0, 57.0)  # of an MG995 and its linkage: behind the hinge, beyond the axis of the servo, and out from the side of the chute
+SERVO_AXIS = (31.2, 18.0)  # from the hinge
+PULL_OUT, LIFT = 150.0, 5.0  # how far the corridor of the bins goes on in front of the frame, and how much a bin is lifted
+PLAY = 0.1  # a ball is carried this far off every surface it rolls on
+
+
+def build_keepouts(cfg: SorterConfig) -> Compound:
+    x0 = cfg.frame_x[0]
+    (deep, wide, high), (y, z) = PSU_SIZE, PSU_AT
+    psu = box(x0, x0 + deep, y - wide / 2, y + wide / 2, z - high / 2 - PSU_PLUG, z + high / 2 + PSU_PLUG)
+    out, y0, y1, z0, z1 = BAY
+    u, v, across, along = WIRES
+    servos = []
+    for level in range(1, cfg.levels):
+        (hx, hz), side = cfg.hinge(level), cfg.half_width(level) + cfg.chute_wall
+        servo = box(hx - SERVO[0], hx + SERVO_AXIS[0] + SERVO[1], side, side + SERVO[2], hz - 7, hz + SERVO_AXIS[1] + 38)
+        servos.append(part(Rot(0, 0, cfg.chute_angle) * servo, f"keepout_servo_{level}", "keepout_servo"))
+    half = cfg.bin_outer_radius * sin(radians(180 / cfg.bin_counts[0])) + 4
+    pull = box(-half, half, -cfg.frame_y - PULL_OUT, -cfg.drum_outer_radius - 1, cfg.level_z(cfg.levels), cfg.level_z(1) + cfg.wall_height(1) + LIFT)
+    return group("keepouts", [
+        part(psu, "keepout_psu", "keepout_psu"), part(box(x0, x0 + out, y0, y1, z0, z1), "keepout_electronics", "keepout_elec"),
+        part(box(u - across / 2, u + across / 2, v - along / 2, v + along / 2, z1, cfg.feeder_plate_top + WIRES_UP), "keepout_wiring", "keepout_wire"),
+        group("keepout_servos", servos), part(pull, "keepout_bin_pullout", "keepout_access")])
+
+
+# Probes ----------------------------------------------------------------------------
+
+def _resample(points, step: float) -> list[Vector]:
+    """Points along a polyline, no more than `step` apart."""
+    out = [points[0]]
+    for a, b in zip(points, points[1:]):
+        n = max(1, ceil((b - a).length / step))
+        out += [a + (b - a) * (i / n) for i in range(1, n + 1)]
+    return out
+
+
+def ball_size(cfg: SorterConfig, level: int) -> float:
+    return cfg.ball_lower if level == cfg.levels else cfg.ball_upper
+
+
+def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
+    """Centre of a ball, in the machine, that falls straight down the middle of what the barrels of the closed flaps leave free, the same line for every
+    level, rolls down a ramp, open flap and lip in one line, tips over the lip and drops to the floor of its bin."""
+    r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
+    x_drop = (cfg.hinge(1)[0] + cfg.flap_barrel + cfg.chute_far) / 2
+    x_tip, z_tip = cfg.lip(level)
+    rise = 0.0 if last else 1.0  # of the sliding face of a flap over the line of the lip
+    tip, normal = Vector(x_tip, 0, z_tip + rise), Vector(-sin(a), 0, cos(a))
+    edge = tip + normal * r
+
+    def on_ramp(x):
+        return edge.Z + (x - edge.X) * tan(a)
+
+    path = [Vector(x_drop, 0, cfg.feeder_plate_top + r), Vector(x_drop, 0, on_ramp(x_drop)), edge]
+    path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
+    path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
+    return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)
+
+
+def beam_at(cfg: SorterConfig, x: float, z: float, turn: float = 0.0) -> Solid:
+    """A 1 x 15 beam that lies flat with its middle at x in the frame of the chute, turned there about the vertical."""
+    long, wide, high = BEAM
+    return Rot(0, 0, cfg.chute_angle) * Pos(x, 0, z) * Rot(0, 0, turn) * box(-long / 2, long / 2, -wide / 2, wide / 2, 0, high)
+
+
+def build_probes(cfg: SorterConfig) -> Compound:
+    entry = beam_at(cfg, (cfg.opening_near + cfg.chute_far) / 2, cfg.feeder_plate_top - BEAM[2], cfg.c4_exit - 90)
+    inside = beam_at(cfg, (cfg.bin_back_radius + cfg.lip(1)[0]) / 2 + 2, cfg.level_z(1) + cfg.cardboard)
+    top = cfg.feeder_plate_top
+    nodes = [part(Pos(0, 0, top) * exit_arc(cfg, z0=-cfg.feeder_plate_thickness - 80, z1=cfg.channel_height), "probe_c4_exit_arc", "flow_arc"),
+             part(entry, "probe_beam_1x15_entry", "flow_beam"), part(inside, "probe_beam_1x15_bin1", "flow_beam")]
+    for level in range(1, cfg.levels + 1):
+        size, name = ball_size(cfg, level), "probe_ball_last" if level == cfg.levels else f"probe_ball_L{level}"
+        path = ball_path(cfg, level, size)
+        spots = [path[round(k * (len(path) - 1))] for k in (0.3, 0.65, 1.0)]  # in the shaft, on the ramp, in the bin
+        nodes.append(group(name, [part(Solid.make_sphere(size / 2).moved(Location(p)), "ball", "flow_ball") for p in spots]))
+    return group("flow_probes", nodes)

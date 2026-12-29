@@ -14,7 +14,7 @@ from pathlib import Path
 
 import build123d
 import pytest
-from build123d import Axis, Color, Compound, Location, RevoluteJoint, RigidJoint, Solid
+from build123d import Axis, Compound, Location, RevoluteJoint, RigidJoint, Solid
 from nanocct.BinTools import BinTools, BinTools_FormatVersion
 from nanocct.BRep import BRep_Builder
 from nanocct.gp import gp_Trsf
@@ -22,13 +22,12 @@ from nanocct.TopAbs import TopAbs_Orientation
 from nanocct.TopLoc import TopLoc_Location
 from nanocct.TopoDS import TopoDS_Compound, TopoDS_Iterator, TopoDS_Shape
 
-from tinysorter_cad import analysis, assembly, core, export, feeder, mini_helical
+from tinysorter_cad import analysis, assembly, core, feeder, mini_helical
 from tinysorter_cad.params import PRESETS
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src" / "tinysorter_cad"
 CACHE_DIR = Path(__file__).resolve().parents[1] / ".pytest_cache" / "cad_build_cache"
-BARREL_SOURCES = ("core.py", "panels.py", "mini_helical.py")
-NON_GEOM_SOURCES = {"analysis.py", "cli.py", "bom.py", "render.py", "thumbs.py"}
+NON_GEOM_SOURCES = {"analysis.py", "cli.py", "export.py", "layout.py", "render.py"}
 _USE_BUILD_CACHE = True
 
 
@@ -82,18 +81,6 @@ def _cached_bytes(path: Path, make_bytes) -> bytes:
     return path.read_bytes()
 
 
-def once(build, folder: Path, tag: str):
-    """Like `lru_cache`, persisted on disk under `tag` (SHA-256 of sources) and shared across runs and workers."""
-    safe_name = "".join(c if c.isalnum() or c in "_-" else "_" for c in build.__name__)
-    @lru_cache(maxsize=None)
-    def get(key):
-        if not _USE_BUILD_CACHE:
-            return build(key)
-        path = folder / f"{safe_name}_{tag}_{sha256(repr(key).encode()).hexdigest()[:16]}.pickle"
-        return pickle.loads(_cached_bytes(path, lambda: pickle.dumps(build(key), -1)))
-    return get
-
-
 def _trsf_tuple(loc: TopLoc_Location) -> tuple[float, ...] | None:
     if loc.IsIdentity():
         return None
@@ -127,7 +114,7 @@ def _pack_roots(roots_list: list[list[Compound]]) -> bytes:
                     joints_meta.append(("rev", jname, tuple(j.relative_axis.position), tuple(j.relative_axis.direction), ref, tuple(j.angular_range)))
                 else:
                     raise TypeError(f"Unsupported joint type: {type(j)}")
-            return ("C", node.label, getattr(node, "kind", None), _trsf_tuple(node.wrapped.Location()), joints_meta, [pack_node(c) for c in node.children])
+            return ("C", node.label, _trsf_tuple(node.wrapped.Location()), joints_meta, [pack_node(c) for c in node.children])
         all_leaves.append(node)
         ts = node.wrapped.TShape()
         idx = unique_map.get(ts)
@@ -138,7 +125,7 @@ def _pack_roots(roots_list: list[list[Compound]]) -> bytes:
             unique_is_print.append(False)
         if node.mat.startswith("print"):
             unique_is_print[idx] = True
-        return ("S", node.label, node.kind, node.mat, node.stock, _trsf_tuple(node.wrapped.Location()), int(node.wrapped.Orientation().value), idx)
+        return ("S", node.label, node.kind, node.mat, _trsf_tuple(node.wrapped.Location()), int(node.wrapped.Orientation().value), idx)
 
     trees_meta = [[pack_node(root) for root in roots] for roots in roots_list]
     analysis._warm_meshes(all_leaves)
@@ -178,12 +165,10 @@ def _unpack_roots(blob: bytes) -> list[list[Compound]]:
 
     def unpack_node(meta):
         if meta[0] == "C":
-            _, label, kind, loc_vals, joints_meta, kids = meta
+            _, label, loc_vals, joints_meta, kids = meta
             node = Compound(label=label, children=[unpack_node(c) for c in kids])
             if loc_vals is not None:
                 node.location = Location(_tuple_to_loc(loc_vals))
-            if kind is not None:
-                node.kind = kind
             for jmeta in joints_meta:
                 if jmeta[0] == "rigid":
                     _, jname, jloc = jmeta
@@ -192,19 +177,17 @@ def _unpack_roots(blob: bytes) -> list[list[Compound]]:
                     _, jname, pos, direction, ref, ang_range = jmeta
                     RevoluteJoint(jname, node, axis=Axis(pos, direction), angle_reference=ref, angular_range=ang_range)
             return node
-        _, label, kind, mat, stock, loc_vals, ori_val, idx = meta
+        _, label, kind, mat, loc_vals, ori_val, idx = meta
         solid = Solid(base_shapes[idx].Oriented(TopAbs_Orientation(ori_val)).Located(_tuple_to_loc(loc_vals)))
         solid.label = label
         solid.kind = kind
-        solid.mat = mat
-        solid.color = Color(*core.MATERIALS[mat].rgb)
-        solid.stock = stock
+        core.paint(solid, mat)
         return solid
 
     return [[unpack_node(meta) for meta in roots] for roots in trees_meta]
 
 
-MEASURES = (analysis._MIN_WALL_CACHE, analysis._UNSUPPORTED_CACHE, analysis._COMMON)
+MEASURES = (analysis._MIN_WALL_CACHE, analysis._COMMON)
 
 
 def _numbered(roots_list) -> dict:
@@ -222,7 +205,7 @@ def _load_measures(path: Path, roots_list) -> None:
 
 def _save_measures(path: Path, roots_list) -> None:
     number, out = _numbered(roots_list), []
-    for cache, shapes in zip(MEASURES, (1, 1, 2), strict=True):  # a key starts with one shape, or with two
+    for cache, shapes in zip(MEASURES, (1, 2), strict=True):  # a key starts with one shape, or with two
         out.append({(tuple(number[k] for k in key[:shapes]), key[shapes:]): v for key, v in cache.items() if all(k in number for k in key[:shapes])})
     known = pickle.loads(path.read_bytes()) if path.exists() else [{}] * len(out)
     if any(new.keys() - old.keys() for new, old in zip(out, known, strict=True)):
@@ -237,39 +220,25 @@ def _find_barrel(roots_list: list[list[Compound]]) -> Solid | None:
             for s in core.leaves(root):
                 if s.kind == "helical_barrel":
                     base = Solid(s.wrapped.Located(TopLoc_Location()))
-                    base.label = s.label
-                    base.kind = s.kind
-                    base.mat = s.mat
-                    base.color = Color(*core.MATERIALS[s.mat].rgb)
-                    base.stock = s.stock
+                    base.label = base.kind = s.kind
+                    core.paint(base, s.mat)
                     return base
     return None
 
 
 @pytest.fixture(scope="session", autouse=True)
 def build_once():
-    barrel_tag = _source_digest(SRC_DIR / n for n in BARREL_SOURCES)
     geom_tag = _source_digest(p for p in SRC_DIR.glob("*.py") if p.name not in NON_GEOM_SOURCES)
     orig_barrel = mini_helical.barrel
-    orig_gear = mini_helical.gear
     orig_parts = assembly._parts
     orig_build_feeder = feeder.build_feeder
-    orig_laser_sheets, orig_birch = export.laser_sheets, export.birch
 
-    def _barrel(_):
-        return orig_barrel()
-
-    def _gear(args):
-        return orig_gear(*args)
-
-    shared_barrel = once(_barrel, CACHE_DIR, barrel_tag)
-    shared_gear = once(_gear, CACHE_DIR, barrel_tag)
     bundle_barrel: list[Solid | None] = [None]
 
     def get_barrel():
         if bundle_barrel[0] is not None:
             return bundle_barrel[0].moved(Location())
-        return shared_barrel(None)
+        return orig_barrel()
 
     low, high = PRESETS["desktop_2lvl"], PRESETS["desktop_3lvl"]
     bundle_path = CACHE_DIR / f"presets_bundle_{geom_tag}.pickle"
@@ -306,11 +275,8 @@ def build_once():
         return get_tree("parts", cfg)
 
     mini_helical.barrel = get_barrel
-    mini_helical.gear = lambda teeth, backlash: shared_gear((teeth, backlash))
     assembly._parts = get_parts
     feeder.build_feeder = lambda cfg: get_tree("feeder", cfg)
-    analysis.laser_sheets = export.laser_sheets = once(orig_laser_sheets, CACHE_DIR, geom_tag)
-    export.birch = once(orig_birch, CACHE_DIR, geom_tag)
     yield
     if _USE_BUILD_CACHE and bundle_barrel[0] is not None:
         _save_measures(measures_path, load_bundle(None))

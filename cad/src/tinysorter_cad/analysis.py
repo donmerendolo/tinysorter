@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from math import acos, ceil, cos, pi, radians, sin, tan
 
 import numpy as np
-from build123d import Axis, BoundBox, Compound, GeomType, Location, Plane, Shape, Solid, Vector, Vertex
+from build123d import BoundBox, Compound, Location, Shape, Solid, Vector, Vertex
 from nanocct.Bnd import Bnd_OBB
 from nanocct.BRep import BRep_Builder, BRep_Tool
 from nanocct.BRepAdaptor import BRepAdaptor_Surface
@@ -28,22 +28,21 @@ except ImportError:
     _m3d = None
 
 from . import mini_helical as mini
-from .assembly import build_sorter, sub
+from .assembly import build_sorter, machine_leaves, sub
 from .bins import bin_centers, bin_solid, payload
-from .channels import LAMP, channel_center, travel
-from .core import MATERIALS, is_module, leaves, pieces
-from .export import laser_sheets
-from .feeder import tilted_frame
-from .params import PRESETS, SorterConfig
+from .channels import channel_center, travel
+from .chute import split_z
+from .core import MATERIALS, box, child, leaves
+from .params import BEAM, LAMP, PRESETS, SorterConfig
+from .zones import PLAY, _resample
 
 G = 9.81
-BED, PRINTER = (400.0, 300.0), 220.0  # of the laser, and side and height of what the printer takes
+BED, PRINTER = (400.0, 300.0), 220.0  # what has to fit the laser cutter, and the printer in every direction
 EXACT_OCCT = False  # set True via pytest --exact to run pure OCCT B-rep intersection checks
 MESH_LIN, MESH_ANG = 0.05, 0.25
 _UNBUILT = object()
 _BASE_MESH: dict = {}  # TopoDS_TShape -> (verts_f32, tris_u32, Manifold | None | _UNBUILT)
 _LOCAL_PROPS: dict = {}  # TopoDS_TShape -> (volume, cog_np3, inertia_np3x3)
-_UNSUPPORTED_CACHE: dict = {}  # (TShape, local_up_key, above) -> list
 _MIN_WALL_CACHE: dict = {}  # (TShape, step) -> (thickness, local_spot_np3)
 _IS_VALID: dict = {}  # TopoDS_TShape -> bool
 _OBB: dict = {}  # TopoDS_TShape -> its box, turned as it is tightest
@@ -484,32 +483,9 @@ class StaticSet:
         return found
 
 
-def clearance(first, second, search: float = 40.0) -> float:
-    """Smallest distance between two sets of solids, up to `search` mm. Exact, and taken between
-    single faces whose boxes are close enough to matter, which is much faster than between whole
-    panels. A solid buried inside another would go unnoticed: `interferences` is there for that."""
-    faces, second, best = {}, _boxes(second), search
-
-    def near(solid, other_box):
-        if id(solid) not in faces:
-            faces[id(solid)] = _boxes(solid.faces())
-        return [f for f in faces[id(solid)] if not _apart(f[1], other_box, best)]
-
-    for a, box_a in _boxes(first):
-        for b, box_b in second:
-            if _apart(box_a, box_b, best):
-                continue
-            others = near(b, box_a)
-            for f, box_f in near(a, box_b):
-                for g, box_g in others:
-                    if not _apart(box_f, box_g, best):
-                        best = min(best, f.distance_to(g))
-    return best
-
-
 def clearance_to_faces(solids, target_face_boxes, search: float = 40.0) -> float:
     """Exact smallest distance from `solids` to a prefiltered list of `(face, box)` pairs, up to `search` mm. Taken between the faces
-    whose boxes are that close, so, as with `clearance`, only `interferences` notices a face that is buried in a solid."""
+    whose boxes are that close, so only `interferences` notices a face that is buried in a solid."""
     boxed = _boxes(solids)
     if not boxed or not target_face_boxes:
         return search
@@ -580,12 +556,13 @@ def solid_props(solid: Shape, density: float) -> MassProps:
                      float(izz + mass * (cx**2 + cy**2) * 1e-6))
 
 
-def mass_props(node: Compound) -> MassProps:
-    return sum((solid_props(s, MATERIALS[s.mat].density) for s in leaves(node)), MassProps())
+def mass_props(solids) -> MassProps:
+    return sum((solid_props(s, MATERIALS[s.mat].density) for s in solids), MassProps())
 
 
 def envelope(sorter: Compound) -> BoundBox:
-    return sorter.bounding_box()
+    """Of the machine alone, without keep-outs and probes."""
+    return Compound(list(machine_leaves(sorter))).bounding_box()
 
 
 def loads(cfg: SorterConfig) -> dict[int, list[MassProps]]:
@@ -609,7 +586,7 @@ def loads(cfg: SorterConfig) -> dict[int, list[MassProps]]:
 
 def loaded_inertia(cfg: SorterConfig) -> float:
     """Of the drum with every bin full, kg m2 about its axis."""
-    return mass_props(sub(build_sorter(cfg, 0.0), "drum")).inertia_z + sum(p.inertia_z for level in loads(cfg).values() for p in level)
+    return mass_props(leaves(sub(build_sorter(cfg, 0.0), "drum"))).inertia_z + sum(p.inertia_z for level in loads(cfg).values() for p in level)
 
 
 def drum_drive(cfg: SorterConfig, inertia: float, seconds: float = 3.0) -> dict:
@@ -681,126 +658,25 @@ def min_wall(solid: Shape, step: float = 4.0) -> tuple[float, tuple[float, float
     return thickness, tuple(round(float(v), 1) for v in wspot)
 
 
-# Which way is up on the print bed, as a vector in the machine with the drum at 0 deg and the flaps closed. What belongs to the
-# barrel is tilted with it: see `print_up`
-PRINT_ORIENTATION: dict[str, tuple[float, float, float]] = {
-    "bottom_journal": (0, 0, -1), "top_journal": (0, 0, 1), "shelf_hub": (0, 0, -1),
-    "shelf_clamp_ring": (0, 0, 1), "bin_clip": (0, 0, -1), "hood_visor": (0, 0, -1), "switch_guard": (1, 0, 0), "buck_clip": (-1, 0, 0),
-    "bottom_bearing_housing": (0, 0, 1), "top_bearing_housing": (0, 0, 1),
-    "chute_top": (-1, 0, 0), "chute_lower": (-1, 0, 0), "servo_standoff": (0, 1, 0),
-    **{f"{kind}_{level}": (0, 1, 0) for kind in ("sill", "flap_panel") for level in (1, 2)},
-    "helical_barrel": (0, 0, 1), "drive_pinion": (0, 0, -1),
-}
-TILTED = ("helical_barrel", "drive_pinion")  # given along the axis of the barrel
-OF_THE_CHUTE = ("chute_", "sill_", "flap_panel_", "servo_standoff", "hood_visor")  # and in the frame of the chute
-STEEPEST = -0.71  # 45 deg, with a little room for rounding; 1 deg more on the facets of curved faces
-BRIDGED_BORE = 4.0  # radius of a level hole that any printer closes without support
+# Envelopes that have to be made in one piece ------------------------------------
+
+def _size(solid: Shape) -> tuple[float, float, float]:
+    return tuple(round(v, 1) for v in solid.bounding_box().size)
 
 
-def unsupported(solid: Shape, up, above: float = 0.8) -> list[tuple[str, float, tuple]]:
-    """Faces that would need support when `up` is up on the print bed: kind, mm2 and place of all that
-    face down by more than 45 deg, start more than `above` mm over the bed and measure over 10 mm2.
-    Flat and vertical cylindrical faces are handled analytically; curved faces are checked with vectorized numpy."""
-    up_w = np.asarray(tuple(Vector(*up).normalized()), dtype=np.float64)
-    if solid.wrapped.Location().IsIdentity():
-        local_up, rot, trans = up_w, None, None
-    else:
-        m = _trsf_mat34(solid)
-        rot, trans = m[:, :3], m[:, 3]
-        local_up = rot.T @ up_w
-    key = (solid.wrapped.TShape(), tuple(round(float(v), 5) for v in local_up), round(above, 4))
-    if key not in _UNSUPPORTED_CACHE:
-        local = Solid(solid.wrapped.Located(TopLoc_Location()))
-        if key[0] in _BASE_MESH:  # not a loose box: that of a helix reaches below what is left of it
-            verts = _BASE_MESH[key[0]][0].astype(np.float64)
-            floor = float((verts @ local_up).min()) + above
-        else:
-            vs, _ = local.tessellate(0.1, 0.1)
-            verts = np.array([tuple(v) for v in vs], dtype=np.float64)
-            floor = float((verts @ local_up).min()) + above
-        found, curved = [], []
-        for face in local.faces():
-            gt = face.geom_type
-            if gt == GeomType.CYLINDER:
-                if face.radius <= BRIDGED_BORE:
-                    continue
-                ax = BRepAdaptor_Surface(face.wrapped).Cylinder().Axis().Direction()
-                if abs(ax.X() * local_up[0] + ax.Y() * local_up[1] + ax.Z() * local_up[2]) > 0.999:
-                    continue
-            if gt == GeomType.CONE:
-                ax = BRepAdaptor_Surface(face.wrapped).Cone().Axis().Direction()
-                if abs(ax.X() * local_up[0] + ax.Y() * local_up[1] + ax.Z() * local_up[2]) > 0.999:
-                    n = np.asarray(tuple(face.normal_at(face.position_at(0.5, 0.5))), dtype=np.float64)
-                    if float(n @ local_up) >= -0.72:
-                        continue
-            if gt == GeomType.PLANE:
-                n = np.asarray(tuple(face.normal_at()), dtype=np.float64)
-                if float(n @ local_up) >= STEEPEST:
-                    continue
-                fv = np.array([tuple(v) for v in face.vertices()], dtype=np.float64)
-                fh = fv @ local_up
-                if float(fh.max()) <= floor:
-                    continue
-                if float(fh.min()) > floor:
-                    area = face.area
-                    if area > 10:
-                        found.append((gt.name.lower(), round(area, 1), np.asarray(tuple(face.center()), dtype=np.float64)))
-                    continue
-            curved.append((face, gt))
-        if curved and not any(gt == GeomType.PLANE for _, gt in curved) and key[0] in _BASE_MESH:
-            verts, tris, _ = _BASE_MESH[key[0]]
-            if len(tris):
-                pts = verts.astype(np.float64)
-                tri = pts[tris]
-                cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-                lengths = np.linalg.norm(cross, axis=1)
-                heights = tri.mean(axis=1) @ local_up
-                mask = (lengths > 1e-9) & ((cross @ local_up) < -0.718 * lengths) & (heights > floor)
-                if float(lengths[mask].sum() / 2.0) <= 8.0:
-                    curved = []
-        if curved:
-            BRepMesh_IncrementalMesh(local.wrapped, 0.05, False, 0.10, True)
-            for face, gt in curved:
-                pts, idx = _face_mesh_np(face)
-                if not len(idx):
-                    continue
-                tri = pts[idx]
-                cross = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
-                lengths = np.linalg.norm(cross, axis=1)
-                limit = STEEPEST if gt == GeomType.PLANE else -0.72
-                heights = (tri.mean(axis=1)) @ local_up
-                mask = (lengths > 1e-9) & ((cross @ local_up) < limit * lengths) & (heights > floor)
-                area = float(lengths[mask].sum() / 2.0)
-                if area > 10:
-                    found.append((gt.name.lower(), round(area, 1), np.asarray(tuple(face.center()), dtype=np.float64)))
-        _UNSUPPORTED_CACHE[key] = found
-    result = _UNSUPPORTED_CACHE[key]
-    if rot is None:
-        return [(kind, area, tuple(round(float(v), 1) for v in c)) for kind, area, c in result]
-    return [(kind, area, tuple(round(float(v), 1) for v in (rot @ c + trans))) for kind, area, c in result]
+def chute_halves(cfg: SorterConfig, sorter: Compound) -> list[tuple[float, float, float]]:
+    """Size of both parts of the chute, square to its own frame, when it is divided at `split_z`."""
+    body, z = child(sub(sorter, "chute"), "chute_body"), split_z(cfg)
+    return [_size(body & box(0, 400, -200, 200, *span)) for span in ((z, 600), (0, z))]
 
 
-def print_up(cfg: SorterConfig, solid: Shape) -> Vector:
-    up = Vector(*PRINT_ORIENTATION[solid.kind])
-    if solid.kind in TILTED:
-        return tilted_frame(cfg).z_dir * up.Z
-    return up.rotate(Axis.Z, cfg.chute_angle) if solid.kind.startswith(OF_THE_CHUTE) else up
+def plate_halves(cfg: SorterConfig, sorter: Compound) -> list[tuple[float, float, float]]:
+    """Size of both parts of the feeder plate, when it is cut over a gantry beam."""
+    plate = child(sub(sorter, "frame"), "feeder_plate")
+    return [_size(plate & box(*span, -300, 300, 0, 800)) for span in ((-300, cfg.gantry), (cfg.gantry, 400))]
 
 
-def printed(cfg: SorterConfig, sorter: Compound) -> list[Shape]:
-    """Every part to print; the V2 channels are not ours. `sorter` has to stand with its drum at 0 deg and its flaps closed."""
-    return [s for s in leaves(sorter) if s.mat.startswith("print")]
-
-
-def print_size(solid: Shape, up: Vector) -> tuple[float, float, float]:
-    """Width, depth and height on the print bed, with the sides of the solid's own frame along those of the bed."""
-    to_own = solid.location.inverse() * Location((0, 0, 0))
-    own_up = Vector(*(to_own * Location(tuple(up))).position) - Vector(*to_own.position)
-    here = solid.located(Location()).moved(Plane(origin=(0, 0, 0), z_dir=own_up).location.inverse())
-    return tuple(round(v, 1) for v in here.bounding_box().size)
-
-
-def beam_spare(cfg: SorterConfig, beam=(119.0, 8.0, 7.0)) -> float:
+def beam_spare(cfg: SorterConfig, beam=BEAM) -> float:
     """What a 1 x 15 beam, flat on the floor of a bin of level 1 and pointing at the axis, leaves free along its length."""
     rays, spots = IntCurvesFace_ShapeIntersector(), []
     rays.Load(bin_solid(cfg, 1).wrapped, 1e-6)
@@ -816,47 +692,11 @@ def beam_spare(cfg: SorterConfig, beam=(119.0, 8.0, 7.0)) -> float:
 
 
 def psu_cuts(sorter: Compound) -> int:
-    """How many parts of the machine cut into the certified power supply, which has to stay whole."""
-    parts = list(pieces(sorter))
-    supply = [p.solids for p in parts if p.kind == "power_supply"]
-    if len(supply) != 1:
-        raise ValueError(f"{len(supply)} power supplies")
-    others = [s for p in parts if p.kind != "power_supply" for s in p.solids]
-    return len(interferences(supply[0], others))
+    """How many parts of the machine cut into the space of the certified power supply, which has to stay whole."""
+    return len(interferences([child(sub(sorter, "keepouts"), "keepout_psu")], list(machine_leaves(sorter))))
 
 
 # Can a ball pass? ------------------------------------------------------------
-
-PLAY = 0.1  # the ball is carried this far off every surface it rolls on
-
-
-def _resample(points, step: float) -> list[Vector]:
-    """Points along a polyline, no more than `step` apart."""
-    out = [points[0]]
-    for a, b in zip(points, points[1:]):
-        n = max(1, ceil((b - a).length / step))
-        out += [a + (b - a) * (i / n) for i in range(1, n + 1)]
-    return out
-
-
-def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
-    """Centre of a ball, in the machine, that falls straight down the middle of what the barrels of the closed flaps leave free, the same line for every
-    level, rolls down a ramp, open flap and lip in one line, tips over the lip and drops to the floor of its bin."""
-    r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
-    x_drop = (cfg.hinge(1)[0] + cfg.flap_barrel + cfg.chute_far) / 2
-    x_tip, z_tip = cfg.lip(level)
-    rise = 0.0 if last else 1.0  # of the sliding face of a flap over the line of the lip
-    tip, normal = Vector(x_tip, 0, z_tip + rise), Vector(-sin(a), 0, cos(a))
-    edge = tip + normal * r
-
-    def on_ramp(x):
-        return edge.Z + (x - edge.X) * tan(a)
-
-    path = [Vector(x_drop, 0, cfg.feeder_plate_top + r), Vector(x_drop, 0, on_ramp(x_drop)), edge]
-    path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
-    path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
-    return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)
-
 
 def ball_path_discharge(cfg: SorterConfig, diameter: float, step: float = 3.0) -> list[Vector]:
     """Centre of a ball that leaves the barrel at the lowest line, tips over the lip under the camera ring and drops into C3."""
@@ -1076,7 +916,7 @@ def gear_drive(cfg: SorterConfig) -> dict:
     motor = pull * mini.MODULE * mini.PINION / 2000 / 0.9
     margin = cfg.nema17_holding_nm * cfg.dynamic_torque_fraction / motor
     return {"barrel_kg": round(own.mass, 2), "lego_kg": round(lego_kg, 2), "litres_to_the_lip": litres_to_the_lip(cfg),
-            "gear_ratio": mini.TEETH / mini.PINION, "contact_ratio": round(mini.contact_ratio(), 2), "tooth_force_n": round(pull, 1),
+            "gear_ratio": mini.TEETH / mini.PINION, "tooth_force_n": round(pull, 1),
             "weight_on_front_rollers_n": round(front, 1), "least_roller_load_n": round(min(least, empty[2]), 1),
             "nema17_torque_needed_nm": round(motor, 3), "nema17_margin": round(margin, 2)}
 
@@ -1084,7 +924,7 @@ def gear_drive(cfg: SorterConfig) -> dict:
 # Report ------------------------------------------------------------------
 
 def tipping(cfg: SorterConfig, props: MassProps, push_height: float) -> dict:
-    """Distance from the centre of gravity to the nearest edge of the rectangle between the feet, and the horizontal push at that height
+    """Distance from the centre of gravity to the nearest edge of the rectangle between the feet, 35 mm inside the ends of the frame, and the horizontal push at that height
     that would start to tip the machine."""
     c, (x0, x1) = props.cog, cfg.frame_x
     margin = min(c.X - x0 - 35, x1 - 35 - c.X, cfg.frame_half - abs(c.Y))
@@ -1094,29 +934,19 @@ def tipping(cfg: SorterConfig, props: MassProps, push_height: float) -> dict:
 def report(name: str, cfg: SorterConfig | None = None) -> dict:
     cfg = cfg or PRESETS[name]
     sorter = build_sorter(cfg, 0.0)
-    box_, drum, machine = envelope(sorter), mass_props(sub(sorter, "drum")), mass_props(sorter)
+    parts, drum = list(machine_leaves(sorter)), mass_props(leaves(sub(sorter, "drum")))
+    size, machine = envelope(sorter).size, mass_props(parts)
     lego = sum((p for level in loads(cfg).values() for p in level), MassProps())
-    inertia = (drum + lego).inertia_z
-    parts, kinds = list(leaves(sorter)), list(pieces(sorter))
-    prints = printed(cfg, sorter)
-    sizes = {s.label: print_size(s, print_up(cfg, s)) for s in prints}
-    sheets = {n: tuple(round(v, 1) for v in tuple(Compound(children=list(f)).bounding_box().size)[:2]) for n, (f, _) in laser_sheets(cfg).items()}
+    inertia, weight = (drum + lego).inertia_z, (drum + lego).mass * G
     c3 = cfg.feeder_plate_top + cfg.c3_drop
-    motor = max(s.bounding_box().max.Z for s in parts if s.label == "nema17_pg5_motor")
-    weight = (drum + lego).mass * G
+    motor = child(sub(sorter, "shaft_and_drive"), "nema17_pg5").bounding_box().max.Z
     return {
-        "variant": name, "bins": cfg.bin_count,
-        "envelope_mm": [round(v, 1) for v in box_.size], "bounding_volume_l": round(box_.size.X * box_.size.Y * box_.size.Z / 1e6, 1),
-        "frame_mm": [round(cfg.frame_x[1] - cfg.frame_x[0], 1), 2 * cfg.frame_y],
+        "variant": name, "bins": cfg.bin_count, "solids": len(parts), "zones": sum(1 for _ in leaves(sorter)) - len(parts),
+        "envelope_mm": [round(size.X, 1), round(size.Y, 1), round(envelope(sorter).max.Z, 1)],  # the height counts from the desk
         "feeder_plate_height_mm": cfg.feeder_plate_top, "loading_height_mm": round(cfg.feeder_plate_top + mini.lip(cfg).Z, 1),
         "c3_lamp_top_mm": c3 + LAMP[1], "drive_under_c3_mm": round(c3 - motor, 1),
-        "solids": len(parts), "pieces": len(kinds), "fasteners": sum(s.kind.startswith(("m3_", "m5_", "m8_", "t_slot")) for s in parts),
-        "modules": sum(is_module(n) for n in _nodes(sorter)), "printed_parts": len(prints),
-        "printed_kg": round(sum(solid_props(s, MATERIALS[s.mat].density).mass for s in prints), 2),
-        "largest_print_mm": max(sizes.items(), key=lambda kv: max(kv[1])), "prints_fit": all(max(v) <= PRINTER for v in sizes.values()),
-        "overhang_mm2": round(sum(f[1] for s in prints for f in unsupported(s, print_up(cfg, s))), 1),
-        "dxf_files": len(sheets), "sheets_mm": sheets, "sheets_fit": all(max(v) <= BED[0] and min(v) <= BED[1] for v in sheets.values()),
-        "mass_empty_kg": round(machine.mass, 2), "drum_kg": round(drum.mass, 2), "drum_loaded_kg": round((drum + lego).mass, 2),
+        "chute_halves_mm": chute_halves(cfg, sorter), "barrel_mm": _size(mini.barrel()), "feeder_plate_halves_mm": plate_halves(cfg, sorter),
+        "mass_modelled_kg": round(machine.mass, 2), "drum_kg": round(drum.mass, 2), "drum_loaded_kg": round((drum + lego).mass, 2),
         "bin_litres": {level: round(payload(cfg, level).volume / 1e6, 2) for level in range(1, cfg.levels + 1)},
         "bearing_load_n": round(weight, 1), "bearing_margin": round(cfg.bearing_static_n / 2 / weight, 1),
         "inertia_empty_kg_m2": round(drum.inertia_z, 4), "inertia_loaded_kg_m2": round(inertia, 4), "drum_drive_180deg_3s": drum_drive(cfg, inertia),
@@ -1124,9 +954,3 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "travel_deg": {n: round(travel(cfg, n, tuple(mini.lip(cfg))[:2] if n == "C3" else None)) for n in ("C3", "C4")},
         "tipping": tipping(cfg, machine, cfg.feeder_plate_top), "psu_cuts": psu_cuts(sorter),
     }
-
-
-def _nodes(node: Shape):
-    yield node
-    for c in node.children:
-        yield from _nodes(c)

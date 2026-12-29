@@ -11,14 +11,14 @@ Rules and engineering contracts for AI agents working in this repository.
 
 ## 2. Active phase & non-negotiable CAD rules
 
-- **Active phase:** **`Phase 1 — Schematic Concept & Hard Constraints (v0.20)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
+- **Active phase:** **`Phase 1 — Schematic Concept & Design Couplings (v0.20)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
 - **Phase-1 modeling scope:** Model ONLY functional envelopes, kinematics, translucent `keepouts` (`psu`, `electronics`, `wiring`, `servos`, `bin_pullout`), and `flow_probes` (`C4` exit arc, `1×15` beam, `Ø64`/`Ø40` balls). **Zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.** Defer all Phase-2/3 ideas to [`docs/backlog.md`](docs/backlog.md) until an explicit human + orchestrator phase gate.
 
-Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md) and [`docs/hard-constraints.md`](docs/hard-constraints.md) (`HC-01`–`HC-06`).
+Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md) (given rules) and [`docs/design-couplings.md`](docs/design-couplings.md) (inherent couplings discovered while designing, revised whenever reframed).
 
-- **Kinematics (`HC-01`):** Zero rotating cables, sensors, or actuators; continuous 360° drum rotation with no hard stop.
-- **V2 channels (`HC-02`):** Keep Sorter V2 `C3` and `C4` STLs unmodified (envelopes only in CAD).
-- **Power supply safety (`HC-05`):** Certified external `24 V 120 W` PSU stays completely unmodified (`psu_cuts == 0`, never on a cost-cut list).
+- **Kinematics:** Zero rotating cables, sensors, or actuators; continuous 360° drum rotation with no hard stop.
+- **V2 channels:** Keep Sorter V2 `C3` and `C4` STLs unmodified (envelopes only in CAD).
+- **Power supply safety:** Certified external `24 V 120 W` PSU stays completely unmodified (`psu_cuts == 0`, never on a cost-cut list).
 - **Phase 3 DFM & fabrication rules *(deferred during Phase 1, enforced upon Phase-3 gate)*:** Zero heat-set inserts, zero tapped or drilled aluminum (`2020` straight cuts only, whole-mm lengths), zero modeled helical threads, zero laser-cut PVC, stock `M3`/`M5`/`M8` **preferred fastener palette + explicit justified exceptions** (1-line rationale required for non-palette lengths), `0 mm²` unsupported overhang, prints `<= 220 × 220 mm` with `min_wall >= 1.1 mm`, laser DXFs `<= 400 × 300 mm`.
 - **Runtime dependencies:** Keep `[project] dependencies` in `cad/pyproject.toml` strictly `["build123d>=0.15.0"]`. Acceleration, rendering, and test tools belong strictly under `[dependency-groups] dev` with clean runtime fallback.
 - **Multiprocessing:** Always pass `mp_context="spawn"` to `ProcessPoolExecutor` (`fork` deadlocks OpenCASCADE on Linux CI).
@@ -28,7 +28,7 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 
 - **Two-tier test suite (`v0.20+`):**
   - `cad/tests/test_invariants.py` — project-agnostic geometric/kinematic invariants (overlaps, keep-out respect, sweeps, clearances, negative guardrails, export/viewer checks).
-  - `cad/tests/test_hard_constraints.py` — numbered project Hard Constraints (`HC-01`–`HC-06`) linked to `docs/hard-constraints.md` (changing any `HC-*` requires an explicit dated Change Log entry approved by the owner).
+  - `cad/tests/test_project.py` — project-specific checks covering `tinysorter`'s given rules and testable consequences of [`docs/design-couplings.md`](docs/design-couplings.md) (no forced 1:1 coupling-to-test mapping).
 - **Speed budget:** Keep warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) under **`10 s`** with **`0` warnings** (`DeprecationWarning` is fatal).
 - **Build cache (`cad/tests/conftest.py`):** Preserve the compact `BinTools` shared-`TShape` SHA-256 build cache keyed on geometry source files (bypassed by `--no-build-cache` or `--cache-clear`). Never disk-cache `analysis.py` verdicts without keying on `analysis.py`.
 - **Fast checkers (`cad/src/tinysorter_cad/analysis.py`):** Preserve the fast-prefilter + exact-OCCT-confirmation architecture:
