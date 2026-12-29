@@ -64,6 +64,21 @@ def beam_bin_spare(cfg: SorterConfig) -> float:
     return front - cfg.bin_back_radius - cfg.cardboard - BEAM[0]
 
 
+def corner(cfg: SorterConfig) -> tuple[float, float, float]:
+    """Distances in the +X +Y corner: from the shifted post to the rim of the drum, and from the body of the chute to the top beam and to that post."""
+    x, y, e = cfg.corner_post_x, cfg.frame_half, cfg.ext / 2
+    near, far, half = cfg.lip(1)[0], cfg.chute_far + cfg.chute_wall, cfg.half_width(1) + cfg.chute_wall
+    post = [(x + i * e, y + k * e) for i in (-1, 1) for k in (-1, 1)]
+    chute = [cfg.from_chute(u, v) for u in (near, far) for v in (-half, half)]
+
+    def outside(u, v, x0, x1, y0, y1):
+        return hypot(max(x0 - u, u - x1, 0), max(y0 - v, v - y1, 0))
+
+    a = -radians(cfg.chute_angle)
+    gaps = [outside(u * cos(a) - v * sin(a), u * sin(a) + v * cos(a), near, far, -half, half) for u, v in post] + [outside(u, v, x - e, x + e, y - e, y + e) for u, v in chute]
+    return hypot(x - e, y - e) - cfg.drum_outer_radius, y - e - max(v for _, v in chute), min(gaps)
+
+
 def helix_bounds(cfg: SorterConfig) -> tuple[float, float, float, float, float, float]:
     """Box round the tilted barrel with its ring, in the machine; heights over the feeder plate."""
     (cx, cy, _), h = cfg.channel_at("C3"), radians(cfg.helical_heading)
@@ -96,13 +111,13 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
     plate = *cfg.frame_x, -cfg.frame_y, cfg.frame_y
     gap = cfg.under_plate - cfg.hinge(1)[1] - cfg.flap_length(1)
     cuts = Counter((kind, round(length, 6)) for kind, _, _, length in [*cfg.bars, ("shaft_2020", None, "z", cfg.shaft_z[1] - cfg.shaft_z[0])])
-    size = envelope(cfg)
+    size, (post_drum, chute_beam, chute_post) = envelope(cfg), corner(cfg)
 
     def short(values):
         return [round(v, 2) for v in values]
 
     ok = {"exit_arc_in_opening": min(margins(arc, hole)) >= 0, "beam_enters_flat": min(beam) > 0, "beam_lies_flat_in_l1": beam_bin_spare(cfg) >= 15,
-          "flap_1_closes": 0 < gap <= 2.5, "helix_over_plate": min(margins(helix[:4], plate)) >= 0,
+          "flap_1_closes": 0 < gap <= 2.5, "corner_clear": post_drum >= 10 and chute_beam >= 3 and chute_post >= 30, "helix_over_plate": min(margins(helix[:4], plate)) >= 0,
           "whole_mm_cuts": all(length.is_integer() for _, length in cuts), "footprint": size[0] <= 512 and size[1] <= 395 + 1e-6}
     return {
         "variant": name, "ok": all(ok.values()), "checks": ok,
@@ -110,6 +125,7 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "vertical_ball_under_c4_mm": {"diameter": round(ball, 2), "at": short(at)},
         "beam_1x15_mm": {"entry_margin_x": round(beam[0], 2), "entry_margin_y": round(beam[1], 2), "bin_l1_spare": round(beam_bin_spare(cfg), 2)},
         "closed_flap_1_gap_mm": round(gap, 2), "shaft_behind_flap_1_mm": round(cfg.chute_far - cfg.hinge(1)[0] - cfg.flap_barrel, 2),
+        "corner_mm": {"post_to_drum": round(post_drum, 2), "chute_to_top_beam": round(chute_beam, 2), "chute_to_post": round(chute_post, 2)},
         "mini_helical_mm": {"x": short(helix[:2]), "y": short(helix[2:4]), "z_over_plate": short(helix[4:]), "margins_to_plate": short(margins(helix[:4], plate))},
         "cuts_2020": [{"part": kind, "mm": length, "count": n} for (kind, length), n in cuts.items()], "feeder_plate_top_mm": cfg.feeder_plate_top, "envelope_mm": short(size),
     }

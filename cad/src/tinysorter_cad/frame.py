@@ -1,7 +1,7 @@
 """Stationary 2020 frame, the feeder plate, and the drive on the axis of the drum.
 
-The motor stands on the feeder plate with its shaft down and turns the drum through a coupler, so it carries no load but torque. The lower
-bearing is fixed and carries all the weight; in the upper one the journal may slide. How any of it is joined is left to Phase 3.
+The motor hangs under the feeder plate between both gantry beams, over the hollow core of the drum, and turns it through a coupler, so it carries no
+load but torque. The lower bearing is fixed and carries all the weight; in the upper one the journal may slide. How any of it is joined is left to Phase 3.
 """
 
 from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint, Solid
@@ -10,8 +10,9 @@ from .core import bar, box, cyl, group, part, prism, tube
 from .drum import FLAG_LOW, FLAG_R, coupling_z
 from .params import SorterConfig
 
-DRIVE_HOLE = 14.0  # radius of the hole for the coupler under the motor
-UPPER_MOUNT = (38.5, 24.2)  # radius and height of the block of the upper bearing under both gantry beams
+# Upper mount: radius of its neck in the core of the drum, half its size along X and Y under the gantry beams, how far under the plate that head starts,
+# clear of a lifted bin, half the pocket of the motor, the floor under the motor, and the radius of the hole in it for the coupler
+NECK, HEAD, HEAD_LOW, POCKET, FLOOR, COUPLER_HOLE = 36.0, (48.0, 36.0), 54.0, 23.0, 6.0, 15.0
 LOWER_MOUNT = (-28.0, 50.0, 28.0)  # ends of the lower mount along X and half its width
 
 
@@ -23,7 +24,7 @@ def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
 
 def feeder_plate(cfg: SorterConfig) -> Solid:
     low, high = cfg.under_plate, cfg.feeder_plate_top
-    slab = box(*cfg.frame_x, -cfg.frame_y, cfg.frame_y, low, high) - cyl(DRIVE_HOLE, low - 1, high + 1)
+    slab = box(*cfg.frame_x, -cfg.frame_y, cfg.frame_y, low, high)
     return part(slab - prism(opening(cfg), Plane.XY.offset(low - 1), high - low + 2), "feeder_plate", "board")
 
 
@@ -49,16 +50,26 @@ def index_sensor(cfg: SorterConfig) -> Solid:
     return part(body, "index_sensor", "sensor")
 
 
+def upper_mount(cfg: SorterConfig) -> Solid:
+    """Turret under both gantry beams: a head round the motor, and a neck down the core of the drum that ends in the seat of the upper bearing."""
+    under, seat = cfg.under_plate, cfg.top_bearing_z
+    x, y = HEAD
+    body = cyl(NECK, seat, under - HEAD_LOW) + box(-x, x, -y, y, under - HEAD_LOW, under - cfg.ext)
+    body -= cyl(cfg.bearing_od / 2, seat - 1, under - cfg.pg5_length - FLOOR) + cyl(COUPLER_HOLE, seat, under)
+    return part(body - box(-POCKET, POCKET, -POCKET, POCKET, under - cfg.pg5_length, under), "upper_mount", "print")
+
+
 def build_drive(cfg: SorterConfig) -> Compound:
     """Stationary half of the drive; its revolute joint carries the drum."""
-    top, under = cfg.feeder_plate_top, cfg.under_plate - cfg.ext
+    under = cfg.under_plate
+    face = under - cfg.pg5_length
     x0, x1, half = LOWER_MOUNT
     drive = group("shaft_and_drive", [
-        part(box(-21, 21, -21, 21, top, top + cfg.pg5_length), "nema17_pg5", "gearmotor"),
-        part(cyl(12.5, coupling_z(cfg), top), "drive_coupler", "aluminium"),
+        part(box(-21, 21, -21, 21, face, under), "nema17_pg5", "gearmotor"),
+        part(cyl(12.5, coupling_z(cfg), face), "drive_coupler", "aluminium"),
         bearing_6204(cfg, cfg.bottom_bearing_z), bearing_6204(cfg, cfg.top_bearing_z),
         part(box(x0, x1, -half, half, cfg.base_top, cfg.bottom_bearing_z), "lower_mount", "print"),
-        part(tube(UPPER_MOUNT[0], cfg.bearing_od / 2, under - UPPER_MOUNT[1], under), "upper_mount", "print"),
+        upper_mount(cfg),
         index_sensor(cfg)])
     RigidJoint("mount", drive, Location((0, 0, 0)))
     RevoluteJoint("drum_axis", drive, axis=Axis.Z, angular_range=(-360, 360))

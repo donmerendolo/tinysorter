@@ -30,8 +30,8 @@ def bottom_journal(cfg: SorterConfig) -> Solid:
 
 
 def coupling_z(cfg: SorterConfig) -> float:
-    """Where the top journal meets the coupler of the motor."""
-    return cfg.feeder_plate_top - 32.0
+    """Where the top journal meets the coupler, which hangs 24 mm under the motor."""
+    return cfg.under_plate - cfg.pg5_length - 24.0
 
 
 def top_journal(cfg: SorterConfig) -> Solid:

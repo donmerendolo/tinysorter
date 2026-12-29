@@ -16,7 +16,7 @@ PSU_AT = (-141.5, 145.0)  # y and z of its middle
 BAY = (27.5, 88.0, 176.0, 32.0, 295.0)  # depth, y and z of the bay of SKR Pico, 24 to 6 V converter, PCA9685, master switch and USB-C
 WIRES = (-185.0, 153.0, 20.0, 44.0)  # middle, width and length of the cable corridor, in the corner outside the drum. A USB-A plug passes
 WIRES_UP = 60.0  # it ends this far over the feeder plate
-SERVO = (11.0, 10.0, 57.0)  # of an MG995 and its linkage: behind the hinge, beyond the axis of the servo, and out from the side of the chute
+SERVO = (11.0, 10.0, 57.0)  # of an MG995 and its linkage: behind the hinge, beyond the axis of the servo, and out from the -Y side of the chute, into the machine
 SERVO_AXIS = (31.2, 18.0)  # from the hinge
 PULL_OUT, LIFT = 150.0, 5.0  # how far the corridor of the bins goes on in front of the frame, and how much a bin is lifted
 PLAY = 0.1  # a ball is carried this far off every surface it rolls on
@@ -31,7 +31,7 @@ def build_keepouts(cfg: SorterConfig) -> Compound:
     servos = []
     for level in range(1, cfg.levels):
         (hx, hz), side = cfg.hinge(level), cfg.half_width(level) + cfg.chute_wall
-        servo = box(hx - SERVO[0], hx + SERVO_AXIS[0] + SERVO[1], side, side + SERVO[2], hz - 7, hz + SERVO_AXIS[1] + 38)
+        servo = box(hx - SERVO[0], hx + SERVO_AXIS[0] + SERVO[1], -side - SERVO[2], -side, hz - 7, hz + SERVO_AXIS[1] + 38)
         servos.append(part(Rot(0, 0, cfg.chute_angle) * servo, f"keepout_servo_{level}", "keepout_servo"))
     half = cfg.bin_outer_radius * sin(radians(180 / cfg.bin_counts[0])) + 4
     pull = box(-half, half, -cfg.frame_y - PULL_OUT, -cfg.drum_outer_radius - 1, cfg.level_z(cfg.levels), cfg.level_z(1) + cfg.wall_height(1) + LIFT)
@@ -58,7 +58,7 @@ def ball_size(cfg: SorterConfig, level: int) -> float:
 
 def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
     """Centre of a ball, in the machine, that falls straight down the middle of what the barrels of the closed flaps leave free, the same line for every
-    level, rolls down a ramp, open flap and lip in one line, tips over the lip and drops to the floor of its bin."""
+    level, on the lowest one goes on down the leaning outer wall, rolls down a ramp, open flap and lip in one line, tips over the lip and drops to the floor of its bin."""
     r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
     x_drop = (cfg.hinge(1)[0] + cfg.flap_barrel + cfg.chute_far) / 2
     x_tip, z_tip = cfg.lip(level)
@@ -69,7 +69,14 @@ def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0)
     def on_ramp(x):
         return edge.Z + (x - edge.X) * tan(a)
 
-    path = [Vector(x_drop, 0, cfg.feeder_plate_top + r), Vector(x_drop, 0, on_ramp(x_drop)), edge]
+    path = [Vector(x_drop, 0, cfg.feeder_plate_top + r)]
+    lean = tan(radians(cfg.chute_taper))
+    x0 = cfg.chute_far - cfg.taper_top * lean - r / cos(radians(cfg.chute_taper))  # of the line along that wall, at z = 0
+    x_foot = (x0 + lean * on_ramp(0)) / (1 - lean * tan(a))
+    if last and x_foot < x_drop:
+        path += [Vector(x_drop, 0, (x_drop - x0) / lean), Vector(x_foot, 0, on_ramp(x_foot)), edge]
+    else:
+        path += [Vector(x_drop, 0, on_ramp(x_drop)), edge]
     path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
     path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
     return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)

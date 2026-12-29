@@ -29,7 +29,7 @@ MODULE, PRESSURE, TEETH, PINION = 2.0, radians(20), 79, 20
 PINION_R = 22.0
 AXES = RING + PINION_R
 ROLLER, CONTACT = 11.0, 55.0  # radius of a 608, and angle from the lowest line of the barrel
-YOKE = (108.0, 114.0)  # along the barrel: the plate that carries the pinion and the front rollers
+YOKE = (123.0, 129.0)  # along the barrel: the plate that carries the pinion and the front rollers
 REAR = (-14.0, -8.0)  # and the one behind it
 BASE = 40.0  # half the width of what joins both on the plate, beside C4
 

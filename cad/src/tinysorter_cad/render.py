@@ -219,9 +219,9 @@ def overview(name: str, path: Path) -> Path:
     dimension(top, v, (x0, y, 0), (x1, y, 0), f"{x1 - x0:.0f}", (0, 45))
     dimension(top, v, (x0, -y, 0), (x0, y, 0), f"{2 * y:.0f}", (60, 0))
     zones = {z_.label: z_.bounding_box().center() for z_ in leaves(sub(sorter, "keepouts"))}
-    for image, v, label, shift, at in ((iso, views[0], "keepout_electronics", (0, 0, 0), (1030, 830)), (iso, views[0], "keepout_wiring", (0, 0, 150), (1030, 130)),
-                                       (iso, views[0], f"keepout_servo_{cfg.levels - 1}", (0, 0, 10), (190, 900)), (iso, views[0], "keepout_bin_pullout", (70, -60, 60), (190, 110)),
-                                       (side, views[2], "keepout_psu", (0, -20, -70), (190, 950))):
+    for image, v, label, shift, at in ((iso, views[0], "keepout_electronics", (0, 0, 0), (1030, 830)), (iso, views[0], "keepout_wiring", (0, 0, 95), (1030, 130)),
+                                       (side, views[2], f"keepout_servo_{cfg.levels - 1}", (0, 0, 10), (190, 60)), (iso, views[0], "keepout_bin_pullout", (70, -60, 60), (190, 110)),
+                                       (side, views[2], "keepout_psu", (0, -10, -88), (190, 950))):
         callout(image, v, tuple(zones[label] + Vector(*shift)), label, at)
     tiles = [("Isometric, flap 1 open, with the keep-outs", iso), ("Front (from +Y): chute left, electronics bay right", front), ("Side (from +X): chute side", side), ("Top", top)]
     return sheet(f"tinysorter {name}: {cfg.levels} levels, {cfg.bin_count} bins  (mm)", tiles, path)
@@ -249,11 +249,11 @@ def detail_chute(name: str, path: Path) -> Path:
     sorter = build_sorter(cfg, cfg.index_deg(1))
     solids = list(leaves(sorter, back))
     chute = near(solids, "chute_", "hood_visor", "flap_panel", "keepout_servo")
-    v = View((x, 0, cfg.under_plate / 2 + 30), 52, 14, cfg.under_plate * 1.12)
+    v = View((x, 0, cfg.under_plate / 2 + 30), -52, 14, cfg.under_plate * 1.12)
     outside, = shoot(chute, [v])
     for level in range(1, cfg.levels):
         hx, hz = cfg.hinge(level)
-        callout(outside, v, (hx + 20, cfg.half_width(level) + 60, hz + 20), f"keepout_servo_{level}", (1010, round(v.pixel((hx, 60, hz))[1]) + 60))
+        callout(outside, v, (hx + 20, -cfg.half_width(level) - 60, hz + 20), f"keepout_servo_{level}", (190, round(v.pixel((hx, -60, hz))[1]) + 60))
     tiles.append(("One smooth body, with the space of the fixed servos", outside))
 
     top, low = cfg.feeder_plate_top, cfg.level_z(1) + cfg.front_height(1) + 20
@@ -275,7 +275,7 @@ def detail_feeder(path: Path) -> Path:
     """The mini helix and both V2 channels. The same on both machines."""
     cfg: SorterConfig = PRESETS["desktop_2lvl"]
     sorter = build_sorter(cfg, 0.0)
-    feeder, plate, motor = list(leaves(sub(sorter, "feeder"))), near(leaves(sub(sorter, "frame")), "feeder_plate"), near(leaves(sub(sorter, "shaft_and_drive")), "nema17")
+    feeder, plate = list(leaves(sub(sorter, "feeder"))), near(leaves(sub(sorter, "frame")), "feeder_plate")
     helix = near(feeder, "helical_", "roller_", "drive_pinion")
     top = cfg.feeder_plate_top
     here = Location((0, 0, top)) * mini.place(cfg)
@@ -285,7 +285,7 @@ def detail_feeder(path: Path) -> Path:
         return tuple((tilted * Pos(x, y, z)).position)
 
     v1, v2 = named("Isometric", (10, 0, top + 140), 620), named("Top", (10, 0, top), 560)
-    all_, above = shoot([*feeder, *plate, *motor, *near(leaves(sorter), "keepout_wiring")], [v1, v2])
+    all_, above = shoot([*feeder, *plate, *near(leaves(sorter), "keepout_wiring")], [v1, v2])
     c3, c4 = (channel_center(cfg, n) + Vector(0, 0, top) for n in ("C3", "C4"))
     callout(all_, v1, at(mini.INNER, 0, mini.LENGTH), "mini_helical: fill here", (250, 90))
     callout(all_, v1, tuple(c4 + Vector(0, 119, 40)), "C4, on the plate", (960, 900))

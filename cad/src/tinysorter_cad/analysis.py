@@ -2,7 +2,7 @@
 
 from copy import copy
 from dataclasses import dataclass
-from math import acos, ceil, cos, pi, radians, sin, tan
+from math import acos, atan2, ceil, cos, hypot, pi, radians, sin, tan
 
 import numpy as np
 from build123d import BoundBox, Compound, Location, Shape, Solid, Vector, Vertex
@@ -975,10 +975,12 @@ def gear_drive(cfg: SorterConfig) -> dict:
 # Report ------------------------------------------------------------------
 
 def tipping(cfg: SorterConfig, props: MassProps, push_height: float) -> dict:
-    """Distance from the centre of gravity to the nearest edge of the rectangle between the feet, 35 mm inside the ends of the frame, and the horizontal push at that height
-    that would start to tip the machine."""
-    c, (x0, x1) = props.cog, cfg.frame_x
-    margin = min(c.X - x0 - 35, x1 - 35 - c.X, cfg.frame_half - abs(c.Y))
+    """Distance from the centre of gravity to the nearest edge of the polygon between the feet, one under the middle of every post, and the horizontal
+    push at that height that would start to tip the machine. Negative if the centre lies outside."""
+    c, feet = props.cog, [start[:2] for name, start, _, _ in cfg.bars if name == "post"]
+    mx, my = (sum(v) / len(feet) for v in zip(*feet))
+    feet.sort(key=lambda p: atan2(p[1] - my, p[0] - mx))  # counter-clockwise, so that the inside is on the left of every edge
+    margin = min(((bx - ax) * (c.Y - ay) - (by - ay) * (c.X - ax)) / hypot(bx - ax, by - ay) for (ax, ay), (bx, by) in zip(feet, feet[1:] + feet[:1]))
     return {"cog_mm": [round(v, 1) for v in c], "edge_margin_mm": round(margin, 1), "tipping_push_n": round(props.mass * G * margin / push_height, 1)}
 
 

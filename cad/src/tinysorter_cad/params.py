@@ -22,7 +22,7 @@ HEIGHTS = {2: ((98.0, 39.0), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.
 
 # Azimuth and elevation of the camera, in degrees, for the viewer and every render.
 # 90 deg looks from +Y (chute on left, electronics bay right), 0 deg from +X (chute side),
-# and Isometric (52, 22) shows the chute & servos front-left, bins & electronics bay front-right, and mini-helical rising behind.
+# and Isometric (52, 22) shows the chute front-left, bins & electronics bay front-right, and mini-helical rising behind.
 VIEW_ANGLES = {"Isometric": (52, 22), "Front": (90, 0), "Back": (-90, 0), "Side": (0, 0), "Top": (90, 89.9)}
 
 BEAM = (119.2, 8.0, 7.4)  # a 1 x 15 Technic beam
@@ -34,8 +34,8 @@ RIM, STATOR = 102.5, 117.0  # radius of the finned rotor, and of the inside of t
 LAMP = (178.0, 208.0)  # both ends of the camera ring, over the base of a channel
 
 # Barrel of the mini helix: length, bore, outside, and the cylinder round the tips of its gear ring
-HELIX_LENGTH, HELIX_INNER, HELIX_BODY, HELIX_RING = 200.0, 72.0, 74.0, 81.0
-HELIX_RING_Z = (124.2, 132.0)  # where that ring is along the barrel, from the closed end
+HELIX_LENGTH, HELIX_INNER, HELIX_BODY, HELIX_RING = 215.0, 72.0, 74.0, 81.0
+HELIX_RING_Z = (139.2, 147.0)  # where that ring is along the barrel, from the closed end
 
 
 @dataclass(frozen=True)
@@ -53,13 +53,14 @@ class SorterConfig:
     journal_top: float = 34.0  # from the lower bearing to the lowest shelf
 
     # Chute, in its own frame
-    chute_angle: float = 8.0  # about the drum axis, towards the side of C4
+    chute_angle: float = 24.0  # about the drum axis, into the corner that the shifted post leaves free
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
     chute_lower: float = 50.0  # inside, over the 22.5 deg bins
     chute_middle: float = 70.0  # inside, over the 30 deg bins
-    chute_entry: float = 120.0  # width in Y under C4 and of the ramp of level 1: a 1 x 15 beam drops in flat
-    chute_depth: float = 74.0  # inside, in X, all the way down: the outer wall is flat
+    chute_entry: float = 124.0  # width in Y under C4 and of the ramp of level 1: a 1 x 15 beam drops in flat
+    chute_depth: float = 74.0  # inside, in X, down to the open end of the lowest flap
+    chute_taper: float = 15.0  # slope of the outer wall under that, off the vertical: a 40 mm ball still passes
     opening_inset: float = 7.0  # from the wall of the sills to the hole in the feeder plate, which covers the closed flap of level 1
     ramp_deg: float = 38.0  # slope of every ramp, lip and open flap
     rim_clearance: float = 4.0  # from the bins that pass below to a lip
@@ -75,7 +76,8 @@ class SorterConfig:
     feet: float = 10.0  # air left under the frame for feet, which are not modelled
     frame_half: float = 187.5  # centre line of the posts along Y
     frame_x: tuple[float, float] = (-217.5, 282.5)  # both outer faces along X
-    gantry: float = 32.0  # x of the centre lines of the pair that carries the upper bearing; the feeder plate can be cut in two over one of them
+    corner_post_x: float = 105.5  # centre line of the +Y post on the side of the chute, moved in along the rail to make way for it
+    gantry: float = 38.0  # x of the centre lines of the pair that carries motor and upper bearing; the feeder plate can be cut in two over one of them
     feeder_plate_thickness: float = 6.0
 
     # Bearings 6204-ZZ
@@ -104,17 +106,17 @@ class SorterConfig:
     channel_od: float = 240.0
     channel_height: float = 69.0
     c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
-    c4_at: tuple[float, float] = (143.0, 53.0)  # axis of C4 in the frame of the chute
-    c4_exit: float = -25.0  # and the bearing of the middle of its exit there: all of the 44 deg drop into the shaft
-    c3_bearing: float = 196.0  # from C4 to C3, in the machine: both channels stay over the plate
+    c4_at: tuple[float, float] = (124.0, 25.0)  # axis of C4 in the frame of the chute
+    c4_exit: float = -14.0  # and the bearing of the middle of its exit there: all of the 44 deg drop into the shaft
+    c3_bearing: float = 214.0  # from C4 to C3, in the machine: both channels stay over the plate
 
     # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
     # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps and the edges of the plate
-    helical_heading: float = 166.0
+    helical_heading: float = 180.0
     helical_tilt: float = 30.0
     helical_lip_z: float = 170.0  # at the 80 mm drop; it goes up with C3
-    helical_lip_radius: float = 109.0
-    helical_lip_side: float = 64.5
+    helical_lip_radius: float = 110.0
+    helical_lip_side: float = 72.0
 
     def __post_init__(self):
         if len(self.bin_counts) not in HEIGHTS:
@@ -194,7 +196,7 @@ class SorterConfig:
     def flap_length(self, level: int) -> float:
         """From the hinge to the end of the sliding face, which lies by the outer wall when the flap is open."""
         a = radians(self.ramp_deg)
-        return (self.chute_far - 1.0 - self.hinge(level)[0] + self.flap_barrel * sin(a)) / cos(a)
+        return (self.chute_far - 1.2 - self.hinge(level)[0] + self.flap_barrel * sin(a)) / cos(a)
 
     def ramp_z(self, level: int, x: float) -> float:
         """Height of the line of a lip, drawn on over the whole ramp."""
@@ -220,8 +222,14 @@ class SorterConfig:
 
     @property
     def chute_far(self) -> float:
-        """Inner face of the outer wall, flat from top to bottom."""
+        """Inner face of the outer wall, flat behind every flap."""
         return self.chute_near + self.chute_wall + self.chute_depth
+
+    @property
+    def taper_top(self) -> float:
+        """Height under which the outer wall leans in: just under the end of the lowest flap when that is open."""
+        level = self.levels - 1
+        return self.hinge(level)[1] + (self.flap_length(level) - self.flap_panel) * sin(radians(self.ramp_deg)) - 2.0
 
     @property
     def opening_near(self) -> float:
@@ -258,23 +266,26 @@ class SorterConfig:
 
     @property
     def top_bearing_z(self) -> float:
-        """Underside of the upper bearing."""
-        return self.under_plate - 41.6
+        """Underside of the upper bearing: it sits in the hollow core of the drum, under the motor and its coupler."""
+        return self.under_plate - 102.0
 
     @property
     def shaft_z(self) -> tuple[float, float]:
         """Both ends of the central shaft."""
-        return self.bottom_bearing_z + self.bearing_width + 7.5, self.top_bearing_z - 16.4
+        return self.bottom_bearing_z + self.bearing_width + 7.5, self.top_bearing_z - 16.0
 
     @property
     def bars(self) -> list[tuple[str, tuple[float, float, float], str, float]]:
         """Name, start of the centre line, axis and length of every bar of the frame. The +X side, where the chute stands, has no beam between its
-        posts: the feeder plate and the long base beams hold them. A single beam at x = 0 carries the drum."""
+        posts: the feeder plate and the long beams hold them. The +Y post on that side stands further in, under a top beam that goes on over the chute
+        to the edge of the plate, and the base beam ends at it. A single beam at x = 0 carries the drum."""
         (x0, x1), half, e = self.frame_x, self.frame_half, self.ext
         low, high, side = self.feet + e / 2, self.under_plate - e / 2, 2 * half - e
-        out = [("post", (x, s * half, self.feet), "z", self.under_plate - self.feet) for x in (x0 + e / 2, x1 - e / 2) for s in (-1, 1)]
-        for name, z in (("base_beam", low), ("top_beam", high)):
-            out += [(name, (x0 + e, s * half, z), "x", x1 - x0 - 2 * e) for s in (-1, 1)] + [(name, (x0 + e / 2, -side / 2, z), "y", side)]
+        tall, corner = self.under_plate - self.feet, self.corner_post_x
+        out = [("post", (x, y, self.feet), "z", tall) for x, y in ((x0 + e / 2, -half), (x0 + e / 2, half), (x1 - e / 2, -half))]
+        out.append(("post", (corner, half, self.feet), "z", tall - e))
+        for name, z, end in (("base_beam", low, corner - e / 2), ("top_beam", high, x1)):
+            out += [(name, (x0 + e, -half, z), "x", x1 - x0 - 2 * e), (name, (x0 + e, half, z), "x", end - x0 - e), (name, (x0 + e / 2, -side / 2, z), "y", side)]
         return out + [("base_cross_beam", (0, -side / 2, low), "y", side), *(("gantry_beam", (s * self.gantry, -side / 2, high), "y", side) for s in (-1, 1))]
 
     # Mini helix -------------------------------------------------------------------

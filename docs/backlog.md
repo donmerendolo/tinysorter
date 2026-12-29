@@ -1,6 +1,6 @@
 # Deferred Backlog · tinysorter (by phase)
 
-Ideas, DFM details, and fabrication items intentionally **kept out of Phase-1 schematic CAD (`v0.20`)** so concept review stays free of cognitive dilution. The complete previous Phase-3 implementation remains permanently recoverable from git tag **`v0.19`**.
+Ideas, DFM details, and fabrication items intentionally **kept out of Phase-1 schematic CAD (`v0.21`)** so concept review stays free of cognitive dilution. The complete previous Phase-3 implementation remains permanently recoverable from git tag **`v0.19`**.
 
 Promote an item from this list into `cad/` **only** after the owner and orchestrator explicitly open its target phase gate.
 
@@ -10,6 +10,8 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
 - **Isostatic bearing seating:** `6204-ZZ` / `6204-2RS` fixed axially at the bottom bearing, floating axially in the upper bearing, integrated `index_sensor` mounting ear on `bottom_bearing_housing`.
 - **`mini_helical` real drive & roller mechanics:** `79T`/`20T` module-2 `20°` involute gear mesh (`contact_ratio = 1.69`), `3 × 608` roller bearings, lift-off cradle loads, flip-to-empty `45°` flight wall.
 - **`C3` stand stiffness & adjustable drop:** T-panel birch stand supporting `80 mm` default drop and `100 mm` **B1** fallback.
+- **Core-mounted `PG5` access, mounting & cooling (`v0.21`):** `nema17_pg5` sits enclosed in `upper_mount` flush under `feeder_plate` (`6 mm` below `C4_nema17`); design bolt access, ventilation slots, and removal without dismantling `C4` `[E]`.
+- **Cantilevered `+Y` `top_beam` joint stiffness (`v0.21`):** verify corner bracket / gusset rigidity at the shifted `+Y` post (`x = 105.5 mm`, `167 mm` cantilever overhang supporting `C4`'s corner).
 
 ## Phase 3 · DFM, fasteners & fabrication
 
@@ -22,7 +24,7 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
 
 ## Phase 4 · Prototype & bench validation (`B1–B5`)
 
-- **Bench tests `B1–B5`** ([ADR 0003](adr/0003-desktop-compact-architecture.md)): `1×15` & `5×11` through unmodified V2 `C3 → C4` at `80/100 mm`, `mini_helical` metering, cardboard bin bounce & mikado capacity, `1080p`/`2K` vs `4K` camera on `C4`, `PG5` indexing & backlash.
+- **Bench tests `B1–B5`** ([ADR 0003](adr/0003-desktop-compact-architecture.md)): `1×15` & `5×11` through unmodified V2 `C3 → C4` at `80/100 mm` (plus verifying the `0.92 mm` exit-arc and `1.2 mm` flat-beam entry margins from `v0.21` on a printed prototype), `mini_helical` metering, cardboard bin bounce & mikado capacity, `1080p`/`2K` vs `4K` camera on `C4`, `PG5` indexing & backlash.
 - **Real vendor quotes & headline cost:** keep headline EUR build-cost totals omitted from `README.md` until `[M]` quotes, shipping, and laser-cutting prices are measured.
-- **Firmware notes:** `5.18:1` real StepperOnline `PG5` ratio (not `5.0:1`), optical index pulse at `60°`, bin 1 angles `−14.5° / −7° / −3.25°`.
+- **Firmware notes:** `5.18:1` real StepperOnline `PG5` ratio (not `5.0:1`), optical index pulse at `60°`, bin 1 angles `1.5° / 9° / 12.75°` (shifted from `−14.5° / −7° / −3.25°` when `chute_angle` moved to `+24°` in `v0.21`).
 - **Optional upgrades (deferred):** dedicated status OLED (`2–7 €` `[E]`) for laptop-free demos; Motedis internal brackets (`Innenwinkel` slot 6).
