@@ -9,21 +9,26 @@ Rules and engineering contracts for AI agents working in this repository.
 - **Privacy:** Private team LEGO designs stay strictly inside gitignored `private/`. Never commit, link, or name private filenames or individual design inventories; publish only aggregate corpus statistics (`>= 3` designs AND `>= 5` pieces).
 - **Evidence tags:** Tag factual, derived, estimated, and measured claims in research docs, ADRs, and devlogs with `[F]` (file/URL cited), `[C]` (calculated), `[E]` (estimate), or `[M]` (physically measured; overrides the others).
 
-## 2. Non-negotiable CAD & physical rules
+## 2. Active phase & non-negotiable CAD rules
 
-Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md).
+- **Active phase:** **`Phase 1 — Schematic Concept & Hard Constraints (v0.20)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
+- **Phase-1 modeling scope:** Model ONLY functional envelopes, kinematics, translucent `keepouts` (`psu`, `electronics`, `wiring`, `servos`, `bin_pullout`), and `flow_probes` (`C4` exit arc, `1×15` beam, `Ø64`/`Ø40` balls). **Zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.** Defer all Phase-2/3 ideas to [`docs/backlog.md`](docs/backlog.md) until an explicit human + orchestrator phase gate.
 
-- **Kinematics:** Zero rotating cables, sensors, or actuators; continuous 360° drum rotation with no hard stop.
-- **V2 channels:** Keep Sorter V2 `C3` and `C4` STLs unmodified (envelopes only in CAD).
-- **Power supply safety:** Certified external `24 V 120 W` PSU stays completely unmodified (`psu_cuts == 0`, never on a cost-cut list).
-- **Hardware & DFM:** Zero heat-set inserts, zero tapped or drilled aluminum (`2020` straight cuts only), zero modeled helical threads, zero laser-cut PVC, stock `M3`/`M5`/`M8` fasteners only.
-- **Fabrication envelopes:** Every printed part has `0 mm²` unsupported overhang, fits `220 × 220 mm`, and keeps `min_wall >= 1.1 mm`. Every laser DXF sheet fits `400 × 300 mm`.
+Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md) and [`docs/hard-constraints.md`](docs/hard-constraints.md) (`HC-01`–`HC-06`).
+
+- **Kinematics (`HC-01`):** Zero rotating cables, sensors, or actuators; continuous 360° drum rotation with no hard stop.
+- **V2 channels (`HC-02`):** Keep Sorter V2 `C3` and `C4` STLs unmodified (envelopes only in CAD).
+- **Power supply safety (`HC-05`):** Certified external `24 V 120 W` PSU stays completely unmodified (`psu_cuts == 0`, never on a cost-cut list).
+- **Phase 3 DFM & fabrication rules *(deferred during Phase 1, enforced upon Phase-3 gate)*:** Zero heat-set inserts, zero tapped or drilled aluminum (`2020` straight cuts only, whole-mm lengths), zero modeled helical threads, zero laser-cut PVC, stock `M3`/`M5`/`M8` **preferred fastener palette + explicit justified exceptions** (1-line rationale required for non-palette lengths), `0 mm²` unsupported overhang, prints `<= 220 × 220 mm` with `min_wall >= 1.1 mm`, laser DXFs `<= 400 × 300 mm`.
 - **Runtime dependencies:** Keep `[project] dependencies` in `cad/pyproject.toml` strictly `["build123d>=0.15.0"]`. Acceleration, rendering, and test tools belong strictly under `[dependency-groups] dev` with clean runtime fallback.
 - **Multiprocessing:** Always pass `mp_context="spawn"` to `ProcessPoolExecutor` (`fork` deadlocks OpenCASCADE on Linux CI).
-- **Canonical camera views:** Define `VIEW_ANGLES` once in `cad/src/tinysorter_cad/params.py` and share it across `viewer.html`, `thumbs.py`, and `render.py`.
+- **Canonical camera views:** Define `VIEW_ANGLES` once in `cad/src/tinysorter_cad/params.py` and share it across `viewer.html` and `render.py` (and `thumbs.py` in Phase 3).
 
 ## 3. CAD test performance & verification contract
 
+- **Two-tier test suite (`v0.20+`):**
+  - `cad/tests/test_invariants.py` — project-agnostic geometric/kinematic invariants (overlaps, keep-out respect, sweeps, clearances, negative guardrails, export/viewer checks).
+  - `cad/tests/test_hard_constraints.py` — numbered project Hard Constraints (`HC-01`–`HC-06`) linked to `docs/hard-constraints.md` (changing any `HC-*` requires an explicit dated Change Log entry approved by the owner).
 - **Speed budget:** Keep warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) under **`10 s`** with **`0` warnings** (`DeprecationWarning` is fatal).
 - **Build cache (`cad/tests/conftest.py`):** Preserve the compact `BinTools` shared-`TShape` SHA-256 build cache keyed on geometry source files (bypassed by `--no-build-cache` or `--cache-clear`). Never disk-cache `analysis.py` verdicts without keying on `analysis.py`.
 - **Fast checkers (`cad/src/tinysorter_cad/analysis.py`):** Preserve the fast-prefilter + exact-OCCT-confirmation architecture:
@@ -34,11 +39,12 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
   - `BRepLProp_SLProps` in `min_wall`.
   - Never relax tolerances, drop geometric checks, or weaken negative guardrail tests.
 - **Release gate:** Before closing any CAD milestone, run:
-  1. `uv --directory cad run pytest -q --cache-clear` (cold)
-  2. `uv --directory cad run pytest -q` (warm default, target `<= 10 s`)
-  3. `uv --directory cad run pytest -q -m ""` (full release incl. exports)
-  4. `uv --directory cad run pytest -q --exact -k "overlap or barrel_turns or floating or ball or helix or flap or bin_slides or interference_engine or drum_turns"` (pure OCCT)
-  5. `uv --directory cad run tinysorter-cad report`
+  1. `uv --directory cad run tinysorter-cad check-layout` (pure Python/math, `< 0.5 s`, no OCCT)
+  2. `uv --directory cad run pytest -q --cache-clear` (cold)
+  3. `uv --directory cad run pytest -q` (warm default, target `<= 10 s`)
+  4. `uv --directory cad run pytest -q -m ""` (full release incl. exports)
+  5. `uv --directory cad run pytest -q --exact -k "overlap or keepout or rotates or swings or turns or slides or ball or seals or interference_engine or self_check"` (pure OCCT)
+  6. `uv --directory cad run tinysorter-cad report`
 
 ## 4. Multi-agent workflow
 

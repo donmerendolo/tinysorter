@@ -326,22 +326,22 @@ After `v0.12` finished, the owner noticed the child thread took over an hour, tr
 - **Speedup verified:** core feedback dropped **`7.2×`** (`638.7 s → 88.4 s`), and even with 8 extra tests the full `208`-test matrix ran **`18%` faster** (`523.7 s` vs `638.7 s`).
 - **Human 3D-viewer review remained irreplaceable:** between `v0.12` and `v0.13`, the owner caught **10+ real DFM/assembly flaws that passed `200/200` green tests**—un-insertable double-D flap jaws on a round rod, `0.24 mm` `flap_1`-to-`C4` gap, short `M5 × 18` bolts leaving FDM Z-layers unclamped on both `motor_bracket` and `bearing_housing`, abrupt `cove` fillet step, unbraced `base_cross_beam`/`gantry_beam`/`chute_post` corners, `C4` overhanging `feeder_plate`, `baffle 12` stopping `7 mm` short of the mouth, `hub_step` sitting only `3 mm` high (letting lifted bins ride over it), exposed belt pinch point (`belt_guard`), and horizontal bounce path across upper bins (`hood_visor`). Every one is now fixed and guarded by automated `v0.13` core checks.
 
-## Planned methodology v2 (phase-gated CAD for `v0.20+`)
+## Methodology v2 (active from `v0.20`: phase-gated CAD)
 
-Owner reflections after closing `v0.19` identified five structural upgrades for the next cycle (keeping `v0.19` intact as the full reference baseline rather than stripping detail out of working code):
+Owner reflections after closing `v0.19` revealed a deeper failure mode than slow tests: mixing Phase-3 details (screws, zip ties, BOM regexes, bracket chamfers) into Phase-1 models causes **cognitive dilution across all three actors (human, orchestrator, and executor)**, pulling attention toward local DFM noise instead of macro architectural problems. Starting with **`v0.20`** (while archiving the full Phase-3 detailed baseline at git tag **`v0.19`**), the workflow runs in four explicit phases:
 
 1. **Four explicit phases with human + orchestrator phase gates:**
-   - **Phase 1 — Concept & Hard Constraints:** kinematic envelopes, part-flow volumes, and off-model *keep-out* boxes (electronics, PSU, cables, hand access) only — zero screws, DXFs, or BOM.
+   - **Phase 1 — Concept & Hard Constraints *(active in `v0.20`)*:** kinematic envelopes, part-flow volumes, and translucent off-model *keep-out* boxes (electronics, PSU, cables, servos, bin pull-out) only — zero screws, brackets, tabs, DXFs, or BOM.
    - **Phase 2 — Structural & Kinematic Architecture:** real cross-sections, stiffness, bearings, load paths, and torque margins without fine connector/zip-tie detail.
    - **Phase 3 — DFM, Fasteners & Fabrication:** fasteners, slots, DXFs, BOM, support-free printability.
    - **Phase 4 — Prototype & Bench Validation (`B1–B5`):** `[M]` physical measurements override `[C]` and `[E]`.
-   - Ideas belonging to a later phase are logged into a phase-tagged backlog instead of being modeled prematurely.
+   - Ideas belonging to a later phase are logged into [`docs/backlog.md`](../backlog.md) instead of being modeled prematurely.
 2. **Cheap parallel multi-concept exploration.** Because generating lightweight Phase-1 kinematic models in CAD takes minutes, multiple architectures can be built and compared side-by-side in the 3D viewer before committing to Phase-2/3 detailing.
 3. **Off-model systemic impact checklist in Phase 1.** Every conceptual choice checks downstream non-CAD consequences explicitly (rotating wires, stepper axis count vs `SKR Pico`, camera line-of-sight, `24 V` safety, unmodified PSU).
 4. **Two-tier automated test suite:**
-   - **Project-agnostic engineering invariants (`test_invariants.py`):** zero overlaps, coaxial fastener stacks & valid thread engagement, unobstructed slots/wire passages unless explicitly exempted, ligaments `>= 2 mm`, support-free prints, straight-key access, and a closed preferred fastener palette to block fastener zoo sprawl.
-   - **Explicit project Hard Constraints (`test_hard_constraints.py`, `HC-01..HC-N`):** traceable to the active ADR (e.g., chute mouth vs bin radius/angle, `100%` C4 arc inside shaft, flat `1×15` beam drop, zero rotating cables, `psu_cuts == 0`). Changing an `HC` requires an explicit written update.
-5. **Faster executor feedback loop:** selective subsystem rendering (`tinysorter-cad render --only <subsystem>`), a `< 0.5 s` pure-NumPy/math layout pre-checker before emitting OCCT solids, and automated `v_prev → v_curr` numeric and visual diffs for G6 review.
+   - **Project-agnostic engineering invariants (`cad/tests/test_invariants.py`):** zero overlaps, keep-out respect, clearance sweeps, unobstructed passages unless explicitly exempted, and (from Phase 3) coaxial fastener stacks, valid thread engagement, ligaments `>= 2 mm`, support-free prints, straight-key access, and a **preferred fastener palette + explicit justified exceptions** (non-palette lengths allowed only when declared with a 1-line engineering rationale surfaced in G6 review — blocking accidental fastener zoo sprawl without rigidly forbidding genuinely needed sizes).
+   - **Explicit project Hard Constraints (`cad/tests/test_hard_constraints.py`, `HC-01..HC-06`):** traceable to [`docs/hard-constraints.md`](../hard-constraints.md) and the active ADR. Changing an `HC` requires an explicit dated update approved by the owner.
+5. **Faster executor feedback loop:** selective subsystem rendering (`tinysorter-cad render --only <subsystem>`), a `< 0.5 s` pure-Python/math layout pre-checker (`tinysorter-cad check-layout`) before emitting OCCT solids, and automated `v_prev → v_curr` numeric and visual diffs for G6 review.
 
 ## Metrics per session
 
