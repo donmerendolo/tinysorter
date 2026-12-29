@@ -203,3 +203,37 @@ Sweeping `drum_outer_radius` for all-yaw (`0°–90°`) flat `1×15` beam fit, u
 | `195` / `Ø390` | Yes (`Y = 400`) | `7 × 51.4°` (`35 / 23` bins) | `+6.4 mm` | `+5.0 / +0.2 mm` | `+0.9 mm` | `1.06× / 1.11× / 5.7×` |
 | `210` / `Ø420` | No (`Y >= 430`) | `8 × 45°` (`36 / 24` bins) | `+4.7 mm` | `+3.1 / −0.9 mm` | `+3.9 mm` | `1.23× / 1.49× / 4.2×` |
 | **`215` / `Ø430` (`v0.24`)** | **4 quadrants** (`215²`) | **`8 × 45°` (`36 / 24` bins)** | **`+6.05 mm`** *(`@65°`)* | **`+4.76 / +4.77 mm`** *(`v0.24`)* | **`+4.88 mm`** | **`1.29× / 1.64× / 4.15×`** *(exact)* |
+
+## 10. Raised bin fronts, honest drop-zone cone payload & radial `+Y` `C4` geometry (`v0.25`)
+
+### Honest drop-zone cone vs old wall-hugging wedge `[C]`
+
+In `v0.24`, `bins.py:payload()` modeled a wedge rising straight back from `low_from` to `wall_height - 8 mm` against the rear wall. That assumed LEGO tumbles rearward uphill past the drop point. In `v0.25`, `payload()` models a symmetric **3D cone** at `repose_deg = 25°` centered halfway between the inner back wall (`bin_back_radius + cardboard`) and `low_from` (`middle = 109–119 mm`), capped at `front_height - 4 mm` outside `low_from` and `wall_height - 8 mm` everywhere, alongside `flat_litres()` (strictly horizontal fill to `front_height - 4 mm`):
+
+| Preset / level | `v0.24` fronts (mm) | `v0.24` old wedge (L) | `v0.24` drop cone (L) | `v0.24` flat (L) | `v0.25` fronts (mm) | **`v0.25` drop cone (L)** | **`v0.25` flat (L)** |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `3lvl` L1 (`45°`, wall `92`) | `34` | `0.63` | `0.45` | `0.39` | **`50`** | **`0.68`** | **`0.62`** |
+| `3lvl` L2 (`30°`, wall `78`) | `34` | `0.41` | `0.34` | `0.24` | **`50`** | **`0.48`** | **`0.39`** |
+| `3lvl` L3 (`22.5°`, wall `78`) | `35` | `0.31` | `0.27` | `0.18` | **`50`** | **`0.36`** | **`0.28`** |
+| `2lvl` L1 (`45°`, wall `98`) | `39` | `0.70` | `0.52` | `0.46` | **`54`** | **`0.73`** | **`0.68`** |
+| `2lvl` L2 (`22.5°`, wall `85`) | `53` | `0.41` | `0.39` | `0.30` | **`54`** | **`0.39`** | **`0.31`** |
+
+- **Cone peak sensitivity:** placing the cone center further forward at `x = 130 mm` lowers symmetric cone volumes to `0.58 / 0.45 / 0.35 L` (`3lvl`) and `0.63 / 0.37 L` (`2lvl`) — roughly `−15%` on Level 1. Measure the real drop-zone center during **B1/B3**.
+- **`front_height` ↔ `220 mm` bed ceiling:** shelf pitch follows ball passage above `front_height` (not `wall_height`), so trimming `wall_height` saves `0 mm`. Raising `3lvl` fronts `34/34/35 → 50/50/50 mm` adds **`+47 mm`** total height (`785.4 → 832.4 mm`, loading `659 → 706 mm`) and pushes `chute_lower` from `199.5` to **`215.5 mm`** (`<= 220 mm`; raising L2 front past `~52 mm` breaches `220 mm`). `2lvl` (`39/53 → 54/54 mm`) adds **`+16 mm`** (`667.4 → 683.4 mm`, `chute_halves = 189.0 / 58.5 mm`).
+
+### Radial `+Y` `C4` vs tangential `v0.24` (`[C]`)
+
+Moving `C4` to the **`+Y` side** (`c4_at = (203, 143.5)`, `c4_exit = -78°`, `chute_angle = -4°`, `c3_bearing = 176°`, `helical_heading = 108°`) with an asymmetric `600 × 525 mm` frame (`frame_x = (−245, 355)`, `frame_y = (−240, 285)`) aligns CW `1×15` beam ejection nearly radially (`12°` off Bin 1's midline) instead of sideways across the bin:
+
+| Metric | `v0.24` (tangential `C4`, `−20°`) | **`v0.25` (radial `+Y` `C4`, `−78°`)** |
+|---|---:|---:|
+| `landing_along_exit_tangent` (mm) | `4.76` | **`10.51`** (`+5.75 mm`) |
+| `beam_to_cheek_mm` (tangent / crosswise) | `~1.4 / 3.5` *(recomputed)* | **`21.94 / 3.50`** |
+| `c4_mouth_blocked_pct` | `22.8%` | **`20.7%`** |
+| `vertical_ball` under `C4` (mm) | `Ø121.3` | **`Ø120.0`** |
+| `C3 / C4` travel | `290° / 245°` | **`272° / 258°`** |
+| `plate_border` (mm) | `30.6` | **`51.5`** |
+| `tipping` margin `3lvl / 2lvl` (mm) | `214.4 / 212.4` | **`245.0 / 241.6`** |
+| `PG5` running margin `3lvl / 2lvl` | `4.15× / 5.01×` | **`3.67× / 4.88×`** |
+
+Note: at `helical_heading = 120°`, the helix cradle overhangs the chute mouth; moving to **`108°`** keeps the full 7-solid helix `8.2 mm` clear of the opening (`23.7 mm` from plate edge). Crosswise tumbled `1×15` beams falling beside `C4` clear the outer wall by `1.5 mm`, and flat radial beams clear the raised `hood_low` visor by `1.5 mm`.

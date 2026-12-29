@@ -101,6 +101,15 @@ After reviewing `v0.23` (`500 × 395 mm`, `Ø380 mm` drum, `6 × 60°` Level 1, 
 4. **Compact `< 220 mm` motor brackets, untouched V2 `stator` + `rotor`:** direct STL slicing of V2's `nema-bracket` (`256 mm`, too large for `220 mm` beds) and `stator` (`224°–266°` skirt cutout at `-46.6°`) showed `C4`'s stock motor lands directly over the chute mouth. `C3_nema17` tucks beneath `C3` (`r = 55 mm`, inside the `80 mm` stand) and `C4_nema17` sits above the plate at `+165°` (`141.4 mm` stock gear radius, `152 mm` from the mouth) using redesigned `< 220 mm` Phase-3 brackets while leaving V2 `stator` and `rotor` STLs untouched.
 5. **Drive headroom retained:** `NEMA 17 PG5` (`5.18:1`) stays well within torque budget (`4.15×` running margin on `desktop_3lvl`, `5.01×` on `desktop_2lvl`; `7 / 6 mm` above Level-1 bins).
 
+## v0.25 radial-C4, +Y electronics & raised-front addendum (2026-12-29)
+
+Building on `v0.24`'s `Ø430 mm` drum and `8 × 45°` Level-1 bins, **`v0.25.0`** resolves sideways `1×15` beam entry, moves electronics onto the elongated `+Y` wall, and raises bin fronts to reclaim dead space beneath each upper shelf `[C]`:
+
+1. **Asymmetric `600 × 525 mm` frame & `+Y` electronics bay:** `frame_x = (-245, 355)`, `frame_y = (-240, 285)` (cap **`<= 610 × 525 mm`**), shortening `−X` while placing `keepout_psu`, `keepout_electronics`, and `keepout_wiring` along `+Y` (`75.5 / 25.5 mm` off the drum, `psu_cuts == 0`). `feeder_plate` cuts into `283 / 317 × 525 mm` FabLab halves or four hobby quarters **`<= 317 × 262.5 mm`** (`<= 400 × 300 mm`), with `90°` `215 × 215 mm` shelves unchanged.
+2. **Radial `+Y` `C4` (`c4_at = (203, 143.5)`, `c4_exit = -78°`, `chute_angle = -4°`):** CW-rotating `C4` ejects tangential `1×15` beams **nose-first radially** into Bin 1 (`landing_along_exit_tangent = 10.51 mm` vs `4.76 mm`, `beam_to_cheek_mm = 21.94 mm` vs `~1.4 mm`), cuts `C4` mouth blockage to **`20.7%`** (`Ø120.0 mm` vertical ball drop, `180° / 180°` yaw spans), and lengthens `C4` travel to **`258°`** (`C3 = 272°`, `barrel_to_c3_rim = 9.79 mm`, `51.5 mm` plate border). `C4_nema17` moves to **`+131°`** on the stock `141.4 mm` radius (`19.7 mm` from plate edge, `152.0 mm` from mouth).
+3. **Raised `front_height` & honest drop-cone payload:** `front_height` increases to **`50 / 50 / 50 mm`** (`desktop_3lvl`) and **`54 / 54 mm`** (`desktop_2lvl`), lifting total height to **`832 / 683 mm`** (loading `706 / 557 mm`) while keeping `chute_halves` at **`185.0 / 215.5 mm <= 220 mm`**. `bins.py:payload()` replaces the wall-hugging wedge with a 3D drop-zone cone (`repose_deg = 25°`), yielding **`0.68 / 0.48 / 0.36 L`** (`3lvl`) and **`0.73 / 0.39 L`** (`2lvl`), alongside flat-fill **`0.62 / 0.39 / 0.28 L`** and **`0.68 / 0.31 L`**.
+4. **Drive & stability headroom:** `NEMA 17 PG5` (`5.18:1`) delivers **`3.67× / 4.88×`** running margins (`23 / 21 mm` above Level-1 bins); tipping margins improve to **`245.0 / 241.6 mm`** (`53.7 / 65.4 N`).
+
 ## Conditions to move to `Accepted`
 
 1. CAD `v0.18` generates, checks, and renders both `desktop_2lvl` and `desktop_3lvl` presets cleanly (`bom.py` re-audited with realistic unit/pack pricing).

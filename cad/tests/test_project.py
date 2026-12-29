@@ -8,16 +8,16 @@ from itertools import product
 from math import acos, cos, degrees, hypot, radians, tan
 
 import pytest
-from build123d import Cone, Edge, GeomType, Location, Plane, Pos, Vector, Wire
+from build123d import Cone, Edge, GeomType, Location, Plane, Pos, Rot, Vector, Wire
 
 from machine import FLAPS, LEVELS, NAMES, cfg_of, of, solid, solids
 from tinysorter_cad import analysis as an
-from tinysorter_cad import chute, feeder, frame, layout, mini_helical as mini, zones
+from tinysorter_cad import feeder, frame, layout, mini_helical as mini, zones
 from tinysorter_cad.assembly import build_sorter
-from tinysorter_cad.bins import bin_solid, payload
+from tinysorter_cad.bins import bin_solid, flat_litres, low_from, payload
 from tinysorter_cad.channels import LENS, channel_center, exit_arc, travel
 from tinysorter_cad.core import MID, MIN, box, cyl, leaves, polygon, prism
-from tinysorter_cad.params import C3_TO_C4, STOCK_MOTOR, SorterConfig, polar
+from tinysorter_cad.params import C3_TO_C4, LEAN_IN, STOCK_MOTOR, SorterConfig, polar
 
 BEAM, PANEL, FRAME_5X7 = (119.2, 8.0, 7.4), (87.8, 39.8, 7.4), (56.0, 40.0, 7.4)  # of the contract, not taken from the model
 
@@ -63,19 +63,26 @@ def test_untouched_v2_channels_c3_c4_and_travel(drop):
     assert an.ball_passage(an.ball_path_discharge(cfg, 40), 40, channels)[0] == []
     lip = mini.lip(cfg)
     assert 99 < hypot(lip.X - c3.X, lip.Y - c3.Y) < 117 - 5  # over the outer groove
-    assert 270 <= travel(cfg, "C3", (lip.X, lip.Y)) <= 295 and 230 <= travel(cfg, "C4") <= 270  # long, but no piece is dropped near an exit
+    assert 260 <= travel(cfg, "C3", (lip.X, lip.Y)) <= 295 and 240 <= travel(cfg, "C4") <= 270  # long, but no piece is dropped near an exit
     # masts, motor of C4 and all of the helix stand well inside the plate
     on_plate = of(parts, "C4_nema17", "C3_camera_mast", "C4_camera_mast", "helical_", "roller_", "drive_pinion", "C3_stator", "C4_stator", "c3_column")
-    x0, x1 = cfg.frame_x
-    assert min(min(b[0] - x0, x1 - b[3], b[1] + cfg.frame_y, cfg.frame_y - b[4]) for _, b in ((s, (*s.bounding_box().min, *s.bounding_box().max)) for s in on_plate)) >= 15
+    (x0, x1), (y0, y1) = cfg.frame_x, cfg.frame_y
+    assert min(min(b[0] - x0, x1 - b[3], b[1] - y0, y1 - b[4]) for _, b in ((s, (*s.bounding_box().min, *s.bounding_box().max)) for s in on_plate)) >= 15
     # the motor of C3 hangs within the open stand under it, that of C4 stands on the plate as far out as the stock one, and off the hole
     (under,), (beside,), hole = of(parts, "C3_nema17"), of(parts, "C4_nema17"), prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top), 60)
     assert max(hypot(v.X - c3.X, v.Y - c3.Y) for v in under.vertices()) <= 80
     assert [round(v - cfg.feeder_plate_top, 6) for s in (under, beside) for v in (s.bounding_box().min.Z, s.bounding_box().max.Z)] == [drop - 40, drop, 0, 40]
     assert hypot(beside.center().X - c4.X, beside.center().Y - c4.Y) == pytest.approx(141.4) and beside.distance_to(hole) >= 5
-    # stock, it would stand over that hole
-    x, y = polar(STOCK_MOTOR[0], cfg.chute_angle + cfg.c4_exit + STOCK_MOTOR[1])
-    assert solid(cyl(21, 0, 900, c4.X + x, c4.Y + y)).distance_to(hole) == 0
+    # stock, part of it would stand over that hole, and that alone is in its way: it would be clear of C3, of all of the helix and of the edges of the plate
+    way = cfg.chute_angle + cfg.c4_exit + STOCK_MOTOR[1]
+    x, y = (c + d for c, d in zip((c4.X, c4.Y), polar(STOCK_MOTOR[0], way)))
+    stock, turning = solid(Pos(x, y, cfg.feeder_plate_top) * Rot(0, 0, way) * box(-21, 21, -21, 21, 0, 40)), Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location
+    helix = [*of(parts, "helical_nema17", "roller_", "drive_pinion"), *(solid(turning * s) for s in mini.barrel_sweep())]  # all that the barrel can touch
+    (_, _, over), = an.interferences([stock], [solid(hole)])
+    assert over >= 100 * 40  # 1 cm2
+    assert an.clearance_between([stock], [*helix, *of(parts, "C3_", "c3_column")])["distance_mm"] >= 10 and min(x - x0, x1 - x, y - y0, y1 - y) - 30 >= 15
+    # and nothing of the helix stands or hangs over the hole
+    assert an.interferences(helix, [solid(prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top), 400))]) == []
     assert an.interferences([s for s in others if s.kind != "helical_barrel"], channels) == []
     _cameras_see_their_rotors(cfg, parts)
 
@@ -123,17 +130,18 @@ def test_c4_exit_arc_100pct_in_mouth(cfg):
     for flap in (None, 1):
         around = [s for part_ in ("frame", "shaft_and_drive", "drum", "chute", "feeder") for s in solids(cfg, part_, flap=flap if part_ == "chute" else None)]
         assert an.interferences([through, probe], around) == []
-    # straight down from all of it there is flap 1 while that is at rest. Once it is open nothing is left but the end of the ramp, and then the floor of bin 1
+    # inward of the hinge flap 1 is under it while that is at rest, and beyond the hinge the shaft, where all of that goes as well. Once the flap is open, there is
+    # that, the end of the ramp, or the floor of bin 1
     (x0, _, x1, _), back = cfg.throat, Location((0, 0, 0), (0, 0, -cfg.chute_angle))
     b, low = probe.moved(back).bounding_box(), cfg.level_z(1) + cfg.cardboard + 1
     assert x0 < b.min.X and b.max.X < x1
     f = of(in_chute(cfg, "chute"), "flap_panel_1")[0].bounding_box()  # a flat panel square to the chute, so from above it is as large as its box
-    assert f.min.X < b.min.X and b.max.X < f.max.X and f.min.Y < b.min.Y and b.max.Y < f.max.Y
-    others, (cx, cy) = [*in_chute(cfg, "chute", flap=1), *in_chute(cfg, "drum", angle=cfg.index_deg(1))], cfg.c4_at
+    assert f.min.X < b.min.X and f.max.X == pytest.approx(cfg.hinge(1)[0] + 3) and b.max.X < cfg.chute_far and f.min.Y < b.min.Y and b.max.Y < f.max.Y
+    others, (cx, cy), (hx, hz), a1 = [*in_chute(cfg, "chute", flap=1), *in_chute(cfg, "drum", angle=cfg.index_deg(1))], cfg.c4_at, cfg.hinge(1), radians(cfg.flap_1_open)
     rods = []
     for r, a in product((103, 116.5), (-21, -10, 0, 10, 21)):
         x, y = (p + q for p, q in zip((cx, cy), polar(r, cfg.c4_exit + a)))
-        end = low if x < cfg.lip(1)[0] - 1 else cfg.ramp_z(1, x) + 2  # over the lip it comes down on that, and slides into the bin
+        end = low if x < cfg.lip(1)[0] - 1 else max(cfg.ramp_z(1, x), hz + 3 / cos(a1) + (x - hx) * tan(a1)) + 2  # on the lip or the flap it slides into the bin
         rods.append(solid(box(x - 0.2, x + 0.2, y - 0.2, y + 0.2, end, cfg.under_plate)))
     assert len(rods) == 10 and an.interferences(rods, others) == []
 
@@ -234,7 +242,7 @@ def _cheek(body, x, za, zb, xa, xb) -> float:
 def test_level_1_drops_into_bin_1_alone(cfg):
     """The way out over level 1 ends inside the walls of bin 1, whose width falls inwards: whatever leaves it, lands in that bin, also if the drum stops 1.5 deg off."""
     body, = of(in_chute(cfg, "chute"), "chute_body")
-    (xa, za), (xb, zb), (end, _) = chute.cheek_low(cfg)
+    (xa, za), (xb, zb), (end, _) = cfg.cheek_low
     spots = {x: _cheek(body, x, za, zb, xa, xb) for x in (xa + 0.1, *(xa + (end - xa) * k / 8 for k in range(1, 8)), end - 1)}  # the inner face of a cheek, on the solid
     for x, y in spots.items():  # it is a whole wall there, on both sides
         z = max(zb, za + (zb - za) * (x - xa) / (xb - xa)) + 0.5
@@ -304,7 +312,7 @@ def test_beam_1x15_gets_flat_into_bin_1_the_worst_ways(cfg):
         assert static.interferences(way) == [], an.format_clashes(way, machine)
         assert (probe.center() - way[-1].center()).length < 0.2
         assert static.interferences([probe]) == [] and static.interferences([probe.moved(Location((0, 0, -0.2)))])  # it lies on the floor
-        assert layout.beam_landing(cfg, turn) >= 3
+        assert layout.beam_landing(cfg, turn) >= (3 if turn == 90 else 10)
 
 
 def test_beam_1x15_fits_bin_1_at_every_angle():
@@ -371,12 +379,22 @@ def test_flat_yaw_checks_its_own_spots(monkeypatch):
 # Bin grading & capacities --------------------------------------------------------------
 
 def test_bin_counts_and_volumes(cfg):
+    """A full bin is a heap under the place where pieces drop, no wedge against its back wall; it holds more than one filled level to its rim."""
     want = {2: ((8, 16), 24, (0.55, 0.35)), 3: ((8, 12, 16), 36, (0.5, 0.35, 0.25))}[cfg.levels]
     assert (cfg.bin_counts, cfg.bin_count) == want[:2]
     drum = solids(cfg, "drum")
     for level, (n, litres) in enumerate(zip(cfg.bin_counts, want[2]), start=1):
         assert len([s for s in drum if s.label.startswith(f"bin_L{level}_")]) == n
-        assert payload(cfg, level).volume / 1e6 >= litres
+        heap, x, rim, high = payload(cfg, level), low_from(cfg, level), cfg.front_height(level) - 4, cfg.wall_height(level) - 8
+        assert heap.volume / 1e6 >= litres and an.is_valid(heap)
+        # its height along the middle, from a ray that comes down: highest between back wall and rim, and down from there both ways at 25 deg
+        middle, back = (x + cfg.bin_back_radius + 3) / 2, cfg.bin_back_radius + 4
+        tops = [200 - an.first_hits(heap, [((u, 0, 200), (u, 0, 0))])[0] for u in (back, middle, x)]
+        peak = rim + (x - middle) * tan(radians(25))
+        assert tops == pytest.approx([peak - (middle - back) * tan(radians(25)), min(peak, high), rim], abs=0.05)
+        assert heap.bounding_box().max.Z <= high + 1e-6 and rim + 3 < tops[1]
+        level_fill = solid(prism(cfg.bin_floor(n, 3), Plane.XY, rim - 3))
+        assert flat_litres(cfg, level) == pytest.approx(level_fill.volume / 1e6)
     for counts in ((8,), (8, 8), (16, 12, 8), (8, 10, 16), (6, 12, 16)):
         with pytest.raises(ValueError):
             SorterConfig(bin_counts=counts)
@@ -387,10 +405,10 @@ def test_bin_counts_and_volumes(cfg):
 def test_desktop_footprint_and_fabrication_envelopes(cfg):
     zone, bars = solids(cfg, "keepouts"), [s for s in solids(cfg) if s.mat == "extrusion"]
     sorter = build_sorter(cfg, 0.0)  # after `solids`, which poses the machine again
-    b, high = an.envelope(sorter), {2: 670, 3: 788}[cfg.levels]
-    assert b.size.X <= 640 and b.size.Y <= 500 and b.max.Z <= high and b.min.Z == pytest.approx(cfg.feet)
+    b, high = an.envelope(sorter), {2: 685, 3: 834}[cfg.levels]
+    assert b.size.X <= 610 and b.size.Y <= 525 and b.max.Z <= high and b.min.Z == pytest.approx(cfg.feet)
     inside = [s for s in zone if s.kind != "keepout_bin_pullout"]  # what is reserved does not widen the machine
-    assert all(s.bounding_box().min.X >= cfg.frame_x[0] - 1e-6 and s.bounding_box().max.X <= cfg.frame_x[1] and s.bounding_box().max.Y <= cfg.frame_y for s in inside)
+    assert all(s.bounding_box().min.X >= cfg.frame_x[0] - 1e-6 and s.bounding_box().max.X <= cfg.frame_x[1] and s.bounding_box().max.Y <= cfg.frame_y[1] + 1e-6 and s.bounding_box().min.Y >= cfg.frame_y[0] for s in inside)
     assert len(bars) == 4 + 4 + 5 + 1
     for s in bars:
         long = max(s.bounding_box().size)
@@ -402,7 +420,7 @@ def test_desktop_footprint_and_fabrication_envelopes(cfg):
         assert len(parts) == 2 * rows and all(max(size) <= bed[0] and sorted(size)[1] <= bed[1] for size in parts), parts
     assert cfg.drum_outer_radius <= 300  # a quarter of a shelf, cut between bins of all three levels, fits the small one too
     psu, = of(zone, "keepout_psu")
-    assert [round(v, 3) for v in psu.bounding_box().size] == [35, 67, 167 + 2 * 15]
+    assert [round(v, 3) for v in psu.bounding_box().size] == [67, 35, 167 + 2 * 15]
     assert an.psu_cuts(sorter) == 0
 
 
@@ -410,21 +428,21 @@ def test_desktop_footprint_and_fabrication_envelopes(cfg):
 
 def test_four_corner_posts_whole_beams_and_plate_border(cfg):
     """A post in every corner, full beams between them along both long sides, and a rectangular plate that is whole round the mouth."""
-    parts, x0 = solids(cfg), cfg.frame_x[0]
+    parts, (x0, x1), (y0, y1) = solids(cfg), cfg.frame_x, cfg.frame_y
     posts = [s.bounding_box() for s in of(parts, "post")]
-    assert sorted((round(b.center().X, 6), round(b.center().Y, 6)) for b in posts) == [(-275, -230), (-275, 230), (325, -230), (325, 230)]
-    assert {(b.min.Z, round(b.max.Z, 6)) for b in posts} == {(10, cfg.under_plate)} and cfg.under_plate <= {2: 363, 3: 481}[cfg.levels]
+    assert sorted((round(b.center().X, 6), round(b.center().Y, 6)) for b in posts) == [(-235, -230), (-235, 275), (345, -230), (345, 275)]
+    assert {(b.min.Z, round(b.max.Z, 6)) for b in posts} == {(10, cfg.under_plate)} and cfg.under_plate <= {2: 379, 3: 528}[cfg.levels]
     for kind in ("base_beam", "top_beam"):
-        assert sorted(round(s.volume / 400) for s in of(parts, kind)) == [440, 580, 580]
+        assert sorted(round(s.volume / 400) for s in of(parts, kind)) == [485, 560, 560]
     plate, = of(parts, "feeder_plate")
     deck = max(plate.faces().filter_by(Plane.XY), key=lambda f: f.center().Z)
     hole, = deck.inner_wires()
-    assert deck.without_holes().area == pytest.approx(620 * 480) and deck.outer_wire().distance_to(hole) >= 20 and len(hole.edges()) == 4
+    assert deck.without_holes().area == pytest.approx(600 * 525) and deck.outer_wire().distance_to(hole) >= 20 and len(hole.edges()) == 4
     assert (deck.without_holes().area - deck.area) / 100 >= 200
     body = of(parts, "chute_body", "flap_panel")
     assert an.clearance_between(body, [s for s in parts if s.mat == "extrusion"])["distance_mm"] >= 15
     # the drum clears every beam beside it
-    assert cfg.frame_half - 10 - cfg.drum_outer_radius >= 5 and -x0 - 20 - cfg.drum_outer_radius >= 5
+    assert min(-x0, x1, -y0, y1) - 20 - cfg.drum_outer_radius >= 5
     # both servos stand on the inner side of the chute, that of flap 1 right on its hinge
     servos = [s.moved(Location((0, 0, 0), (0, 0, -cfg.chute_angle))).bounding_box() for s in of(solids(cfg, "keepouts"), "keepout_servo")]
     assert len(servos) == cfg.levels - 1 and all(s.max.Y <= -cfg.chute_lower / 2 for s in servos)
@@ -471,9 +489,9 @@ def test_systemic_budget_motors_servos_torque_tipping(cfg):
     assert helix["litres_to_the_lip"] == pytest.approx(1.49, abs=0.01)
     props = an.mass_props(parts)
     tips, c = an.tipping(cfg, props, cfg.feeder_plate_top), props.cog
-    square = min(230 - abs(c.Y), 325 - c.X, c.X + 275)  # a foot in every corner
+    square = min(275 - c.Y, c.Y + 230, 345 - c.X, c.X + 235)  # a foot in every corner
     assert tips["edge_margin_mm"] == pytest.approx(square, abs=0.06) and square >= 210
-    assert an.tipping(cfg, an.MassProps(1.0, (320.0, 232.0, 0.0)), 1.0)["edge_margin_mm"] < 0 < an.tipping(cfg, an.MassProps(1.0, (320.0, 228.0, 0.0)), 1.0)["edge_margin_mm"]
+    assert an.tipping(cfg, an.MassProps(1.0, (340.0, 277.0, 0.0)), 1.0)["edge_margin_mm"] < 0 < an.tipping(cfg, an.MassProps(1.0, (340.0, 273.0, 0.0)), 1.0)["edge_margin_mm"]
     _cameras_see_their_rotors(cfg, parts)
 
 
@@ -482,9 +500,9 @@ def test_layout_checker_matches_cad(cfg):
     name, back = next(n for n in NAMES if cfg_of(n) is cfg), Location((0, 0, 0), (0, 0, -cfg.chute_angle))
     found = layout.check(name)
     assert found["ok"]
-    assert found["slack"].keys() >= {"c4_travel_min", "c4_travel_max", "c3_travel_min", "c3_travel_max", "exit_arc_margin", "vertical_ball", "beam_entry", "mouth_slope", "barrel_to_c3_rim", "plate_border", "c4_mouth_blocked", "helix_to_plate_edge"}
+    assert found["slack"].keys() >= {"c4_travel_min", "c4_travel_max", "c3_travel_min", "c3_travel_max", "exit_arc_margin", "vertical_ball", "beam_entry", "mouth_slope", "barrel_to_c3_rim", "plate_border", "c4_mouth_blocked", "helix_to_plate_edge", "beam_to_cheek", "beam_landing_along"}
     assert all(v >= 0 and v == round(v, 2) for v in found["slack"].values())
-    for number, slack in ((found["vertical_ball_under_c4_mm"]["diameter"] - 100, "vertical_ball"), (found["travel_deg"]["C4"] - 230, "c4_travel_min"), (found["plate_mm"]["border"] - 20, "plate_border")):
+    for number, slack in ((found["vertical_ball_under_c4_mm"]["diameter"] - 110, "vertical_ball"), (found["travel_deg"]["C4"] - 240, "c4_travel_min"), (found["plate_mm"]["border"] - 20, "plate_border")):
         assert found["slack"][slack] == pytest.approx(number, abs=0.0101)
     parts = {s.label: s for s in solids(cfg)}
     turned = {k: parts[k].moved(back) for k in ("feeder_plate", "flap_panel_1", "chute_body")}
@@ -538,14 +556,23 @@ def test_layout_checker_matches_cad(cfg):
     probes, bins = of(solids(cfg, "flow_probes"), "probe_beam_1x15_bin1"), of(solids(cfg, "drum", angle=cfg.index_deg(1)), "bin_45")
     near([found["beam_1x15_mm"][f"landing_{k}"] for k in ("along_exit_tangent", "across")],
          [an.clearance_between([p.moved(Location((0, 0, 12)))], bins)["distance_mm"] for p in probes])
+    # and both cheeks, by the flat inner faces of the body, from those beams on their whole way down past them
+    (a, _), rows = cfg.cheek_face, [z for _, z in cfg.cheek_low]
+    size = hypot(a, 1, LEAN_IN)
+    cheeks = [f for f in turned["chute_body"].faces() if f.geom_type == GeomType.PLANE and all(abs(p - q) < 1e-6 for p, q in zip((f.normal_at().X, abs(f.normal_at().Y), f.normal_at().Z), (a / size, 1 / size, LEAN_IN / size)))]
+    assert len(cheeks) == 2
+    for key, turn in zip(("beam_to_cheek_mm", "beam_to_cheek_across_mm"), cfg.beam_turns):
+        _, x, y, _ = cfg.beam_drop(turn)
+        falls = Pos(x, y, 0) * Rot(0, 0, turn) * box(-BEAM[0] / 2, BEAM[0] / 2, -4, 4, min(rows) - 5, max(rows) + 5)
+        near([found["beam_1x15_mm"][key]], [min(f.distance_to(falls) for f in cheeks)])
     swing = Edge.make_line((hx, 0, cfg.under_plate), (hx, 1, cfg.under_plate))
     long = max(hypot(v.X - hx, v.Z - hz) for v in parted[None].vertices())
     near([found["flap_1_mm"]["swing_to_plate"]], [swing.distance_to(Vector(hx, 0, hz)) - long])
     beams, posts = of(parts.values(), "top_beam"), [s for s in of(parts.values(), "post") if s.bounding_box().min.X > 0]
-    motor, edge_ = parts["C4_nema17"], cfg.frame_x + (-cfg.frame_y, cfg.frame_y)
+    motor, edge_ = parts["C4_nema17"], cfg.frame_x + cfg.frame_y
     near(list(found["plate_mm"].values())[3:5], [motor.moved(Location((0, 0, -20))).distance_to(solid(prism(frame.opening(cfg), Plane.XY, 900))), min(edge_[1] - motor.bounding_box().max.X, motor.bounding_box().min.X - edge_[0], edge_[3] - motor.bounding_box().max.Y, motor.bounding_box().min.Y - edge_[2])])
     near(list(found["plate_mm"].values())[:3], [deck.outer_wire().distance_to(edge), *(an.clearance_between(some, [parts["chute_body"]])["distance_mm"] for some in (beams, posts))])
-    assert found["vertical_ball_under_c4_mm"]["diameter"] >= 100
+    assert found["vertical_ball_under_c4_mm"]["diameter"] >= 110
     whole = [s.bounding_box() for k, s in parts.items() if k.startswith(("helical_", "roller_", "drive_pinion"))]  # with its motor, and its stand on the plate
     assert len(whole) == 7
     h, z = found["mini_helical_mm"], cfg.feeder_plate_top
@@ -569,9 +596,9 @@ def test_slack_is_negative_where_a_check_fails():
     """Every check is no more than the signs of its slacks: a worse layout shows both, whichever way it is worse."""
     base = cfg_of("desktop_3lvl")
     good = layout.check("desktop_3lvl")
-    worse = {"c4_exit": (-60.0, {"travel": "c4_travel_max"}), "chute_angle": (30.0, {"travel": "c4_travel_min"}), "chute_depth": (72.0, {"shaft_lets_balls_pass": "shaft_ball"}),
+    worse = {"c4_exit": (-92.0, {"travel": "c4_travel_max", "beam_enters_flat": "beam_entry"}), "chute_angle": (20.0, {"travel": "c4_travel_min"}), "chute_depth": (72.0, {"shaft_lets_balls_pass": "shaft_ball"}),
              "tip_cover": (4.0, {"flap_1_seals": "flap_1_rest_slit"}), "feet": (10.5, {"whole_mm_cuts": "whole_mm_cuts"}),
-             "frame_x": ((-285.0, 305.0), {"chute_in_frame": "chute_to_frame_x", "plate_holds_the_mouth": "plate_border", "helix_over_plate": "helix_to_plate_edge"}), "c4_at": ((110.0, 49.6), {"c4_leaves_the_mouth_free": "c4_mouth_blocked"}), "cheek_spare": (3.0, {"bin_1_is_easy_to_hit": "cheek_angle"})}
+             "frame_x": ((-245.0, 290.0), {"chute_in_frame": "chute_to_frame_x", "plate_holds_the_mouth": "plate_border", "channels_over_plate": "channels_to_plate_edge"}), "frame_y": ((-220.0, 285.0), {"helix_over_plate": "helix_to_plate_edge"}), "c4_at": ((203.0, 132.0), {"c4_leaves_the_mouth_free": "c4_mouth_blocked"}), "cheek_spare": (3.0, {"bin_1_is_easy_to_hit": "cheek_angle"})}
     for field, (value, expected) in worse.items():
         found = layout.check("worse", base.with_(**{field: value}))
         assert found["slack"].keys() == good["slack"].keys() and not found["ok"]

@@ -16,17 +16,17 @@ The highest point of the machine is the upper rim of the mouth of the helix, abo
 """
 
 from dataclasses import dataclass, replace
-from math import ceil, cos, degrees, radians, sin, sqrt, tan
+from math import ceil, cos, degrees, hypot, radians, sin, sqrt, tan
 
 BIN_COUNTS = (8, 12, 16)  # 45, 30 and 22.5 deg
 FACETS = {8: 2, 12: 1, 16: 1}  # flat pieces of the front wall of a bin
 # Height of the walls and of the front rim, by number of levels, top first. The rim is low so that a piece only has to pass over
 # that much; behind it LEGO heaps up at its angle of repose
-HEIGHTS = {2: ((98.0, 39.0), (85.0, 53.0)), 3: ((92.0, 34.0), (78.0, 34.0), (78.0, 35.0))}
+HEIGHTS = {2: ((98.0, 54.0), (85.0, 54.0)), 3: ((92.0, 50.0), (78.0, 50.0), (78.0, 50.0))}
 
 # Azimuth and elevation of the camera, in degrees, for the viewer and every render.
-# 90 deg looks from +Y (chute on left, electronics bay right), 0 deg from +X (chute side),
-# and Isometric (52, 22) shows the chute front-left, bins & electronics bay front-right, and mini-helical rising behind.
+# 90 deg looks from +Y (electronics bay in front, right of the middle; chute on the left), 0 deg from +X (chute side,
+# electronics bay on the right), and Isometric (52, 22) shows the chute front-left, the bay front-right, C4 over the chute, and the mini-helical rising behind.
 VIEW_ANGLES = {"Isometric": (52, 22), "Front": (90, 0), "Back": (-90, 0), "Side": (0, 0), "Top": (90, 89.9)}
 
 BEAM = (119.2, 8.0, 7.4)  # a 1 x 15 Technic beam
@@ -40,10 +40,10 @@ RIM, STATOR = 102.5, 117.0  # radius of the finned rotor, and of the inside of t
 LAMP = (178.0, 208.0)  # both ends of the camera ring, over the base of a channel
 # Radius of the motors from the axes of their channels, bearing from the exit, and how far their sides are turned from it. Both brackets are redesigns for this
 # machine; the stock one is 256 mm long, too big for the printer. It has the motor of every channel outside its stator, 141.4 mm from the axis and at -46.6 deg:
-# for C4 that is over the mouth of the chute. So C4 keeps that radius, and with it the stock pinion, idler and output gear, but has its motor on the free side of
-# the plate, near the electronics. That of C3 hangs between the columns, within 80 mm of the axis, from its underside down
+# for C4 that is partly over the mouth of the chute. So C4 keeps that radius, and with it the stock pinion, idler and output gear, but has its
+# motor in the free corner of the plate, at +X and +Y. That of C3 hangs between the columns, within 80 mm of the axis, from its underside down
 STOCK_MOTOR = 141.4, -46.6
-MOTOR_SPOTS = {"C3": (55.0, 180.0, 0.0), "C4": (STOCK_MOTOR[0], 165.0, 165.0)}
+MOTOR_SPOTS = {"C3": (55.0, 180.0, 0.0), "C4": (STOCK_MOTOR[0], 131.0, 131.0)}
 MASTS, MAST_RADIUS = {"C3": 180.0, "C4": 120.0}, 127.0  # bearing of the masts of the cameras in the machine, and how far out they stand
 
 # Barrel of the mini helix: length, bore, outside, and the cylinder round the tips of its gear ring
@@ -58,6 +58,9 @@ HELIX_LEGS = (((-15.0, 110.0), HELIX_REAR, 30.0), ((60.0, HELIX_AXES + 25.0), HE
 HELIX_BASE, HELIX_WING = (40.0, 12.0), (93.0, 12.0)  # half width and height of the base on the plate; lower end of the wing of the yoke, and what it has round the rollers
 
 NEMA17, NEMA17_LONG = 42.0, 40.0  # envelope of the motors of helix and channels
+LOW_FRONT = 6.0  # the walls of a bin are down to the height of its front rim this far inside the reach of a lip
+HOOD_OUT = 40.0  # how far the visor and both cheeks reach in over bin 1, beyond the lip
+LEAN_IN = 0.3  # how much either cheek of the way into bin 1 leans in, by its height: at the throat it is as wide as that, so that no ledge is left there
 RAMP = 3.8  # vertical thickness of a ramp: 3 mm square to it
 TONGUE = 7.4  # length of the sliding face of flap 2 beyond its hinge, over the root of the lip
 
@@ -77,7 +80,7 @@ class SorterConfig:
     journal_top: float = 34.0  # from the lower bearing to the lowest shelf
 
     # Chute, in its own frame
-    chute_angle: float = 5.0  # about the drum axis: with C4 pulled back over the drum, the mouth and both channels are then well inside the plate
+    chute_angle: float = -4.0  # about the drum axis: with C4 beside the mouth at +Y, both channels, the motor of C4 and the helix are then well inside the plate
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
     chute_lower: float = 50.0  # inside, over the 22.5 deg bins
@@ -104,8 +107,8 @@ class SorterConfig:
     # Frame
     ext: float = 20.0
     feet: float = 10.0  # air left under the frame for feet, which are not modelled
-    frame_half: float = 230.0  # centre line of the posts along Y
-    frame_x: tuple[float, float] = (-285.0, 335.0)  # both outer faces along X: beside the drum there is room for supply and electronics
+    frame_x: tuple[float, float] = (-245.0, 355.0)  # both outer faces along X
+    frame_y: tuple[float, float] = (-240.0, 285.0)  # and along Y: behind the drum, at +Y, there is room for supply and electronics
     gantry: float = 38.0  # x of the centre lines of the pair that carries motor and upper bearing; the feeder plate can be cut in two over one of them
     feeder_plate_thickness: float = 6.0
 
@@ -135,13 +138,13 @@ class SorterConfig:
     channel_od: float = 240.0
     channel_height: float = 69.0
     c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
-    c4_at: tuple[float, float] = (87.2, 47.6)  # axis of C4 in the frame of the chute: so far back that its exit is just over the inner edge of the throat
-    c4_exit: float = -20.0  # and the bearing of the middle of its exit there: its pieces fall inward of the hinge of flap 1, or on it, and a beam gets into bin 1 as it left C4
-    c3_bearing: float = 230.0  # from C4 to C3, in the machine: both channels stay over the plate
+    c4_at: tuple[float, float] = (203.0, 143.5)  # axis of C4 in the frame of the chute: beside the mouth, at +Y, with its exit over the middle of the throat
+    c4_exit: float = -78.0  # and the bearing of the middle of its exit there: it turns clockwise, so a long piece leaves nose first towards the axis of the drum, the way bin 1 points
+    c3_bearing: float = 176.0  # from C4 to C3, in the machine: both channels stay over the plate
 
     # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
-    # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps and the edges of the plate
-    helical_heading: float = 180.0
+    # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps, the mouth of the chute and the edges of the plate
+    helical_heading: float = 108.0
     helical_tilt: float = 30.0
     helical_lip_z: float = 172.0  # at the 80 mm drop; it goes up with C3
     helical_lip_radius: float = 106.0
@@ -259,7 +262,7 @@ class SorterConfig:
     def widths(self) -> list[tuple[float, float]]:
         """Inner half width of the chute by height, from the throat down: every step is a funnel of 48 deg or more."""
         w, last = self.half_width, self.levels
-        low = self.lip(1)[1] - self.lip_edge - 0.5  # just under the lip of level 1; from there on it narrows over the end of the next flap
+        low = self.lip(1)[1] - self.lip_edge - 1.5  # just under the lip of level 1; from there on it narrows over the end of the next flap
         out = [(self.throat[1], w(1)), (low, w(1)), (low - self.funnel * (w(1) - w(2)), w(2))]
         if last == 3:
             z = self.hinge(2)[1]
@@ -325,6 +328,31 @@ class SorterConfig:
         return x * tan(a) - (self.bin_gap / 2 + self.cardboard) / cos(a)
 
     @property
+    def cheek_low(self) -> list[tuple[float, float]]:
+        """Lower edge of both cheeks over bin 1 in (x, z), from the end of the visor to the lip: clear of the bins that pass below, whose walls rise inwards
+        from the height of the front rim."""
+        x0, x2, rim = self.lip(1)[0] - HOOD_OUT, self.lip(1)[0], self.level_z(1) + self.front_height(1) + self.rim_clearance
+        lean = cos(radians(self.bin_angle(1) / 2))  # rise of the walls of a bin towards the axis
+        high, x1 = 0.0, x2  # of the edge at x0 over the rim, and where it comes down to that. How far the cheek leans in depends on both, so they are found in turn
+
+        def over(x):  # the walls there, with that clearance square to them; between its ends the face is a little further in than `cheek_spare`
+            y = self.bin_inside(x) - self.cheek_spare - LEAN_IN * high * ((x2 - x) / (x2 - x0) - (x1 - x) / (x1 - x0))
+            return self.rim_clearance * (hypot(1, lean) - 1) + lean * (x2 - LOW_FRONT - hypot(x, y))
+
+        for _ in range(12):
+            x1 += over(x1) / lean
+            high = max(over(x) / (x1 - x) for x in (x0 + (x1 - x0) * k / 20 for k in range(19))) * (x1 - x0)  # straight, and over all that bulges up between
+        return [(x0, rim + high), (x1, rim), (x2, rim)]
+
+    @property
+    def cheek_face(self) -> tuple[float, float]:
+        """The flat inner face of the cheek at +Y is y = a * x + LEAN_IN * z + b: this is a and b. At its lower edge it is `cheek_spare` inside the wall of bin 1
+        at both ends, and a little more between them."""
+        (x0, z0), _, (x1, z1) = self.cheek_low
+        a = (self.bin_inside(x1) - self.bin_inside(x0)) / (x1 - x0) + LEAN_IN * (z0 - z1) / (x1 - x0)
+        return a, self.bin_inside(x1) - self.cheek_spare - a * x1 - LEAN_IN * z1
+
+    @property
     def beam_entry(self) -> tuple[float, float]:
         """Middle of a flat 1 x 15 beam that falls just outside C4, along the tangent at the middle of its exit, in the frame of the chute."""
         x, y = polar(self.channel_od / 2 + BEAM[1] / 2 + 0.5, self.c4_exit)
@@ -337,10 +365,12 @@ class SorterConfig:
 
     def beam_drop(self, turn: float) -> tuple[float, float, float, float]:
         """Of a flat beam, in the frame of the chute, that is never turned on its way to bin 1: x of its middle where it falls beside C4, and where it has slid just
-        over the lip and falls into the bin; its y all the way; and how far its corners reach out from its middle in X."""
-        (long, wide, _), a = BEAM, radians(turn)
+        over the lip and falls into the bin; its y all the way; and how far its corners reach out from its middle in X. The one that lies square across, as if it
+        had tumbled, falls down the middle of the chute, just clear of the stator with its nearer end."""
+        (long, wide, _), a, (cx, cy) = BEAM, radians(turn), self.c4_at
         out = (long * abs(cos(a)) + wide * abs(sin(a))) / 2
-        x, y = self.beam_entry if turn == self.beam_turns[0] else (self.c4_at[0] + self.channel_od / 2 + wide / 2 + 0.5, 0.0)
+        aside = cx + sqrt((self.channel_od / 2 + 0.5) ** 2 - max(0.0, abs(cy) - long / 2) ** 2) + wide / 2
+        x, y = self.beam_entry if turn == self.beam_turns[0] else (aside, 0.0)
         return x, self.lip(1)[0] - out - 1.0, y, out
 
     @property
@@ -351,10 +381,6 @@ class SorterConfig:
         """A point of the plan of the chute, in the machine."""
         c, s = cos(radians(self.chute_angle)), sin(radians(self.chute_angle))
         return x * c - y * s, x * s + y * c
-
-    @property
-    def frame_y(self) -> float:
-        return self.frame_half + self.ext / 2
 
     def channel_at(self, name: str) -> tuple[float, float, float]:
         """Axis of a channel in the machine, and the height of its underside over the feeder plate."""
@@ -380,12 +406,12 @@ class SorterConfig:
     def bars(self) -> list[tuple[str, tuple[float, float, float], str, float]]:
         """Name, start of the centre line, axis and length of every bar of the frame. The +X side, where the chute stands, has no beam between its
         posts: the feeder plate and the long beams hold them. A single beam at x = 0 carries the drum."""
-        (x0, x1), half, e = self.frame_x, self.frame_half, self.ext
-        low, high, side = self.feet + e / 2, self.under_plate - e / 2, 2 * half - e
-        out = [("post", (x, y, self.feet), "z", self.under_plate - self.feet) for x in (x0 + e / 2, x1 - e / 2) for y in (-half, half)]
+        (x0, x1), (y0, y1), e = self.frame_x, self.frame_y, self.ext
+        low, high, start, side, rows = self.feet + e / 2, self.under_plate - e / 2, y0 + e, y1 - y0 - 2 * e, (y0 + e / 2, y1 - e / 2)
+        out = [("post", (x, y, self.feet), "z", self.under_plate - self.feet) for x in (x0 + e / 2, x1 - e / 2) for y in rows]
         for name, z in (("base_beam", low), ("top_beam", high)):
-            out += [(name, (x0 + e, y, z), "x", x1 - x0 - 2 * e) for y in (-half, half)] + [(name, (x0 + e / 2, -side / 2, z), "y", side)]
-        return out + [("base_cross_beam", (0, -side / 2, low), "y", side), *(("gantry_beam", (s * self.gantry, -side / 2, high), "y", side) for s in (-1, 1))]
+            out += [(name, (x0 + e, y, z), "x", x1 - x0 - 2 * e) for y in rows] + [(name, (x0 + e / 2, start, z), "y", side)]
+        return out + [("base_cross_beam", (0, start, low), "y", side), *(("gantry_beam", (s * self.gantry, start, high), "y", side) for s in (-1, 1))]
 
     # Mini helix -------------------------------------------------------------------
 

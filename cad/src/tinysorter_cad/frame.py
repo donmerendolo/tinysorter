@@ -23,7 +23,7 @@ def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
 
 def feeder_plate(cfg: SorterConfig) -> Solid:
     low, high = cfg.under_plate, cfg.feeder_plate_top
-    slab = box(*cfg.frame_x, -cfg.frame_y, cfg.frame_y, low, high)
+    slab = box(*cfg.frame_x, *cfg.frame_y, low, high)
     return part(slab - prism(opening(cfg), Plane.XY.offset(low - 1), high - low + 2), "feeder_plate", "board")
 
 

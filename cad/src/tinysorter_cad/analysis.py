@@ -29,7 +29,7 @@ except ImportError:
 
 from . import mini_helical as mini
 from .assembly import build_sorter, machine_leaves, sub
-from .bins import bin_centers, bin_solid, payload
+from .bins import bin_centers, bin_solid, flat_litres, payload
 from .channels import channel_center, travel
 from .chute import split_z
 from .core import MATERIALS, box, child, leaves
@@ -735,7 +735,9 @@ def chute_halves(cfg: SorterConfig, sorter: Compound) -> list[tuple[float, float
 def plate_parts(cfg: SorterConfig, sorter: Compound, rows: int = 1) -> list[tuple[float, float, float]]:
     """Size of both halves of the feeder plate, when it is cut over a gantry beam, or of its four quarters if it is also cut along the middle: `rows` = 2."""
     plate = child(sub(sorter, "frame"), "feeder_plate")
-    return [_size(plate & box(*span, *row, 0, 800)) for span in ((-400, cfg.gantry), (cfg.gantry, 400)) for row in (((-300, 300),) if rows == 1 else ((-300, 0), (0, 300)))]
+    y0, y1 = cfg.frame_y
+    middle = (y0 + y1) / 2
+    return [_size(plate & box(*span, *row, 0, 800)) for span in ((-400, cfg.gantry), (cfg.gantry, 400)) for row in (((y0, y1),) if rows == 1 else ((y0, middle), (middle, y1)))]
 
 
 def beam_spare(cfg: SorterConfig, beam=BEAM) -> float:
@@ -1012,6 +1014,7 @@ def report(name: str, cfg: SorterConfig | None = None) -> dict:
         "chute_halves_mm": chute_halves(cfg, sorter), "barrel_mm": _size(mini.barrel()), "feeder_plate_halves_mm": plate_parts(cfg, sorter), "feeder_plate_quarters_mm": plate_parts(cfg, sorter, 2),
         "mass_modelled_kg": round(machine.mass, 2), "drum_kg": round(drum.mass, 2), "drum_loaded_kg": round((drum + lego).mass, 2),
         "bin_litres": {level: round(payload(cfg, level).volume / 1e6, 2) for level in range(1, cfg.levels + 1)},
+        "bin_flat_litres": {level: round(flat_litres(cfg, level), 2) for level in range(1, cfg.levels + 1)},
         "bearing_load_n": round(weight, 1), "bearing_margin": round(cfg.bearing_static_n / 2 / weight, 1),
         "inertia_empty_kg_m2": round(drum.inertia_z, 4), "inertia_loaded_kg_m2": round(inertia, 4), "drum_drive_180deg_3s": drum_drive(cfg, inertia),
         "beam_1x15_spare_mm": beam_spare(cfg), "helical_drive": gear_drive(cfg),

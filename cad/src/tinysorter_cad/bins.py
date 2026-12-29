@@ -3,13 +3,13 @@
 from functools import lru_cache
 from math import cos, radians, tan
 
-from build123d import Plane, Solid
+from build123d import Cone, Plane, Pos, Solid
 
-from .core import part, prism
-from .params import SorterConfig
+from .core import MID, MIN, part, prism
+from .layout import area
+from .params import LOW_FRONT, SorterConfig
 
 BIN_LABEL = {8: "bin_45deg", 12: "bin_30deg", 16: "bin_22p5deg"}
-LOW_FRONT = 6.0  # the walls are down to the height of the front rim this far inside the reach of a lip
 
 
 def bin_centers(cfg: SorterConfig, level: int) -> list[float]:
@@ -35,10 +35,15 @@ def bin_solid(cfg: SorterConfig, level: int) -> Solid:
 
 @lru_cache(maxsize=None)
 def payload(cfg: SorterConfig, level: int) -> Solid:
-    """LEGO in a full bin: 4 mm under the front rim, rising inwards at the angle of repose up to 8 mm under the walls."""
-    t, high, low = cfg.cardboard, cfg.wall_height(level) - 8, cfg.front_height(level) - 4
-    x = low_from(cfg, level)  # no higher than the rim where the side walls are low
-    top = x - (high - low) / tan(radians(cfg.repose_deg))
-    profile = [(300, t + 0.1), (300, low), (x, low)] + ([(top, high), (0, high)] if top > 0 else [(0, low + x * tan(radians(cfg.repose_deg)))]) + [(0, t + 0.1)]
-    heap = prism(cfg.bin_floor(cfg.bin_counts[level - 1], t + 0.1), Plane.XY, 200) & prism(profile, Plane.XZ, 300, both=True)
-    return heap.solids()[0]
+    """LEGO in a full bin: a cone at the angle of repose under the middle of where pieces drop, between the back wall and where the side walls come down. It is
+    as high as it can be while it stays 4 mm under the front rim from there on, and no higher than 8 mm under the walls."""
+    t, x, slope = cfg.cardboard, low_from(cfg, level), tan(radians(cfg.repose_deg))
+    middle = (x + cfg.bin_back_radius + t) / 2
+    peak = cfg.front_height(level) - 4 + (x - middle) * slope
+    inside = prism(cfg.bin_floor(cfg.bin_counts[level - 1], t + 0.1), Plane.XY.offset(t + 0.1), cfg.wall_height(level) - 8 - t - 0.1)
+    return (inside & Pos(middle, 0, 0) * Cone(peak / slope, 0, peak, align=(MID, MID, MIN))).solids()[0]
+
+
+def flat_litres(cfg: SorterConfig, level: int) -> float:
+    """What a bin holds when it is filled level, up to 4 mm under its front rim."""
+    return area(cfg.bin_floor(cfg.bin_counts[level - 1], cfg.cardboard)) * (cfg.front_height(level) - 4 - cfg.cardboard) / 1e6

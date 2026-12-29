@@ -201,30 +201,31 @@ def overview(name: str, path: Path) -> Path:
     cfg = PRESETS[name]
     sorter = build_sorter(cfg, open_flap=1)
     solids, bb = [*machine_leaves(sorter), *leaves(sub(sorter, "keepouts"))], envelope(sorter)
-    middle, tall = bb.center(), max(bb.size.Z, 560) * 1.3
+    middle, tall = bb.center(), max(bb.size.Z, 560) * 1.34
     views = [named(v, middle, tall * (1.08 if v == "Isometric" else 1)) for v in ("Isometric", "Front", "Side", "Top")]
     iso, front, side, top = shoot(solids, views)
-    (x0, x1), y, plate = cfg.frame_x, cfg.frame_y, cfg.feeder_plate_top
+    (x0, x1), (y0, y1), plate = cfg.frame_x, cfg.frame_y, cfg.feeder_plate_top
     v = views[1]  # +x is on the left here
-    dimension(front, v, (x1, y, 0), (x1, y, plate), f"{plate:.0f} plate", (-90, 0))
-    dimension(front, v, (x0, y, 0), (x0, y, bb.max.Z), f"{bb.max.Z:.0f}", (90, 0))
-    dimension(front, v, (x0, y, 0), (x1, y, 0), f"{x1 - x0:.0f} frame", (0, 45))
+    dimension(front, v, (x1, y1, 0), (x1, y1, plate), f"{plate:.0f} plate", (-90, 0))
+    dimension(front, v, (x0, y1, 0), (x0, y1, bb.max.Z), f"{bb.max.Z:.0f}", (90, 0))
+    dimension(front, v, (x0, y1, 0), (x1, y1, 0), f"{x1 - x0:.0f} frame", (0, 45))
     r = cfg.drum_outer_radius
     dimension(front, v, (-r, 0, 0), (r, 0, 0), f"\u00d8{2 * r:.0f} drum", (0, 90))
     v = views[2]
-    dimension(side, v, (0, -y, 0), (0, y, 0), f"{2 * y:.0f} frame", (0, 45))
+    dimension(side, v, (0, y0, 0), (0, y1, 0), f"{y1 - y0:.0f} frame", (0, 45))
     for level in range(1, cfg.levels + 1):
         z = cfg.level_z(level)
-        dimension(side, v, (0, -y, z), (0, -y, z + cfg.wall_height(level)), f"level {level}: {cfg.bin_counts[level - 1]} bins", (-120, 0))
+        dimension(side, v, (0, y0, z), (0, y0, z + cfg.wall_height(level)), f"level {level}: {cfg.bin_counts[level - 1]} bins", (-120, 0))
     v = views[3]
-    dimension(top, v, (x0, y, 0), (x1, y, 0), f"{x1 - x0:.0f}", (0, 45))
-    dimension(top, v, (x0, -y, 0), (x0, y, 0), f"{2 * y:.0f}", (60, 0))
-    zones = {z_.label: z_.bounding_box().center() for z_ in leaves(sub(sorter, "keepouts"))}
-    for image, v, label, shift, at in ((iso, views[0], "keepout_electronics", (0, 0, 0), (1030, 830)), (iso, views[0], "keepout_wiring", (0, 0, 95), (1030, 130)),
-                                       (side, views[2], f"keepout_servo_{cfg.levels - 1}", (0, 0, 10), (190, 60)), (iso, views[0], "keepout_bin_pullout", (70, -60, 60), (190, 110)),
+    dimension(top, v, (x0, y1, 0), (x1, y1, 0), f"{x1 - x0:.0f}", (0, 45))
+    dimension(top, v, (x0, y0, 0), (x0, y1, 0), f"{y1 - y0:.0f}", (60, 0))
+    boxes = {z_.label: z_.bounding_box() for z_ in leaves(sub(sorter, "keepouts"))}
+    wires, pull = (boxes[k].size for k in ("keepout_wiring", "keepout_bin_pullout"))
+    for image, v, label, shift, at in ((iso, views[0], "keepout_electronics", (0, 0, 0), (1030, 830)), (iso, views[0], "keepout_wiring", (0, 0, wires.Z / 2 - 20), (1030, 130)),
+                                       (side, views[2], f"keepout_servo_{cfg.levels - 1}", (0, 0, 10), (190, 60)), (iso, views[0], "keepout_bin_pullout", (pull.X / 2, 20 - pull.Y / 2, 0), (190, 110)),
                                        (side, views[2], "keepout_psu", (0, -10, -88), (190, 950))):
-        callout(image, v, tuple(zones[label] + Vector(*shift)), label, at)
-    tiles = [("Isometric, flap 1 open, with the keep-outs", iso), ("Front (from +Y): chute left, electronics bay right", front), ("Side (from +X): chute side", side), ("Top", top)]
+        callout(image, v, tuple(boxes[label].center() + Vector(*shift)), label, at)
+    tiles = [("Isometric, flap 1 open, with the keep-outs", iso), ("Front (from +Y): electronics bay before the drum, chute left", front), ("Side (from +X): chute before the drum, electronics bay right", side), ("Top", top)]
     return sheet(f"tinysorter {name}: {cfg.levels} levels, {cfg.bin_count} bins  (mm)", tiles, path)
 
 
@@ -294,14 +295,15 @@ def detail_feeder(path: Path) -> Path:
     def at(x, y, z):  # along the barrel; x is up
         return tuple((tilted * Pos(x, y, z)).position)
 
-    v1, v2 = named("Isometric", (10, 0, top + 140), 620), named("Top", (10, 0, top), 560)
+    x, y = sum(cfg.frame_x) / 2, sum(cfg.frame_y) / 2
+    v1, v2 = named("Isometric", (x, y, top + 120), 700), named("Top", (x, y, top), 600)
     all_, above = shoot([*feeder, *plate, *near(leaves(sorter), "keepout_wiring")], [v1, v2])
     c3, c4 = (channel_center(cfg, n) + Vector(0, 0, top) for n in ("C3", "C4"))
     callout(all_, v1, at(mini.INNER, 0, mini.LENGTH), "mini_helical: fill here", (250, 90))
-    callout(all_, v1, tuple(c4 + Vector(0, 119, 40)), "C4, on the plate", (960, 900))
+    callout(all_, v1, tuple(c4 + Vector(0, 119, 40)), "C4, on the plate", (850, 930))
     callout(all_, v1, tuple(c3 + Vector(0, 119, 30)), f"C3, {cfg.c3_drop:.0f} higher", (1040, 180))
     dimension(above, v2, tuple(c3), tuple(c4), f"{(Vector(c3.X, c3.Y) - Vector(c4.X, c4.Y)).length:.1f}")
-    callout(above, v2, (*cfg.from_chute((cfg.chute_near + cfg.chute_far) / 2, 0), top), f"C4 drops into the chute,\nturned by {cfg.chute_angle:g}\u00b0", (260, 930))
+    callout(above, v2, (*cfg.from_chute(cfg.chute_far - 30, -40), top), f"C4 drops into the chute,\nturned by {cfg.chute_angle:g}\u00b0", (250, 130))
 
     half = here * box(-600, 300, cfg.helical_lip_side, 400, -10, 420)  # cut along the barrel
     v = View(at(0, 0, mini.LENGTH / 2), turn - 90, 0, 330)

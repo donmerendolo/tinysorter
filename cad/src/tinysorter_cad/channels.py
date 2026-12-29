@@ -13,9 +13,9 @@ from .params import EXIT, LAMP, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_
 
 NAMES = ("C3", "C4")
 # The wall of the V2 stator has 11 dovetail grooves outside, every 25.7 deg from 28.4 to 285.5 deg from the exit: the columns of C3 stand at three of them,
-# clear of C4 and the helix and as evenly spread as these allow
+# clear of C4, the helix and the mast, and as evenly spread as these allow
 GROOVES = tuple(28.4 + 360 / 14 * k for k in range(11))
-COLUMNS = GROOVES[1], GROOVES[6], GROOVES[10]
+COLUMNS = GROOVES[1], GROOVES[5], GROOVES[10]
 COLUMN_RADIUS = 109.5
 LENS = 186.0  # height of the lens of a camera over the base of its channel
 

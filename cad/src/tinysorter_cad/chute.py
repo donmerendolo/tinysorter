@@ -11,13 +11,11 @@ from math import cos, hypot, radians, sin, tan
 
 from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint, Rot, Solid
 
-from .bins import LOW_FRONT
 from .core import box, cyl, group, part, prism
-from .params import RAMP, TONGUE, SorterConfig
+from .params import BEAM, LEAN_IN, RAMP, TONGUE, SorterConfig
 
 SWEEP = 0.35  # the root of a lip is cut back that much from the way of the tongue of its flap
-HOOD, HOOD_OUT = 2.4, 40.0  # thickness of the visor over bin 1 at its end, and how far that is over the bin, beyond the lip
-LEAN_IN = 0.3  # how much either cheek of the way into bin 1 leans in, by its height: at the throat it is as wide as that, so that no ledge is left there
+HOOD = 2.4  # thickness of the visor over bin 1 at its end
 TIP_ROOM = 1.8  # between the resting tip of flap 1 and the root of the visor
 
 
@@ -70,40 +68,29 @@ def _sill(cfg: SorterConfig, level: int) -> Solid:
     return _side(points) - room
 
 
-def cheek_low(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Lower edge of both cheeks over bin 1 in (x, z), from the end of the visor to the lip: clear of the bins that pass below, whose walls rise inwards
-    from the height of the front rim."""
-    x0, x2, rim = cfg.lip(1)[0] - HOOD_OUT, cfg.lip(1)[0], cfg.level_z(1) + cfg.front_height(1) + cfg.rim_clearance
-    lean = cos(radians(cfg.bin_angle(1) / 2))  # rise of the walls of a bin towards the axis
-
-    def over(x):  # the walls there, with that clearance square to them
-        return cfg.rim_clearance * (hypot(1, lean) - 1) + lean * (x2 - LOW_FRONT - hypot(x, cfg.bin_inside(x) - cfg.cheek_spare))
-
-    x1 = x0 + over(x0) * (x2 - 2 - x0) / (over(x0) - over(x2 - 2))  # straight on to where it comes down to the rim
-    return [(x0, rim + over(x0)), (x1, rim), (x2, rim)]
-
-
 def _beyond_bin(cfg: SorterConfig, wall: float) -> Compound:
     """What lies beyond both cheeks, to cut away: at their lower edge they end inside the walls of bin 1, whose width falls inwards, by `cheek_spare` at both
     ends and a little more between them. They open so fast with height that flap 1 has all of its width at rest."""
-    (x0, z0), _, (x1, z1) = cheek_low(cfg)
-    along = (cfg.bin_inside(x1) - cfg.bin_inside(x0)) / (x1 - x0) + LEAN_IN * (z0 - z1) / (x1 - x0)
-    y = cfg.bin_inside(x1) - cfg.cheek_spare - along * x1 - LEAN_IN * z1 + wall * hypot(1, along, LEAN_IN)  # of that plane at x = z = 0
-    left, right = (box(0, cfg.chute_near, min(0, 200 * s), max(0, 200 * s), z1 - 10, cfg.throat[1])
+    along, y = cfg.cheek_face
+    y += wall * hypot(1, along, LEAN_IN)  # of that plane at x = z = 0
+    left, right = (box(0, cfg.chute_near, min(0, 200 * s), max(0, 200 * s), cfg.cheek_low[-1][1] - 10, cfg.throat[1])
                    & Plane(origin=(0, s * y, 0), z_dir=(-along, s, -LEAN_IN)) * box(-900, 900, -900, 900, 0, 900) for s in (-1, 1))
     return left + right
 
 
 def hood_low(cfg: SorterConfig, x: float) -> float:
-    """Underside of the visor: along the ramp of level 1, just over the largest ball."""
-    return cfg.ramp_z(1, x) + 1.0 + (cfg.ball_upper + 1.8) / cos(radians(cfg.ramp_deg))
+    """Underside of the visor: along the ramp of level 1, just over the largest ball, and over the nose of a flat 1 x 15 beam that comes in as it left C4 and
+    still lies with its other end on the open flap 1."""
+    (hx, hz), a, long = cfg.hinge(1), radians(cfg.flap_1_open), 2 * cfg.beam_drop(cfg.beam_turns[0])[3]
+    beam = hz + cfg.flap_barrel / cos(a) + (x + long - hx) * tan(a) + BEAM[2] + 1.5
+    return max(beam, cfg.ramp_z(1, x) + 1.0 + (cfg.ball_upper + 1.8) / cos(radians(cfg.ramp_deg)))
 
 
 def chute_body(cfg: SorterConfig) -> Solid:
     """The visor over the way out of level 1 is part of it: what bounces off the ramp stays over its bin, and it covers the resting tip of flap 1 from below."""
     near, t, top, last, k = cfg.chute_near, cfg.chute_wall, cfg.under_plate, cfg.levels, cfg.funnel
     wide, (lip_x, lip_z), (x0, z0, _, _), (inside_foot, outside_foot) = cfg.chute_far, cfg.lip(last), cfg.throat, cfg.foot
-    skin, cheek = t * hypot(1, 1 / k), cheek_low(cfg)
+    skin, cheek = t * hypot(1, 1 / k), cfg.cheek_low
     end, root = cheek[0][0], cfg.hinge(1)[0] - cfg.flap_1_length * cos(radians(cfg.flap_1_rest)) - TIP_ROOM  # of the visor
     # its outline from the side, from the inner end of the mouth down past the visor and every lip to the foot, and up along the flat outer wall
     edge = [(x0 - skin - (top - z0) / k, top), (x0 - skin - 2 / k, z0 + 2), (end, hood_low(cfg, end) + HOOD / cos(radians(cfg.ramp_deg))), *cheek]

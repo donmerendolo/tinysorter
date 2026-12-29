@@ -11,7 +11,7 @@ Rules and engineering contracts for AI agents working in this repository.
 
 ## 2. Active phase & non-negotiable CAD rules
 
-- **Active phase:** **`Phase 1 — Schematic Concept & Design Couplings (v0.24)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
+- **Active phase:** **`Phase 1 — Schematic Concept & Design Couplings (v0.25)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
 - **Phase-1 modeling scope:** Model ONLY functional envelopes, kinematics, translucent `keepouts` (`psu`, `electronics`, `wiring`, `servos`, `bin_pullout`), and `flow_probes` (`C4` exit arc, `1×15` beam, `Ø64`/`Ø40` balls). **Zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.** Defer all Phase-2/3 ideas to [`docs/backlog.md`](docs/backlog.md) until an explicit human + orchestrator phase gate.
 
 Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md) (given rules) and [`docs/design-couplings.md`](docs/design-couplings.md) (inherent couplings discovered while designing, revised whenever reframed).
@@ -29,7 +29,7 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 - **Two-tier test suite (`v0.20+`):**
   - `cad/tests/test_invariants.py` — project-agnostic geometric/kinematic invariants (overlaps, keep-out respect, sweeps, clearances, negative guardrails, export/viewer checks).
   - `cad/tests/test_project.py` — project-specific checks covering `tinysorter`'s given rules and testable consequences of [`docs/design-couplings.md`](docs/design-couplings.md) (no forced 1:1 coupling-to-test mapping).
-- **Speed budget:** Keep the median of 3 solo warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) runs under **`10 s`** **`pytest`-reported execution time** (currently `~7.7–7.8 s`, excluding cold Python/`build123d` process startup overhead) with **`0` warnings** (`DeprecationWarning` is fatal).
+- **Speed budget:** Keep the median of 3 solo warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) runs under **`10 s`** **`pytest`-reported execution time** (currently `~9.1 s` median, excluding cold Python/`build123d` process startup overhead) with **`0` warnings** (`DeprecationWarning` is fatal).
 - **Build cache (`cad/tests/conftest.py`):** Preserve the compact `BinTools` shared-`TShape` SHA-256 build cache keyed on geometry source files (bypassed by `--no-build-cache` or `--cache-clear`). Never disk-cache `analysis.py` verdicts without keying on `analysis.py`.
 - **Fast checkers (`cad/src/tinysorter_cad/analysis.py`):** Preserve the fast-prefilter + exact-OCCT-confirmation architecture:
   - `manifold3d` dev-only interference prefilter confirmed by OCCT `common_volume` (must work when `an._m3d = None`).

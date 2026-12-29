@@ -8,7 +8,7 @@ from math import atan, atan2, cos, degrees, floor, hypot, inf, radians, sin, sqr
 
 from .params import (
     BEAM, EXIT, HELIX_AXES, HELIX_BASE, HELIX_BODY, HELIX_CONTACT, HELIX_INNER, HELIX_LEGS, HELIX_LENGTH, HELIX_PINION, HELIX_REAR, HELIX_RING, HELIX_RING_Z,
-    HELIX_ROLLER, HELIX_TRACK, HELIX_WING, HELIX_YOKE, FRAME_5X7, LAMP, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, PANEL, PRESETS, RIM, STATOR,
+    HELIX_ROLLER, HELIX_TRACK, HELIX_WING, HELIX_YOKE, FRAME_5X7, LAMP, LEAN_IN, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, PANEL, PRESETS, RIM, STATOR,
     SorterConfig, polar,
 )
 
@@ -94,7 +94,7 @@ def _vertical_ball(plan: tuple) -> tuple[float, tuple[float, float]]:
 
 def mouth_blocked(cfg: SorterConfig) -> float:
     """Share of the hole in the plate, in percent, that lies under C4: under its rotor, and under its stator but for the gap at the exit."""
-    (cx, cy), edges, area, step = cfg.c4_at, _edges(cfg.mouth), 0.0, 0.5
+    (cx, cy), edges, blocked, step = cfg.c4_at, _edges(cfg.mouth), 0.0, 0.5
     for k in range(round(360 / step)):  # what is in the hole of every thin sector round C4
         turn = (k + 0.5) * step
         (c, s), near, far = polar(1, turn), 0.0, RIM if abs((turn - cfg.c4_exit + 180) % 360 - 180) < EXIT else cfg.channel_od / 2
@@ -106,11 +106,12 @@ def mouth_blocked(cfg: SorterConfig) -> float:
                 far = min(far, left / slope)
             else:
                 near = max(near, left / slope)
-        area += max(0.0, far * abs(far) - near * near) / 2 * radians(step)
-    return 100 * area / _area(cfg.mouth)
+        blocked += max(0.0, far * abs(far) - near * near) / 2 * radians(step)
+    return 100 * blocked / area(cfg.mouth)
 
 
-def _area(corners: Outline) -> float:
+def area(corners: Outline) -> float:
+    """Inside of an outline."""
     return sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(corners, [*corners[1:], corners[0]])) / 2
 
 
@@ -281,6 +282,16 @@ def beam_landing(cfg: SorterConfig, turn: float) -> float:
                for nx, ny, far in _edges(cfg.bin_floor(cfg.bin_counts[0], cfg.cardboard)))
 
 
+def beam_to_cheek(cfg: SorterConfig, turn: float) -> float:
+    """From the same beam, as it falls over the lip, to the nearer cheek of the chute. The cheeks open upwards, so what counts is their lower edge."""
+    (long, wide, _), (_, x, y, _), c, s, (a, b) = BEAM, cfg.beam_drop(turn), cos(radians(turn)), sin(radians(turn)), cfg.cheek_face
+    beam = [(x + i * long / 2 * c - k * wide / 2 * s, y + i * long / 2 * s + k * wide / 2 * c) for i, k in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+    edge = [(u, a * u + LEAN_IN * z + b) for u, z in cfg.cheek_low]
+    if any(abs(v) >= a * u + LEAN_IN * cfg.cheek_low[-1][1] + b for u, v in beam if u >= edge[0][0]):
+        return 0.0
+    return min(gap(beam, [(p, way * q), (u, way * v)]) for way in (-1, 1) for (p, q), (u, v) in zip(edge, edge[1:]))
+
+
 def beam_bin_spare(cfg: SorterConfig) -> float:
     """Free length of the floor of a bin of level 1 beyond a 1 x 15 beam that lies flat in it and points at the axis."""
     return cfg.front_wall(1, BEAM[1] / 2) - cfg.bin_back_radius - cfg.cardboard - BEAM[0]
@@ -303,11 +314,13 @@ def outer_face(cfg: SorterConfig) -> Outline:
 
 
 def plate_edges(cfg: SorterConfig) -> tuple[float, float, float]:
-    """Least width of plate left round the hole, and distances from the outside of the chute to the top beam at +Y and to the posts at +X."""
-    (x0, x1), e, y = cfg.frame_x, cfg.ext, cfg.frame_half - cfg.ext / 2
-    border = min(min(px - x0, x1 - px, cfg.frame_y - abs(py)) for px, py in (cfg.from_chute(*p) for p in cfg.mouth))
-    posts = [[(x1 - e, low), (x1, low), (x1, low + e), (x1 - e, low + e)] for low in (-y - e, y)]
-    to_beam = y - cfg.from_chute(cfg.throat[2] + cfg.chute_wall, cfg.half_width(1) + cfg.chute_wall)[1]
+    """Least width of plate left round the hole, and distances from the outside of the chute to the nearer one of the long top beams and to the posts at +X."""
+    (x0, x1), (y0, y1), e = cfg.frame_x, cfg.frame_y, cfg.ext
+    border = min(margins(bounds([cfg.from_chute(*p) for p in cfg.mouth]), (x0, x1, y0, y1)))
+    posts = [[(x1 - e, low), (x1, low), (x1, low + e), (x1 - e, low + e)] for low in (y0, y1 - e)]
+    near = cfg.mouth[0][0] - cfg.chute_wall * hypot(1, 1 / cfg.funnel)  # outside of the inner wall at the plate
+    sides = [y for _, y in (*outer_face(cfg), *(cfg.from_chute(near, s * (cfg.half_width(1) + cfg.chute_wall)) for s in (-1, 1)))]
+    to_beam = min(min(sides) - y0 - e, y1 - e - max(sides))
     return border, to_beam, min(gap(post, outer_face(cfg)) for post in posts)
 
 
@@ -372,7 +385,8 @@ def helix_bounds(cfg: SorterConfig) -> tuple[float, float, float, float, float, 
 def envelope(cfg: SorterConfig) -> tuple[float, float, float]:
     """Over all, from the desk up; the frame and the plate, unless the turned chute stands out."""
     corners, top = outer_face(cfg), cfg.feeder_plate_top + max(cfg.c3_drop + LAMP[1], helix_bounds(cfg)[5])
-    return max(cfg.frame_x[1], *(x for x, _ in corners)) - cfg.frame_x[0], 2 * max(cfg.frame_y, *(abs(y) for _, y in corners)), top
+    x0, x1, y0, y1 = bounds([*corners, *zip(cfg.frame_x, cfg.frame_y)])
+    return x1 - x0, y1 - y0, top
 
 
 def check(name: str, cfg: SorterConfig | None = None) -> dict:
@@ -381,14 +395,14 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
     arc, hole, helix = exit_arc_bounds(cfg), bounds(cfg.mouth), helix_bounds(cfg)
     ball, at = vertical_ball(cfg)
     beam, arc_margin, travel, rim, spare = beam_entry_margins(cfg), exit_arc_margin(cfg), travel_deg(cfg), barrel_to_c3_rim(cfg), beam_bin_spare(cfg)
-    plate, slope = (*cfg.frame_x, -cfg.frame_y, cfg.frame_y), degrees(atan(cfg.funnel))
+    plate, slope = (*cfg.frame_x, *cfg.frame_y), degrees(atan(cfg.funnel))
     cuts = Counter((kind, round(length, 6)) for kind, _, _, length in [*cfg.bars, ("shaft_2020", None, "z", cfg.shaft_z[1] - cfg.shaft_z[0])])
     size, (border, to_beam, to_post), flap = envelope(cfg), plate_edges(cfg), flap_1(cfg)
-    area = _area(cfg.mouth) / 100
+    hole_area = area(cfg.mouth) / 100
     (low, high, room, _), (panel_low, panel_high, panel_room, _) = flat_yaw(cfg, BEAM), flat_yaw(cfg, PANEL)
     sweep, r = cfg.under_plate - cfg.hinge(1)[1] - cfg.flap_1_length, cfg.channel_od / 2
     yaws = {yaw: bin_room(cfg, BEAM, yaw)[0] for yaw in range(0, 91, 5)}
-    landing = [beam_landing(cfg, turn) for turn in cfg.beam_turns]
+    landing, to_cheek = ([f(cfg, turn) for turn in cfg.beam_turns] for f in (beam_landing, beam_to_cheek))
     worst, shaft, cheek = min(yaws, key=yaws.get), shaft_ball(cfg), cheek_slack(cfg)
     channels, masts, motor = inf, inf, motor_outline(cfg, "C4")
     for name_ in ("C3", "C4"):
@@ -403,13 +417,13 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
 
     limits = {
         "exit_arc_in_opening": {"exit_arc_margin": arc_margin - 10, "exit_arc_over_throat": min(arc[0] - cfg.throat[0], cfg.throat[2] - arc[1])},
-        "ball_drops_from_c4": {"vertical_ball": ball - 100},
-        "beam_enters_flat": {"beam_entry": min(beam) - 4, "beam_yaw_span": high - low - 140},
+        "ball_drops_from_c4": {"vertical_ball": ball - 110},
+        "beam_enters_flat": {"beam_entry": min(beam) - 5, "beam_yaw_span": high - low - 150},
         "panel_enters_flat": {"panel_yaw_span": panel_high - panel_low - 150},
-        "beam_lies_flat_in_l1": {"beam_bin_spare": spare - 15, "beam_bin_any_yaw": yaws[worst] - 5} | ({"frame_5x7_l2_any_yaw": min(panel_l2.values()) - 1} if panel_l2 else {}),
-        "beam_lands_in_bin_1": {"beam_landing": min(landing) - 3},
+        "beam_lies_flat_in_l1": {"beam_bin_spare": spare - 15, "beam_bin_any_yaw": yaws[worst] - 5} | ({"frame_5x7_l2_any_yaw": min(panel_l2.values()) - 4} if panel_l2 else {}),
+        "beam_lands_in_bin_1": {"beam_landing_along": landing[0] - 10, "beam_landing_across": landing[1] - 3, "beam_to_cheek": to_cheek[0] - 20, "beam_to_cheek_across": to_cheek[1] - 3},
         "c4_leaves_the_mouth_free": {"c4_mouth_blocked": 25 - blocked, "c4_motor_to_mouth": to_motor - 5},
-        "mouth_is_steep_and_wide": {"mouth_slope": slope - 48, "mouth_area": area - 170},
+        "mouth_is_steep_and_wide": {"mouth_slope": slope - 48, "mouth_area": hole_area - 170},
         "flap_1_is_steep": {"flap_1_rest_slope": cfg.flap_1_rest - 48, "flap_1_open_slope": cfg.flap_1_open - 38},
         "flap_1_seals": {f"flap_1_{k}_slit": 2.5 - slit for k, (_, slit) in flap.items()},
         "flap_1_lets_balls_pass": {f"flap_1_{k}_ball": size_ - cfg.ball_upper for k, (size_, _) in flap.items()},
@@ -417,13 +431,13 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "bin_1_is_easy_to_hit": {"cheek_angle": cheek - 1.5},
         "flap_1_swings_under_plate": {"flap_1_swing": sweep - 1},
         "plate_holds_the_mouth": {"plate_border": border - 20, "mouth_to_top_beam": to_beam - 15, "mouth_to_post": to_post - 20},
-        "chute_in_frame": {"chute_to_frame_x": cfg.frame_x[1] - outer_face(cfg)[0][0]},
+        "chute_in_frame": {"chute_to_frame_x": cfg.frame_x[1] - max(x for x, _ in outer_face(cfg))},
         "channels_over_plate": {"channels_to_plate_edge": channels - 15, "c4_motor_to_plate_edge": min(margins(bounds(motor), plate)) - 15, "masts_to_plate_edge": masts - 15},
         "helix_over_plate": {"helix_to_plate_edge": min(margins(helix[:4], plate)) - 15},
         "helix_clears_c3": {"barrel_to_c3_rim": rim - 5},
-        "travel": {"c3_travel_min": travel["C3"] - 270, "c3_travel_max": 295 - travel["C3"], "c4_travel_min": travel["C4"] - 230, "c4_travel_max": 270 - travel["C4"]},
+        "travel": {"c3_travel_min": travel["C3"] - 260, "c3_travel_max": 295 - travel["C3"], "c4_travel_min": travel["C4"] - 240, "c4_travel_max": 270 - travel["C4"]},
         "whole_mm_cuts": {"whole_mm_cuts": -max(abs(length - round(length)) for _, length in cuts)},
-        "footprint": {"footprint_x": 640 - size[0], "footprint_y": 500 - size[1], "plate_height": (490 if cfg.levels == 3 else 375) - cfg.under_plate},
+        "footprint": {"footprint_x": 610 - size[0], "footprint_y": 525 - size[1], "plate_height": (530 if cfg.levels == 3 else 380) - cfg.under_plate},
     }
     # rounded down, so that whatever is under its limit shows; what the last bit of a float is short by does not count
     limits = {k: {name_: floor(v * 100 + 1e-6) / 100 for name_, v in some.items()} for k, some in limits.items()}
@@ -435,14 +449,15 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "vertical_ball_under_c4_mm": {"diameter": round(ball, 2), "at": short(at)},
         "beam_1x15_mm": {"entry_margin_x": round(beam[0], 2), "entry_margin_y": round(beam[1], 2), "throat_margin": round(beam[2], 2), "bin_l1_spare": round(spare, 2),
                          "bin_l1_room_by_yaw": {str(yaw): round(v, 2) for yaw, v in yaws.items()}, "bin_l1_least_room": round(yaws[worst], 2), "bin_l1_worst_yaw_deg": worst,
-                         "landing_along_exit_tangent": round(landing[0], 2), "landing_across": round(landing[1], 2)},
+                         "landing_along_exit_tangent": round(landing[0], 2), "landing_across": round(landing[1], 2),
+                         "beam_to_cheek_mm": round(to_cheek[0], 2), "beam_to_cheek_across_mm": round(to_cheek[1], 2)},
         "frame_5x7_in_l2_least_room_mm": round(min(panel_l2.values()), 2) if panel_l2 else None,
         "flat_yaw_deg": {"beam_1x15": [low, high], "beam_1x15_in_throat": throat_yaw(cfg, BEAM), "panel_5x11": [panel_low, panel_high], "panel_5x11_in_throat": throat_yaw(cfg, PANEL)},
         "flat_room_at_exit_mm": {"beam_1x15": round(room, 2), "panel_5x11": round(panel_room, 2)},
-        "mouth": {"area_cm2": round(area, 1), "height_mm": round(cfg.under_plate - max(cfg.throat[1::2]), 2), "slope_deg": round(slope, 1),
+        "mouth": {"area_cm2": round(hole_area, 1), "height_mm": round(cfg.under_plate - max(cfg.throat[1::2]), 2), "slope_deg": round(slope, 1),
                   "throat_mm": [round(cfg.throat[2] - cfg.throat[0], 2), 2 * cfg.half_width(1)]},
         "outer_wall": {"x_inside": round(cfg.chute_far, 2), "x_at_plate": round(cfg.throat[2], 2), "z_at_foot": round(cfg.foot[0][1], 2), "step_mm": round(cfg.chute_far - cfg.throat[2], 2),
-                       "largest_ball_behind_flaps": round(shaft, 2), "to_frame_x": round(cfg.frame_x[1] - outer_face(cfg)[0][0], 2)},
+                       "largest_ball_behind_flaps": round(shaft, 2), "to_frame_x": round(cfg.frame_x[1] - max(x for x, _ in outer_face(cfg)), 2)},
         "l1_cheek_slack_deg": round(cheek, 2), "index_deg": [cfg.index_deg(level) for level in range(1, cfg.levels + 1)],
         "flap_1_mm": {k: {"largest_ball": round(size_, 2), "slit": round(slit, 2)} for k, (size_, slit) in flap.items()} | {"swing_to_plate": round(sweep, 2)},
         "plate_mm": {"border": round(border, 2), "mouth_to_top_beam": round(to_beam, 2), "mouth_to_post": round(to_post, 2), "c4_motor_to_mouth": round(to_motor, 2), "c4_motor_to_edge": round(min(margins(bounds(motor), plate)), 2),

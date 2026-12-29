@@ -44,7 +44,7 @@ def test_keepouts_stay_free(cfg):
     """No solid of the machine stands in reserved space. The one crossing is declared: cables pass the feeder plate, where Phase 3 cuts a slot."""
     zones, machine = solids(cfg, "keepouts"), solids(cfg)
     assert {s.kind for s in zones} == {"keepout_psu", "keepout_electronics", "keepout_wiring", "keepout_bin_pullout", *(f"keepout_servo_{i}" for i in range(1, cfg.levels))}
-    crossing = [("keepout_wiring", "feeder_plate", pytest.approx(20 * 44 * cfg.feeder_plate_thickness))]
+    crossing = [("keepout_wiring", "feeder_plate", pytest.approx(44 * 20 * cfg.feeder_plate_thickness))]
     assert an.interferences(zones, machine) == crossing, an.format_clashes(zones, machine)
     assert an.self_interferences(zones) == [], an.format_clashes(zones, self_mode=True)
     for level in range(1, cfg.levels):
@@ -57,7 +57,7 @@ def test_keepouts_stay_free(cfg):
     # the cables run on from the bay without a gap, and come out over the plate
     bay, wires = (of(zones, k)[0].bounding_box() for k in ("keepout_electronics", "keepout_wiring"))
     assert wires.min.Z == pytest.approx(bay.max.Z) and wires.max.Z > cfg.feeder_plate_top + 20
-    assert wires.min.X < bay.max.X and wires.min.Y >= bay.min.Y and wires.max.Y <= bay.max.Y
+    assert bay.min.X <= wires.min.X and wires.max.X <= bay.max.X and bay.min.Y <= wires.min.Y and wires.max.Y <= bay.max.Y
 
 
 # Movement --------------------------------------------------------------------------
@@ -74,8 +74,9 @@ def test_drum_rotates_cleanly(cfg):
     hits = an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(16)])
     assert hits == [], f"first at {hits[0][0]} deg, " + an.format_clashes([s.moved(Location((0, 0, 0), (0, 0, hits[0][0]))) for s in drum], still)
     x0, y0, y1 = min(b[0] for _, b in faces) - 3.9, min(b[1] for _, b in faces) - 3.9, max(b[4] for _, b in faces) + 3.9
-    for angle in (0, 15, 22.5, 33.75):  # a wall, both quarters and the centre for 8 bins; wall and centre for 12 (0, 15) and for 16 (0, 33.75)
-        bins = [s.moved(Location((0, 0, 0), (0, 0, angle))) for s in of(drum, "bin_")]
+    # from the middle of the chute: a wall, a quarter, both centres, and for 8 bins 19 deg, where a wall passes the bend in the lower edge of a cheek
+    for angle in (0, 15, 19, 22.5, 33.75):
+        bins = [s.moved(Location((0, 0, 0), (0, 0, cfg.chute_angle + angle))) for s in of(drum, "bin_")]
         near = [s for s, b in an._boxes(bins) if b[3] >= x0 and b[4] >= y0 and b[1] <= y1]
         assert near and an.clearance_to_faces(near, faces, 3.95) >= 3.9, angle
 
@@ -128,7 +129,7 @@ def test_bin_slides_out(name, level):
         assert static.interferences(moving) == [], f"{out, up} mm, " + an.format_clashes(moving, still)
     b, c = mine.moved(Location((0, 0, 5))).bounding_box(), corridor.bounding_box()
     assert c.min.X <= b.min.X and b.max.X <= c.max.X and c.min.Z <= b.min.Z and b.max.Z <= c.max.Z + 1e-6
-    assert c.size.Y >= b.size.Y and c.min.Y <= -cfg.frame_y - b.size.Y  # a bin is out of the frame before the corridor ends
+    assert c.size.Y >= b.size.Y and c.min.Y <= cfg.frame_y[0] - b.size.Y  # a bin is out of the frame before the corridor ends
 
 
 # Guardrails for the fast checkers ------------------------------------------------------
@@ -210,7 +211,7 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
     listed = said(capsys, "inspect", "--list")
     assert len(listed) == len(solids(cfg, *SUBASSEMBLIES)) and set(listed[0]) == {"subassembly", "label", "kind", "mat"}
     plate, = said(capsys, "inspect", "--bbox", "FEEDER_plate")
-    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [620, 480, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
+    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [600, 525, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
     assert [b["label"] for b in said(capsys, "inspect", "--bbox", "bin_L1_[1]", "keepout_p*")] == ["bin_L1_1", "keepout_psu"]
     body, = said(capsys, "inspect", "--bbox", "chute_body", "--frame", "chute")
     assert body["min"][1] == -body["max"][1]  # in its own frame it is symmetric

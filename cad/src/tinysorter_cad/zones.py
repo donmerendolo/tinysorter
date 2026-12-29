@@ -12,10 +12,10 @@ from .core import box, group, part
 from .params import BEAM, SorterConfig
 
 PSU_SIZE, PSU_PLUG = (35.0, 67.0, 167.0), 15.0  # certified external 24 V 120 W supply, upright, and the room for its plugs above and below
-PSU_AT = (-141.5, 145.0)  # y and z of its middle
-# Both stand in the corner at -X and +Y, whose outer faces are `frame_x[0]` and `frame_y`, outside the drum
-BAY = (45.0, 160.0, 40.0, 32.0, 295.0)  # of SKR Pico, 24 to 6 V converter, PCA9685, master switch and USB-C: depth from -X, both ends from +Y, and z
-WIRES = (35.0, 70.0, 20.0, 44.0)  # cable corridor over it: its middle from -X and from +Y, width and length. A USB-A plug passes
+# All of them stand side by side along the inside of the frame at +Y, outside the drum, and are placed from the outer faces of the frame at -X and +Y
+PSU_AT = (63.5, 145.0)  # its middle from -X, beside the post, and z
+BAY = (45.0, 110.0, 230.0, 32.0, 295.0)  # of SKR Pico, 24 to 6 V converter, PCA9685, master switch and USB-C: depth from +Y, both ends from -X, and z
+WIRES = (145.0, 35.0, 44.0, 20.0)  # cable corridor over it, clear of the top beam and beside C3: its middle from -X and from +Y, length and width. A USB-A plug passes
 WIRES_UP = 60.0  # it ends this far over the feeder plate
 SERVO = (11.0, 10.0, 57.0)  # of an MG995 and its linkage: behind the hinge, beyond the axis of the servo, and out from the -Y side of the chute, into the machine
 SERVO_AXIS = (31.2, 18.0)  # from the hinge of flap 2
@@ -25,12 +25,12 @@ PLAY = 0.1  # a ball is carried this far off every surface it rolls on
 
 
 def build_keepouts(cfg: SorterConfig) -> Compound:
-    x0 = cfg.frame_x[0]
-    (deep, wide, high), (y, z) = PSU_SIZE, PSU_AT
-    psu = box(x0, x0 + deep, y - wide / 2, y + wide / 2, z - high / 2 - PSU_PLUG, z + high / 2 + PSU_PLUG)
-    out, y0, y1, z0, z1 = BAY
-    u, v, across, along = WIRES
-    y0, y1, u, v = cfg.frame_y - y0, cfg.frame_y - y1, x0 + u, cfg.frame_y - v
+    x0, y1 = cfg.frame_x[0], cfg.frame_y[1]
+    (deep, wide, high), (x, z) = PSU_SIZE, PSU_AT
+    psu = box(x0 + x - wide / 2, x0 + x + wide / 2, y1 - deep, y1, z - high / 2 - PSU_PLUG, z + high / 2 + PSU_PLUG)
+    out, near, far, z0, z1 = BAY
+    u, v, along, across = WIRES
+    u, v = x0 + u, y1 - v
     servos = []
     for level in range(1, cfg.levels):
         (hx, hz), side = cfg.hinge(level), cfg.half_width(level) + cfg.chute_wall
@@ -38,10 +38,10 @@ def build_keepouts(cfg: SorterConfig) -> Compound:
         servo = box(hx + back, hx + front, -side - SERVO[2], -side, hz + low, hz + high)
         servos.append(part(Rot(0, 0, cfg.chute_angle) * servo, f"keepout_servo_{level}", "keepout_servo"))
     half = cfg.bin_outer_radius * sin(radians(180 / cfg.bin_counts[0])) + 4
-    pull = box(-half, half, -cfg.frame_y - PULL_OUT, -cfg.drum_outer_radius - 1, cfg.level_z(cfg.levels), cfg.level_z(1) + cfg.wall_height(1) + LIFT)
+    pull = box(-half, half, cfg.frame_y[0] - PULL_OUT, -cfg.drum_outer_radius - 1, cfg.level_z(cfg.levels), cfg.level_z(1) + cfg.wall_height(1) + LIFT)
     return group("keepouts", [
-        part(psu, "keepout_psu", "keepout_psu"), part(box(x0, x0 + out, y0, y1, z0, z1), "keepout_electronics", "keepout_elec"),
-        part(box(u - across / 2, u + across / 2, v - along / 2, v + along / 2, z1, cfg.feeder_plate_top + WIRES_UP), "keepout_wiring", "keepout_wire"),
+        part(psu, "keepout_psu", "keepout_psu"), part(box(x0 + near, x0 + far, y1 - out, y1, z0, z1), "keepout_electronics", "keepout_elec"),
+        part(box(u - along / 2, u + along / 2, v - across / 2, v + across / 2, z1, cfg.feeder_plate_top + WIRES_UP), "keepout_wiring", "keepout_wire"),
         group("keepout_servos", servos), part(pull, "keepout_bin_pullout", "keepout_access")])
 
 
