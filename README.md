@@ -57,6 +57,7 @@ Headline build-cost estimates are intentionally omitted until a physical prototy
 | Physics, sourcing & cost deep-dive | [03 · Architecture, physics and cost](docs/research/03-inverted-drum-architecture-and-cost.md) |
 | Real LEGO piece sizes & color contrast | [04 · Part distributions and bin sizing](docs/research/04-part-distributions-and-bin-sizing.md) |
 | Desktop feasibility, V2 STL slicing & review audits | [05 · Desktop compact feasibility & review findings](docs/research/05-desktop-compact-feasibility-and-review-findings.md) |
+| Multi-pass sorting cycles & bin architecture trade-offs | [06 · Multi-pass sorting cycles & bin trade-offs](docs/research/06-multi-pass-sorting-cycles-and-bin-architecture-tradeoffs.md) |
 | Latest session & all logs (`001–025`) | [Devlog 025 · CAD v0.25 radial +Y C4, asymmetric 600×525 frame, raised fronts & drop-cone payload](docs/devlog/025-cad-v025-radial-c4-asymmetric-frame-raised-fronts-and-drop-cone-payload.md) |
 | Multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Reproducing the V2 audit & catalog benchmarks | [Reproducing the audit](docs/reproducing-audit.md) |
