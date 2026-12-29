@@ -4,6 +4,8 @@ World frame: the drum axis is +Z through the origin, the desk is z = 0 and the d
 about the drum axis. Everything of the chute is drawn in a frame of its own, in which it points along +X.
 Levels count from the top: level 1 is the wide one right under C4, and the last one has no flap.
 
+The hinge of `flap_1` stands just outside the drum. Over it the chute reaches in over the bins of level 1, whose fronts are low; under it nothing does.
+
 Phase 1: only what sets an envelope, a movement or the way of a piece is here. This module and `layout.py` never import the CAD kernel.
 
 Heights are derived from the bottom up. Between two levels there has to be room for the largest ball that a level takes
@@ -26,6 +28,7 @@ HEIGHTS = {2: ((98.0, 39.0), (85.0, 53.0)), 3: ((92.0, 33.0), (78.0, 34.0), (78.
 VIEW_ANGLES = {"Isometric": (52, 22), "Front": (90, 0), "Back": (-90, 0), "Side": (0, 0), "Top": (90, 89.9)}
 
 BEAM = (119.2, 8.0, 7.4)  # a 1 x 15 Technic beam
+PANEL = (87.8, 39.8, 7.4)  # and a 5 x 11 frame
 
 # The V2 channels, measured once from the public Sorter V2 assembly and STLs
 C3_TO_C4 = 200.5  # between their axes
@@ -53,19 +56,19 @@ class SorterConfig:
     journal_top: float = 34.0  # from the lower bearing to the lowest shelf
 
     # Chute, in its own frame
-    chute_angle: float = 26.0  # about the drum axis, into the corner that the shifted post leaves free: here the mouth is largest
+    chute_angle: float = 19.5  # about the drum axis: the least at which the lower shaft stays inside the frame, and here the mouth is largest
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
     chute_lower: float = 50.0  # inside, over the 22.5 deg bins
     chute_middle: float = 70.0  # inside, over the 30 deg bins
     chute_entry: float = 126.0  # width in Y of the ramp of level 1 and of the shaft over it: a 1 x 15 beam drops in flat
-    chute_depth: float = 74.0  # inside, in X, down to the open end of the lowest flap
-    chute_taper: float = 15.0  # slope of the outer wall under that, off the vertical: a 40 mm ball still passes
-    opening_inset: float = 7.0  # from the wall of the sills to the hole in the feeder plate, which covers the closed flap of level 1
-    mouth_out: float = 24.0  # by how much the outer wall leans out from the end of the open flap of level 1 up to the feeder plate
-    mouth_side: float = 12.0  # and both sides
-    mouth_border: float = 8.0  # of the feeder plate round the hole: the mouth stops there, along the edges of the plate
-    ramp_deg: float = 38.0  # slope of every ramp, lip and open flap
+    chute_depth: float = 74.0  # inside, in X, under the elbow of the outer wall
+    chute_taper: float = 15.0  # slope of the outer wall under the lowest flap, off the vertical: a 40 mm ball still passes
+    funnel: float = 1.12  # fall by run of all that widens or narrows, 48.2 deg: steep enough for LEGO
+    mouth_rise: float = 21.0  # least height of the mouth, from the throat over the ends of flap 1 up to the feeder plate
+    mouth_border: float = 15.0  # of the feeder plate round its hole
+    beam_gap: float = 5.0  # from the outside of the mouth to the top beam at +Y
+    ramp_deg: float = 38.0  # slope of every ramp and lip, and of an open flap 2
     rim_clearance: float = 4.0  # from the bins that pass below to a lip
     lip_edge: float = 2.0  # thickness of a lip at its tip
     ball_lower: float = 40.0  # largest ball for the lowest level, and for the others
@@ -73,13 +76,18 @@ class SorterConfig:
     flap_barrel: float = 3.0  # radius round its two pivots
     flap_panel: float = 3.5
     flap_side_gap: float = 0.5
+    flap_1_rest: float = 48.0  # slope of flap 1 while it leans in over level 1 and sends everything down the shaft
+    flap_1_open: float = 42.0  # and while it leans out over the shaft and sends everything into level 1
+    flap_1_length: float = 70.0  # from its hinge to its tip; as thick as its barrel. A 64 mm ball passes on either side, with 4 mm to spare
+    tip_ridge: float = 1.0  # the end of flap 1 rises by that much to its middle
+    tip_gap: float = 1.2  # from the way of the tip to the walls of the throat
+    tip_cover: float = 1.5  # by how much either wall reaches over the resting tip
 
     # Frame
     ext: float = 20.0
     feet: float = 10.0  # air left under the frame for feet, which are not modelled
     frame_half: float = 187.5  # centre line of the posts along Y
     frame_x: tuple[float, float] = (-217.5, 282.5)  # both outer faces along X
-    corner_post_x: float = 105.5  # centre line of the +Y post on the side of the chute, moved in to make way for it: both +Y beams end there
     gantry: float = 38.0  # x of the centre lines of the pair that carries motor and upper bearing; the feeder plate can be cut in two over one of them
     feeder_plate_thickness: float = 6.0
 
@@ -109,8 +117,8 @@ class SorterConfig:
     channel_od: float = 240.0
     channel_height: float = 69.0
     c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
-    c4_at: tuple[float, float] = (129.0, 20.0)  # axis of C4 in the frame of the chute
-    c4_exit: float = -14.0  # and the bearing of the middle of its exit there: all of the 44 deg drop into the shaft
+    c4_at: tuple[float, float] = (96.6, 44.8)  # axis of C4 in the frame of the chute
+    c4_exit: float = -21.5  # and the bearing of the middle of its exit there: its pieces fall on the hinge of flap 1, in the middle of the throat
     c3_bearing: float = 213.0  # from C4 to C3, in the machine: both channels stay over the plate
 
     # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
@@ -191,13 +199,19 @@ class SorterConfig:
         return ceil(z + gap) + self.deck_ply
 
     def hinge(self, level: int) -> tuple[float, float]:
-        """x and z of the pivot of a flap, at the root of its lip: the closed flap stands on it, before the window of its level."""
-        a, r = radians(self.ramp_deg), self.flap_barrel
-        x = self.chute_near + self.chute_wall + 5.2
+        """x and z of the pivot of a flap, at the root of its lip. A closed flap 2 stands on it, before the window of its level. Flap 1 has its pivot
+        right over the inner wall, so that it covers that wall whichever way it leans; open, its face ends 1 mm over the lip."""
+        r = self.flap_barrel
+        if level == 1:
+            x, a = self.chute_near + self.chute_wall, radians(self.flap_1_open)
+        else:
+            x, a = self.chute_near + self.chute_wall + 5.2, radians(self.ramp_deg)
         return x, self.ramp_z(level, x - r * sin(a)) + 1.0 - r * cos(a)
 
     def flap_length(self, level: int) -> float:
-        """From the hinge to the end of the sliding face, which lies by the outer wall when the flap is open."""
+        """From the hinge to the end of the sliding face, which lies by the outer wall when flap 2 is open."""
+        if level == 1:
+            return self.flap_1_length
         a = radians(self.ramp_deg)
         return (self.chute_far - 1.2 - self.hinge(level)[0] + self.flap_barrel * sin(a)) / cos(a)
 
@@ -207,10 +221,17 @@ class SorterConfig:
         return z0 + (x - x0) * tan(radians(self.ramp_deg))
 
     @property
+    def throat(self) -> tuple[float, float, float, float]:
+        """x and z of the lower end of the inner wall over flap 1, and of the outer one, where the shaft steps out. Each covers the tip that rests
+        under it, and is just out of reach of the turning flap."""
+        (x, z), reach = self.hinge(1), self.flap_1_length + self.tip_gap
+        near, far = (self.flap_1_length * cos(radians(a)) - self.tip_cover for a in (self.flap_1_rest, self.flap_1_open))
+        return x - near, z + sqrt(reach**2 - near**2), x + far, z + sqrt(reach**2 - far**2)
+
+    @property
     def under_plate(self) -> float:
-        """The largest ball rolls down the ramp of level 1 under the edge of the feeder plate, and the closed flap ends 2 mm or a little more under it."""
-        edge = self.ramp_z(1, self.opening_near) + 1.0 + (self.ball_upper + 0.6) / cos(radians(self.ramp_deg))
-        return ceil(max(edge, self.hinge(1)[1] + self.flap_length(1) + 2.0))
+        """The mouth stands on the throat."""
+        return ceil(max(self.throat[1::2]) + self.mouth_rise)
 
     @property
     def feeder_plate_top(self) -> float:
@@ -229,42 +250,44 @@ class SorterConfig:
         return self.chute_near + self.chute_wall + self.chute_depth
 
     @property
+    def elbow_low(self) -> float:
+        """Height at which the outer wall has stepped out from the throat to `chute_far`."""
+        _, _, x, z = self.throat
+        return z - (self.chute_far - x) * self.funnel
+
+    @property
     def taper_top(self) -> float:
-        """Height under which the outer wall leans in: just under the end of the lowest flap when that is open."""
-        level = self.levels - 1
-        return self.hinge(level)[1] + (self.flap_length(level) - self.flap_panel) * sin(radians(self.ramp_deg)) - 2.0
+        """Height under which the outer wall leans in: just under the end of the open flap 2 or, without one, under the elbow."""
+        if self.levels == 2:
+            return self.elbow_low - 2.0
+        return self.hinge(2)[1] + (self.flap_length(2) - self.flap_panel) * sin(radians(self.ramp_deg)) - 2.0
 
     @property
-    def opening_near(self) -> float:
-        """Edge of the hole in the feeder plate towards the drum: behind the closed flap of level 1, so that nothing falls on its end."""
-        return self.chute_near + self.chute_wall + self.opening_inset
-
-    @property
-    def mouth_low(self) -> float:
-        """Height from which the chute widens up to the plate: over the end of the open flap of level 1, so that whatever slides down lands on it."""
-        a = radians(self.ramp_deg)
-        return self.hinge(1)[1] + self.flap_length(1) * sin(a) + self.flap_barrel * cos(a) + 1.0
+    def leaning(self) -> float:
+        """Level thickness of a funnel wall by its thickness square to it."""
+        return hypot(1, 1 / self.funnel)
 
     def mouth(self, wall: float = 0.0) -> list[tuple[float, float]]:
-        """Corners of the mouth in the frame of the chute, counter-clockwise, at the underside of the feeder plate, whose hole has the same outline. A
-        rectangle that leans out from the shaft, cut along the edges of the plate. With the thickness of the wall it is the outside of the mouth."""
-        high, c, s = self.under_plate - self.mouth_low, cos(radians(self.chute_angle)), sin(radians(self.chute_angle))
-        near, far = self.opening_near - wall, self.chute_far + self.mouth_out + wall * hypot(1, self.mouth_out / high)
-        half, edge = self.half_width(1) + self.mouth_side + wall * hypot(1, self.mouth_side / high), wall - self.mouth_border
-        box = [(near, -half), (far, -half), (far, half), (near, half)]
-        return clip(clip(box, (c, -s), self.frame_x[1] + edge), (s, c), self.frame_y + edge)
+        """Corners of the mouth in the frame of the chute, counter-clockwise, at the underside of the feeder plate, whose hole has the same outline. It
+        leans out from the throat to all four sides, and is cut along the edges of the plate and the top beam. With the thickness of the wall it is the outside."""
+        (x0, z0, x1, z1), top, k, c, s = self.throat, self.under_plate, self.funnel, cos(radians(self.chute_angle)), sin(radians(self.chute_angle))
+        more = wall * self.leaning
+        near, far, half = x0 - (top - z0) / k - more, x1 + (top - z1) / k + more, self.half_width(1) + (top - max(z0, z1)) / k + more
+        x, y = self.frame_x[1] - self.mouth_border, self.frame_half - self.ext / 2 - self.beam_gap - self.chute_wall
+        return clip(clip([(near, -half), (far, -half), (far, half), (near, half)], (c, -s), x + wall), (s, c), y + wall)
+
+    # Way into bin 1 ------------------------------------------------------------
+
+    def bin_inside(self, x: float) -> float:
+        """Half the inner width of a bin of level 1, `x` from the axis along its middle."""
+        a = radians(180 / self.bin_counts[0])
+        return x * tan(a) - (self.bin_gap / 2 + self.cardboard) / cos(a)
 
     @property
     def beam_entry(self) -> tuple[float, float]:
         """Middle of a flat 1 x 15 beam that falls just outside C4, along the tangent at the middle of its exit, in the frame of the chute."""
         x, y = polar(self.channel_od / 2 + BEAM[1] / 2 + 0.5, self.c4_exit)
         return self.c4_at[0] + x, self.c4_at[1] + y
-
-    @property
-    def plate_outline(self) -> list[tuple[float, float]]:
-        """Corners of the feeder plate in the machine: what would stick out beyond the mouth is cut off, along its outer wall."""
-        (x0, x1), y, a = self.frame_x, self.frame_y, self.chute_angle
-        return clip([(x0, -y), (x1, -y), (x1, y), (x0, y)], polar(1, a), self.chute_far + self.mouth_out + self.mouth_border)
 
     @property
     def bin_outer_radius(self) -> float:
@@ -297,19 +320,17 @@ class SorterConfig:
     @property
     def shaft_z(self) -> tuple[float, float]:
         """Both ends of the central shaft."""
-        return self.bottom_bearing_z + self.bearing_width + 7.5, self.top_bearing_z - 16.0
+        return self.bottom_bearing_z + self.bearing_width + 7.5, self.top_bearing_z - 8.0
 
     @property
     def bars(self) -> list[tuple[str, tuple[float, float, float], str, float]]:
         """Name, start of the centre line, axis and length of every bar of the frame. The +X side, where the chute stands, has no beam between its
-        posts: the feeder plate and the long beams hold them. The +Y post on that side stands further in, and both beams along +Y end at it, so that
-        nothing but the plate is over the corner of the chute. A single beam at x = 0 carries the drum."""
+        posts: the feeder plate and the long beams hold them. A single beam at x = 0 carries the drum."""
         (x0, x1), half, e = self.frame_x, self.frame_half, self.ext
         low, high, side = self.feet + e / 2, self.under_plate - e / 2, 2 * half - e
-        tall, corner = self.under_plate - self.feet, self.corner_post_x
-        out = [("post", (x, y, self.feet), "z", tall) for x, y in ((x0 + e / 2, -half), (x0 + e / 2, half), (x1 - e / 2, -half), (corner, half))]
+        out = [("post", (x, y, self.feet), "z", self.under_plate - self.feet) for x in (x0 + e / 2, x1 - e / 2) for y in (-half, half)]
         for name, z in (("base_beam", low), ("top_beam", high)):
-            out += [(name, (x0 + e, -half, z), "x", x1 - x0 - 2 * e), (name, (x0 + e, half, z), "x", corner - x0 - 1.5 * e), (name, (x0 + e / 2, -side / 2, z), "y", side)]
+            out += [(name, (x0 + e, y, z), "x", x1 - x0 - 2 * e) for y in (-half, half)] + [(name, (x0 + e / 2, -side / 2, z), "y", side)]
         return out + [("base_cross_beam", (0, -side / 2, low), "y", side), *(("gantry_beam", (s * self.gantry, -side / 2, high), "y", side) for s in (-1, 1))]
 
     # Mini helix -------------------------------------------------------------------

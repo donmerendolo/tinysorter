@@ -158,7 +158,7 @@ for (const scene of Object.values(SCENES)) {
     node.path = parent ? parent.path + "/" + node.n : node.n;
     node.spin = node.spin || (parent && parent.spin);
     node.helix = node.helix || (parent && parent.helix);
-    if (!node.flap && parent && parent.flap) { node.flap = parent.flap; node.pivot = parent.pivot; }
+    if (!node.flap && parent && parent.flap) { node.flap = parent.flap; node.turn = parent.turn; node.pivot = parent.pivot; }
     node.leaves = [];
     if (node.c) for (const child of node.c) { walk(child, node); node.leaves.push(...child.leaves); }
     else { node.leaves.push(node); scene.leaves.push(node); node.clear = !!MESHES[node.m] && MESHES[node.m].ranges[0][3] < 1; }
@@ -233,7 +233,7 @@ function model(g) {
   if (!g.spin && !(g.flap && g.flap === flap)) return g.x;
   const s = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1]);
   if (g.spin) { const c = Math.cos(rad(spin)), n = Math.sin(rad(spin)); s[0]=c; s[1]=n; s[4]=-n; s[5]=c; }
-  else return multiply(rotAbout(g.pivot, machine.flapAxis, rad(machine.flapAngle)), g.x);
+  else return multiply(rotAbout(g.pivot, machine.flapAxis, rad(g.turn)), g.x);
   return multiply(s, g.x);
 }
 function camera(W, H) {

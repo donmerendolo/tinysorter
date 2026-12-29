@@ -65,7 +65,7 @@ def test_keepouts_stay_free(cfg):
 def test_drum_rotates_cleanly(cfg):
     """All the parts that stand still, over the 45 deg after which the drum looks the same."""
     still = [s for s in solids(cfg, "frame", "chute", "shaft_and_drive", "keepouts") if s.bounding_box(optimal=False).min.Z < cfg.under_plate]
-    faces = [(f, b) for s in of(still, "chute_body", "hood_visor") for f, b in an._boxes(s.faces())
+    faces = [(f, b) for s in of(still, "chute_body") for f, b in an._boxes(s.faces())
              if hypot(max(b[0], 0), max(b[1], -b[4], 0)) < cfg.drum_outer_radius + 3.9]  # no part of the drum reaches beyond its radius
     drum = solids(cfg, "drum")
     assert max(v.X**2 + v.Y**2 for s in drum for v in s.vertices()) <= (cfg.drum_outer_radius + 1e-6) ** 2
@@ -85,8 +85,9 @@ def test_flap_swings_free(name, level):
     cfg = cfg_of(name)
     still = [s for s in solids(cfg, "drum", "frame", "chute", "keepouts") if s.kind != f"flap_panel_{level}"]
     static, node, mount = an.StaticSet(still), sub(build_sorter(cfg, 0.0), "chute"), Location((0, 0, 0), (0, 0, cfg.chute_angle))
-    assert chute.open_angle(cfg) == 52
-    for turn in (0, 13, 26, 39, 52):
+    full = chute.open_angle(cfg, level)
+    assert full == {1: 90, 2: 52}[level]
+    for turn in (full * k / 6 for k in range(7)):
         chute.set_flaps(cfg, node, level, turn)  # leaves the chute at its own origin
         moving = of(leaves(node, mount), f"flap_panel_{level}")
         assert static.interferences(moving) == [], f"{turn} deg, " + an.format_clashes(moving, still)

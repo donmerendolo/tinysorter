@@ -17,7 +17,8 @@ BAY = (27.5, 88.0, 176.0, 32.0, 295.0)  # depth, y and z of the bay of SKR Pico,
 WIRES = (-185.0, 153.0, 20.0, 44.0)  # middle, width and length of the cable corridor, in the corner outside the drum. A USB-A plug passes
 WIRES_UP = 60.0  # it ends this far over the feeder plate
 SERVO = (11.0, 10.0, 57.0)  # of an MG995 and its linkage: behind the hinge, beyond the axis of the servo, and out from the -Y side of the chute, into the machine
-SERVO_AXIS = (31.2, 18.0)  # from the hinge
+SERVO_AXIS = (31.2, 18.0)  # from the hinge of flap 2
+SERVO_1 = (18.0, 38.0, 10.5)  # flap 1 turns by 90 deg, too far for that linkage, so the MG995 sits on its hinge: from there to the ears at both ends, and half its width
 PULL_OUT, LIFT = 150.0, 5.0  # how far the corridor of the bins goes on in front of the frame, and how much a bin is lifted
 PLAY = 0.1  # a ball is carried this far off every surface it rolls on
 
@@ -31,7 +32,8 @@ def build_keepouts(cfg: SorterConfig) -> Compound:
     servos = []
     for level in range(1, cfg.levels):
         (hx, hz), side = cfg.hinge(level), cfg.half_width(level) + cfg.chute_wall
-        servo = box(hx - SERVO[0], hx + SERVO_AXIS[0] + SERVO[1], -side - SERVO[2], -side, hz - 7, hz + SERVO_AXIS[1] + 38)
+        back, front, low, high = (-SERVO_1[0], SERVO_1[1], -SERVO_1[2], SERVO_1[2]) if level == 1 else (-SERVO[0], SERVO_AXIS[0] + SERVO[1], -7, SERVO_AXIS[1] + 38)
+        servo = box(hx + back, hx + front, -side - SERVO[2], -side, hz + low, hz + high)
         servos.append(part(Rot(0, 0, cfg.chute_angle) * servo, f"keepout_servo_{level}", "keepout_servo"))
     half = cfg.bin_outer_radius * sin(radians(180 / cfg.bin_counts[0])) + 4
     pull = box(-half, half, -cfg.frame_y - PULL_OUT, -cfg.drum_outer_radius - 1, cfg.level_z(cfg.levels), cfg.level_z(1) + cfg.wall_height(1) + LIFT)
@@ -57,26 +59,40 @@ def ball_size(cfg: SorterConfig, level: int) -> float:
 
 
 def ball_path(cfg: SorterConfig, level: int, diameter: float, step: float = 4.0) -> list[Vector]:
-    """Centre of a ball, in the machine, that falls straight down the middle of what the barrels of the closed flaps leave free, the same line for every
-    level, on the lowest one goes on down the leaning outer wall, rolls down a ramp, open flap and lip in one line, tips over the lip and drops to the floor of its bin."""
+    """Centre of a ball, in the machine, that falls down the middle of the throat on flap 1. Into level 1 it rolls inwards down the open flap and on over the
+    lip. Else it rolls outwards down the resting one and off its hinge into the middle of the shaft, on the lowest level on down the leaning outer wall, and
+    then down a ramp, open flap 2 and lip in one line. It tips over the lip and drops to the floor of its bin."""
     r, a, last = diameter / 2 + PLAY, radians(cfg.ramp_deg), level == cfg.levels
-    x_drop = (cfg.hinge(1)[0] + cfg.flap_barrel + cfg.chute_far) / 2
     x_tip, z_tip = cfg.lip(level)
-    rise = 0.0 if last else 1.0  # of the sliding face of a flap over the line of the lip
+    rise = 0.0 if last or level == 1 else 1.0  # of the sliding face of flap 2 over the line of the lip
     tip, normal = Vector(x_tip, 0, z_tip + rise), Vector(-sin(a), 0, cos(a))
     edge = tip + normal * r
 
     def on_ramp(x):
         return edge.Z + (x - edge.X) * tan(a)
 
-    path = [Vector(x_drop, 0, cfg.feeder_plate_top + r)]
-    lean = tan(radians(cfg.chute_taper))
-    x0 = cfg.chute_far - cfg.taper_top * lean - r / cos(radians(cfg.chute_taper))  # of the line along that wall, at z = 0
-    x_foot = (x0 + lean * on_ramp(0)) / (1 - lean * tan(a))
-    if last and x_foot < x_drop:
-        path += [Vector(x_drop, 0, (x_drop - x0) / lean), Vector(x_foot, 0, on_ramp(x_foot)), edge]
+    (hx, hz), (x0, _, x1, _) = cfg.hinge(1), cfg.throat
+    lean = radians(cfg.flap_1_open if level == 1 else cfg.flap_1_rest)
+    way, away = -1 if level == 1 else 1, r + cfg.flap_barrel  # the way it rolls, and how far its centre is from the middle of the flap
+
+    def on_flap_1(x):
+        return hz + away / cos(lean) - way * (x - hx) * tan(lean)
+
+    top = (x0 + x1) / 2
+    path = [Vector(top, 0, cfg.feeder_plate_top + r), Vector(top, 0, on_flap_1(top))]
+    if level == 1:
+        kink = (on_flap_1(0) - on_ramp(0)) / (tan(a) - tan(lean))  # where it meets the lip
+        path += [Vector(kink, 0, on_ramp(kink)), edge]
     else:
-        path += [Vector(x_drop, 0, on_ramp(x_drop)), edge]
+        x_drop = (cfg.hinge(cfg.levels - 1)[0] + cfg.flap_barrel + cfg.chute_far) / 2  # the middle of what the barrels leave free
+        path.append(Vector(x_drop, 0, on_flap_1(x_drop)))
+        slant = tan(radians(cfg.chute_taper))
+        x_wall = cfg.chute_far - cfg.taper_top * slant - r / cos(radians(cfg.chute_taper))  # of the line along that wall, at z = 0
+        x_foot = (x_wall + slant * on_ramp(0)) / (1 - slant * tan(a))
+        if last and x_foot < x_drop:
+            path += [Vector(x_drop, 0, (x_drop - x_wall) / slant), Vector(x_foot, 0, on_ramp(x_foot)), edge]
+        else:
+            path += [Vector(x_drop, 0, on_ramp(x_drop)), edge]
     path += [tip + Vector(-r * sin(b), 0, r * cos(b)) for b in (a + (pi / 2 - a) * k / 12 for k in range(1, 13))]
     path.append(Vector(path[-1].X, 0, cfg.level_z(level) + cfg.cardboard + r))
     return _resample([Vector(*cfg.from_chute(p.X, p.Y), p.Z) for p in path], step)
@@ -93,7 +109,7 @@ def build_probes(cfg: SorterConfig) -> Compound:
     entry = beam_at(cfg, x, cfg.feeder_plate_top - BEAM[2], cfg.c4_exit - 90, y)
     inside = beam_at(cfg, (cfg.bin_back_radius + cfg.lip(1)[0]) / 2 + 2, cfg.level_z(1) + cfg.cardboard)
     top = cfg.feeder_plate_top
-    nodes = [part(Pos(0, 0, top) * exit_arc(cfg, z0=-cfg.feeder_plate_thickness - 80, z1=cfg.channel_height), "probe_c4_exit_arc", "flow_arc"),
+    nodes = [part(Pos(0, 0, top) * exit_arc(cfg, z0=max(cfg.throat[1::2]) - top, z1=cfg.channel_height), "probe_c4_exit_arc", "flow_arc"),
              part(entry, "probe_beam_1x15_entry", "flow_beam"), part(inside, "probe_beam_1x15_bin1", "flow_beam")]
     for level in range(1, cfg.levels + 1):
         size, name = ball_size(cfg, level), "probe_ball_last" if level == cfg.levels else f"probe_ball_L{level}"

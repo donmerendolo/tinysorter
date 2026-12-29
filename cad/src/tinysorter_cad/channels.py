@@ -13,7 +13,7 @@ NAMES = ("C3", "C4")
 # Radius of the motors from the axes of their channels, bearing from the exit, and how far their sides are turned from it. That of C4 stands under C3,
 # and that of C3 hangs between its columns
 MOTOR_SPOTS = {"C3": (55, 180.0, 0.0), "C4": (150, 203.4, 41.4)}
-MASTS = {"C3": 180.0, "C4": 135.0}  # bearing of the masts of the cameras in the machine: inside the edges of the plate
+MASTS = {"C3": 120.0, "C4": 135.0}  # bearing of the masts of the cameras in the machine: inside the edges of the plate
 COLUMNS = (54.1, 131.3, 259.8)  # bearing from the exit of the columns of C3, clear of C4 and its motor: here the V2 stator has grooves for adapters
 COLUMN_RADIUS = 109.5
 LENS = 186.0  # height of the lens of a camera over the base of its channel

@@ -22,7 +22,7 @@ from .channels import channel_center
 from .core import MATERIALS, box, leaves, part
 from .export import edge_segments
 from .inspect import match_solids, placed
-from .layout import vertical_ball
+from .layout import bounds, vertical_ball
 from .params import PRESETS, VIEW_ANGLES, SorterConfig
 from .zones import ball_path, ball_size
 
@@ -237,7 +237,7 @@ def detail_chute(name: str, path: Path) -> Path:
     for level in range(1, cfg.levels + 1):
         last, size = level == cfg.levels, ball_size(cfg, level)
         sorter = build_sorter(cfg, cfg.index_deg(level), None if last else level)
-        shown = near(leaves(sorter, back), "bin_", "shelf", "chute_", "hood_visor", "flap_panel", "feeder_plate", "C4_stator")
+        shown = near(leaves(sorter, back), "bin_", "shelf", "chute_", "flap_panel", "feeder_plate", "C4_stator")
         probes = near(leaves(sorter, back), "probe_c4")
         v = View((x - 70, 0, cfg.under_plate / 2 + 20), -90, 0, cfg.under_plate * 1.2)
         path_ = [(back * Pos(*p)).position for p in ball_path(cfg, level, size)]
@@ -245,11 +245,11 @@ def detail_chute(name: str, path: Path) -> Path:
         z = cfg.level_z(level) + cfg.front_height(level)
         callout(image, v, (cfg.lip(level)[0], 0, cfg.lip(level)[1]), f"{cfg.rim_clearance:g} over the rim", (300, round(v.pixel((0, 0, z))[1]) - 90))
         dimension(image, v, (cfg.drum_outer_radius, 0, 20), (cfg.chute_near, 0, 20), f"{cfg.chute_drum_clearance:g} to the drum", (0, 40))
-        tiles.append((f"Level {level}: \u00d8{size:.0f} ball, " + ("every flap closed" if last else f"flap {level} open"), image))
+        tiles.append((f"Level {level}: \u00d8{size:.0f} ball, " + ("every flap at rest" if last else f"flap {level} open"), image))
 
     sorter = build_sorter(cfg, cfg.index_deg(1))
     solids = list(leaves(sorter, back))
-    chute = near(solids, "chute_", "hood_visor", "flap_panel", "keepout_servo")
+    chute = near(solids, "chute_", "flap_panel", "keepout_servo")
     v = View((x, 0, cfg.under_plate / 2 + 30), -52, 14, cfg.under_plate * 1.12)
     outside, = shoot(chute, [v])
     for level in range(1, cfg.levels):
@@ -260,9 +260,9 @@ def detail_chute(name: str, path: Path) -> Path:
     top, low = cfg.feeder_plate_top, cfg.level_z(1) + cfg.front_height(1) + 20
     v = View((x + 12, 0, 0), 90, 89.9, 200)
     plan, = shoot([*near(solids, "feeder_plate", "C4_stator", "C4_rotor", "flap_panel_1"), *near(solids, "probe_c4", "probe_beam_1x15_entry")], [v])
-    far, half = cfg.chute_far + cfg.mouth_out, cfg.half_width(1) + cfg.mouth_side
-    dimension(plan, v, (cfg.opening_near, half, top), (far, half, top), f"{far - cfg.opening_near:g}", (0, 45))
-    dimension(plan, v, (far, -half, top), (far, half, top), f"{2 * half:g}", (-65, 0))
+    near_, far, _, half = bounds(cfg.mouth())
+    dimension(plan, v, (near_, half, top), (far, half, top), f"{far - near_:.0f}", (0, 45))
+    dimension(plan, v, (far, -half, top), (far, half, top), f"{2 * half:.0f}", (-65, 0))
     ball, (bx, by) = vertical_ball(cfg)
     draw, edge = ImageDraw.Draw(plan), [v.pixel((*p, top)) for p in cfg.mouth()]
     draw.line([*edge, edge[0]], fill=INK, width=3)

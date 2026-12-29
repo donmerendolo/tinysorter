@@ -1,4 +1,4 @@
-# tinysorter CAD · Phase 1 Schematic (`v0.21`)
+# tinysorter CAD · Phase 1 Schematic (`v0.22`)
 
 Parametric **Phase 1 schematic** 3D model of the desktop sorter, written in Python with `build123d`. It models ONLY functional envelopes, kinematics, translucent **`keepouts`**, and diagnostic **`flow_probes`**—zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.
 
@@ -10,25 +10,29 @@ Nothing has been built yet: every number here is calculated `[C]` on the envelop
 |---|---|---|
 | Bins, from the top level down | 8 + 12 + 16 = 36 | 8 + 16 = 24 |
 | Frame, width × depth | 500 × 395 mm | 500 × 395 mm |
-| Over all, flaps closed | 500 × 395 × 776 mm | 500 × 395 × 660 mm |
-| Top of the feeder plate / lip of the mini helix | 480 / 650 mm | 364 / 534 mm |
-| Machine solids / overlay zones (`keepouts` + `flow_probes`) | 89 / 18 | 75 / 14 |
-| Modeled envelope mass (excl. fasteners/brackets) | 10.05 kg | 9.04 kg |
-| Chute cross-sections (inside) | mouth 150 × 91 → 126 × 74 → 70 × 74 → 50 mm, tapering in depth to the last ramp | mouth 150 × 91 → 126 × 74 → 50 mm, tapering in depth to the last ramp |
+| Over all, flaps closed | 500 × 395 × 758 mm | 500 × 395 × 642 mm |
+| Top of the feeder plate / lip of the mini helix | 462 / 632 mm | 346 / 516 mm |
+| Machine solids / overlay zones (`keepouts` + `flow_probes`) | 88 / 18 | 74 / 14 |
+| Modeled envelope mass (excl. fasteners/brackets) | 10.10 kg | 9.09 kg |
+| Chute cross-sections (inside, Y × X) | mouth 164 × 138 → throat 126 × 96 → shaft 126 × 74 → 70 × 74 → 50 mm, tapering in depth to the last ramp | mouth 164 × 138 → throat 126 × 96 → shaft 126 × 74 → 50 mm, tapering in depth to the last ramp |
 | Largest ball through the chute (wide / lowest) | Ø64 / Ø40 mm | Ø64 / Ø40 mm |
-| Straight-down vertical ball under `C4` rotor `[C]` | Ø68.3 mm | Ø68.3 mm |
-| Chute turned about the drum axis / hole in the feeder plate | 26° / 91 × 150 mm with two cut corners, 127.5 cm² | 26° / 91 × 150 mm with two cut corners, 127.5 cm² |
+| Straight-down vertical ball under `C4` rotor `[C]` | Ø90.4 mm | Ø90.4 mm |
+| Yaw at which a flat part falls past `C4`, off the tangent at its exit: 1×15 beam / 5×11 frame `[C]` | −68°…+48° / −38°…+45° | −68°…+48° / −38°…+45° |
+| Chute turned about the drum axis / hole in the feeder plate | 19.5° / 138 × 164 mm with one cut corner, 222.1 cm² | 19.5° / 138 × 164 mm with one cut corner, 222.1 cm² |
 | Mini helix: barrel / still in it up to the lip `[C]` | 215 mm / 1.49 L | 215 mm / 1.49 L |
-| Travel on `C3` / `C4` `[C]` | 284° / 201° | 284° / 201° |
-| Centre of gravity to the nearest tipping edge, drum empty `[C]` | 164.2 mm | 167.1 mm |
-| Flaps (near-hinged, sealing upper windows) | 2 | 1 |
+| Travel on `C3` / `C4` `[C]` | 284° / 215° | 284° / 215° |
+| Centre of gravity to the nearest tipping edge, drum empty `[C]` | 179.3 mm | 177.1 mm |
+| Flaps: the Y-diverter `flap_1` (90° swing), and `flap_2` (52°) before the window of level 2 | 2 | 1 |
 
 ## What stands where
 
-- **Shifted post.** The `+Y` post on the chute side stands at `x = 105.5 mm`, `11.6 mm` off the drum and `37.4 mm` off the mouth of the chute `[C]`. It is as tall as the other three, and both `+Y` beams (`293 mm` each) end at it, so no bar is over the corner of the chute. The machine tips over the slanted line between the two `+X` side feet, which `report` measures.
-- **Corner chute.** Turned by `26°`, where the mouth is largest inside the unchanged `500 × 395 mm`. Both servo keep-outs are on its `-Y` side. The outer wall is flat behind the flaps and leans in by `15°` under the lowest one.
-- **Wide mouth.** From just over the end of the open `flap_1` up to the plate (`32.6 mm`) the outer wall leans out by `24 mm` (`53.6°` from horizontal) and both sides by `12 mm` (`69.8°`) `[C]`. It is cut along the edges of the plate, which keeps `8 mm` round the hole and loses the dead corner beyond it. The side pockets begin behind the closed `flap_1` and have a wall of their own towards the drum; under the end of the open flap all walls are upright, so nothing gets past it.
-- **Drive in the core.** The `PG5` hangs under the plate between the gantry beams (`7 mm` a side), over the coupler and the upper `6204`, in the hollow middle of the level-1 bins. The turret round them clears the turning bins by `6.0 mm` and the shelf by `51` / `57 mm` `[C]`. The plate has no hole over the axis, so the motor of `C4` stands right above it.
+- **Frame.** A full-height post in every corner, whole `460 mm` beams along both long sides, and a rectangular feeder plate with at least `15 mm` of ply round the mouth. The outside of the mouth clears the `+Y` top beam by `5 mm` `[C]`. The `+X` side, where the chute stands, has no beam.
+- **Two zones of the chute.** Over level 1, whose bins have low fronts, the chute reaches in to `r = 130 mm`. Below that shelf only the lips of the lower levels reach in; the shaft itself stays `6 mm` off the drum. The chute is turned by `19.5°`, the least at which its lower shaft stays inside the frame.
+- **Y-diverter.** `flap_1` has its hinge right over the inner wall of the shaft (`x = 199 mm`). At rest it leans in at `48°` and sends everything out into the shaft for levels 2 and 3. Open, it leans out at `42°`, closes that shaft and sends everything into bin 1. In both positions its tip hides behind a wall of the throat, with a slit of `2.0` / `2.2 mm`, and a `Ø68 mm` ball passes beside it `[C]`. The outer wall steps out under the throat in an elbow parallel to the resting flap.
+- **Way into bin 1.** The cheeks under the throat end at least `1 mm` inside the inner walls of the `45°` bin, `4 mm` over the turning bins, so what leaves them lands in bin 1 alone. A visor as part of the body covers the resting tip from below and keeps bouncing pieces over the bin `[C]`.
+- **Wide mouth.** From the throat all four walls lean out at `48.2°` up to the plate, over `21 mm` at the inner and `26 mm` at the outer wall. `C4` stands so that its exit drops right on the hinge of `flap_1`, in the middle of the throat `[C]`.
+- **Drive in the core.** The `PG5` hangs under the plate between the gantry beams (`7 mm` a side), over the coupler and the upper `6204`, and reaches `17 mm` down between the level-1 bins. The round neck of its turret clears them by `6.0 mm`, the wide head stays `7 mm` over them, and the upper journal clears the shelf by `5` / `11 mm` `[C]`. The plate has no hole over the axis.
+- **Servos.** Both keep-outs are on the `-Y` side of the chute. `flap_1` turns by `90°`, too far for the linkage of `flap_2`, so its `MG995` sits right on the hinge.
 
 ## Quick start
 
@@ -36,7 +40,7 @@ Requires [`uv`](https://docs.astral.sh/uv/). It installs Python 3.12 and the exa
 
 ```bash
 cd cad
-uv run tinysorter-cad check-layout        # < 0.2 s pure-Python geometry & clearance check (no OCCT)
+uv run tinysorter-cad check-layout        # about 0.5 s, pure-Python geometry & clearance check (no OCCT)
 uv run tinysorter-cad build               # both machines: GLB, viewer.html (389 KB), index.html
 uv run tinysorter-cad build --step        # same plus STEP AP242
 uv run tinysorter-cad render              # 7 PNG review & hero sheets (3 cores, mp_context="spawn")
@@ -68,7 +72,7 @@ uv run ruff check src tests scripts
 - `inspect` and `snap` share `--preset`, `--angle`, `--flap` and `--frame`. The drum angle defaults to `0`, as in the tests.
 - `diff` and `inspect --clashes` exit with `0` whatever they find: read `changes` and `unexpected`.
 - `diff` matches machines by `variant` and `2020` cuts by `part` and `mm`, so one new length is one line.
-- `check-layout` also gives `travel_deg` and `barrel_to_c3_rim_mm`, the least distance from the turning barrel to the rim of `C3`.
+- `check-layout` gives `slack` as well: how far every number is from its limit, in mm, degrees or cm², rounded down to `0.01`. Below zero its check fails, so the smallest ones are where to look first; `0` is a limit that the design uses up.
 - A failing overlap test prints each clash with its volume, centre and size.
 
 ## Viewer
@@ -81,7 +85,7 @@ Open `cad/out/viewer.html` (`389 KB`, single offline WebGL 2 file, no server or 
 ## Tests (two-tier suite)
 
 ```bash
-uv run pytest -q                  # warm default (~6 s): invariants + project checks
+uv run pytest -q                  # warm default (~8 s): invariants + project checks
 uv run pytest -q -m ""            # full release incl. GLB/viewer exports, snap & Node.js motion check
 uv run pytest -q --cache-clear    # cold rebuild from scratch
 uv run pytest -q --exact          # pure OCCT B-rep checks without Manifold prefilter
@@ -94,12 +98,13 @@ uv run pytest -q --exact          # pure OCCT B-rep checks without Manifold pref
 
 ## Known limits
 
-- **`C4` no longer bounds the chute, on paper:** past its finned rotor and stator a **Ø68.3 mm** ball drops straight down, against `Ø64 mm` in the chute below `[C]`. The exit arc clears the edge of the hole by `5.9 mm`, and a flat `1×15` beam falls clear of `C4` with `6.1 mm` at its nearer end and `4.2 mm` at each end in the shaft `[C]`. Real `1×15` beams exit the `44°` notch **nose-first** (validate in **B1**).
-- **The plate reaches freely over the chute corner.** No beam holds it between the shifted post and the `+X -Y` post, and only `8 mm` of ply is left round the mouth: how the chute, which hangs there, stiffens it is a Phase 3 question `[E]`.
-- **Travel on `C4` is `201°`,** just over the `200°` that the layout check asks for `[C]`.
+- **Flat drops are only geometry.** A `Ø90.4 mm` ball, a `1×15` beam over a span of `116°` and a flat `5×11` frame over `83°` find a way straight down past `C4` and through the hole with `1 mm` all round; in the throat they still fit flat up to `49°` and `59°` off square `[C]`. Real `1×15` beams exit the `44°` notch **nose-first** (validate in **B1**).
+- **Tight by choice:** `0 mm` slack on the `15 mm` border of the plate and on the `5 mm` to the top beam, `1.0 mm` from the cheek to the wall of bin 1 at its narrowest, so that the drum may stop up to `0.3°` off before a piece could meet that wall `[C]`; a full step of the motor is `0.36°`, so it needs microsteps.
+- **A quarter of the base ring of `C4` stands over the hole.** The plate has to carry it round the rest `[C]`; how both are joined is a Phase 3 question.
+- **`flap_1` has no end stop.** The servo alone holds both positions; if it loses power the flap stays leaning the way it leans, but may sag past its position `[E]`.
 - **Friction, bounce, and jams are not modelled.** Ball/beam checks prove geometric room along an assumed path.
-- **Drum motor access and heat.** The `PG5` is enclosed by its turret and lies flush under the plate, with the `C4` motor `6 mm` above it: fixing, cooling and removal are open until Phase 2 `[E]`.
+- **Drum motor access and heat.** The `PG5` is enclosed by its turret and lies flush under the plate: fixing, cooling and removal are open until Phase 2 `[E]`.
 - **Phase-1 exclusions:** fasteners, brackets, shelf stiffness/hubs, tabs/slots, bin clips, DXFs, and BOM are intentionally omitted here; retrieve them from git tag `v0.19` when advancing to Phases 2–3.
-- **Downstream firmware reminders:** per-level bin 1 angles are `3.5°`, `11°`, and `14.75°`; index pulse sits at `60°`; real StepperOnline `PG5` ratio is `5.18:1` `[F]`.
+- **Downstream firmware reminders:** per-level bin 1 angles are `−3°`, `4.5°`, and `8.25°` (`−3°` and `8.25°` on two levels); index pulse sits at `60°`; real StepperOnline `PG5` ratio is `5.18:1` `[F]`.
 
 The V2 channels come from Sorter V2 by Basically Technologies LLC and its contributors. See [ATTRIBUTION.md](../ATTRIBUTION.md).

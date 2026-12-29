@@ -151,7 +151,7 @@ def _node(node: Shape, parent: Location, mesh) -> dict:
 
 def viewer_scene(cfg: SorterConfig, mesh: Callable[[Shape], int]) -> dict:
     """The assembly tree with the drum at 0 deg and every flap closed, and how the page moves it: `spin` turns with the drum, `flap` turns
-    about a `pivot` and the `flapAxis`, and `helix` names an axis of the scene and its ratio."""
+    by its own `turn` about a `pivot` and the `flapAxis`, and `helix` names an axis of the scene and its ratio."""
     sorter = build_sorter(cfg, 0.0)
     tree = [_node(c, Location(), mesh) for c in sorter.children]
 
@@ -165,13 +165,13 @@ def viewer_scene(cfg: SorterConfig, mesh: Callable[[Shape], int]) -> dict:
     find("drum")["spin"] = 1
     for level in range(1, cfg.levels):
         x, z = cfg.hinge(level)
-        find("chute", f"flap_{level}").update(flap=level, pivot=[*cfg.from_chute(x, 0.0), z])
+        find("chute", f"flap_{level}").update(flap=level, turn=open_angle(cfg, level), pivot=[*cfg.from_chute(x, 0.0), z])
     axis = Plane(Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location)
     find("feeder", "mini_helical", "helical_barrel")["helix"] = "barrel"
     find("feeder", "mini_helical", "drive_pinion")["helix"] = "pinion"
 
     box = envelope(sorter)  # keep-outs may stand out of the first view
-    return {"name": title(cfg), "tree": tree, "flapAngle": open_angle(cfg), "flapAxis": [*Axis.Y.direction.rotate(Axis.Z, cfg.chute_angle)], "flaps": cfg.levels - 1,
+    return {"name": title(cfg), "tree": tree, "flapAxis": [*Axis.Y.direction.rotate(Axis.Z, cfg.chute_angle)], "flaps": cfg.levels - 1,
             "snaps": [cfg.index_deg(level) for level in range(1, cfg.levels + 1)],
             "helix": {"barrel": [*axis.origin, *axis.z_dir, 1], "pinion": [*axis.from_local_coords(Vector(-mini.AXES, 0, 0)), *axis.z_dir, -mini.TEETH / mini.PINION]},
             # as far off that the diagonal of the machine just fits, from wherever one looks

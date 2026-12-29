@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-29, CAD v0.21 Brief 2 (Phase 1 schematic — dropped +Y cantilever, 127.5 cm² corner mouth & 5 Kaizen tools).
+Living document. Last updated: 2026-12-29, CAD v0.22 (Phase 1 schematic — L1-overlapping Y-diverter chute, 222 cm² mouth & 4 corner posts).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -216,6 +216,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **`+8°` chute, `100%` clean C4 drop, `6 mm` clamped shelves, press-fit clips, electronics safety & sealed `flap_1` (`v0.19`, [Devlog 019](../devlog/019-cad-v019-angled-chute-clean-c4-drop-6mm-shelves-clips-and-sealed-flap1.md), [Document 05](../research/05-desktop-compact-feasibility-and-review-findings.md)).** Promoted `desktop_3lvl` to default preset (`511.5 × 395.0 × 776.4 mm`, `36` bins, `13.02 kg`, `14` DXFs) alongside `desktop_2lvl` (`511.5 × 395.0 × 660.4 mm`, `24` bins, `11.74 kg`, `11` DXFs). Across two bounded briefs, flipped `chute_angle` to **`+8°`** freeing the `-Y` deck for a `Ø148 × 200 mm @ 30°` (`79T`) `mini_helical` (all 4 cradle bolts on `feeder_plate_right`), closed `opening()` past closed `flap_1` (`100%` of `C4`'s real `44°` exit arc inside the shaft), unified `6 mm` birch shelves with underneath `r = 58 mm` hubs + `6 × M5 × 20` + top clamp rings (zero `3 mm` birch), replaced bin floor ribs with press-fit `bin_clip`s, deleted the redundant `+X` base cross-bar, added a 4-board birch PSU cradle (zero zip ties, `psu_cuts == 0`), `switch_guard`, `buck_clip`, panel-mount `USB-C`, zero wood countersinks, and `WIRE_SLOT` outside the drum, unified both near-hinged flaps (`flap_1` sealing Level 1 `2.26 mm` beneath `feeder_plate` overhang), widened the chute to **`120 × 74 mm`** (`116 mm` Y opening, flat `0°` `1×15` beam drop, `Ø47.9 → Ø51.6 mm` C4 vertical drop), and split the shell into two bolted prints on both presets.
 - **Phase-1 schematic reset, translucent `keepouts`/`flow_probes`, `check-layout`, selective render & design couplings (`v0.20`, [Devlog 020](../devlog/020-cad-v020-phase1-schematic-reset-keepouts-flow-probes-and-couplings.md), [Design couplings](../design-couplings.md)).** Archived the full Phase-3 detailed baseline at git tag **`v0.19`**, then stripped `cad/` back to pure functional envelopes (`706 → 89` solids on `desktop_3lvl`, `−4,154` net lines removed, `viewer.html` **`3.38 MB → 380 KB`** **`−89%`**, warm `pytest` **`~4.6 s`**). Added depth-sorted WebGL 2 translucent `keepouts` (`psu`, `electronics`, `wiring`, `servos`, `bin_pullout`) and `flow_probes` (`C4` `44°` exit arc, `1×15` beam at entry and Bin 1, `Ø64`/`Ø40` balls) with 1-click toggles, pure-Python `tinysorter-cad check-layout` (`< 0.35 s` incl. launcher, zero OCCT/NumPy imports), selective `render --only`, and two-tier tests (`test_invariants.py` + `test_project.py`). Stripping fastener noise immediately made `C4`'s stator-rim overhang over the top-right corner of the `67 × 116 mm` opening unmistakable in `detail_chute_desktop_3lvl.png`.
 - **Double Axiomatic decoupling, optimization freedom & Kaizen/*Soikufu* cycle (`v0.21`, [Devlog 021](../devlog/021-cad-v021-corner-chute-shifted-post-core-pg5-and-215mm-helix.md)).** Asking *"what if we move the aluminum bar?"* unlocked moving the `(+X, +Y)` post to `x = 105.5 mm` and decoupling `C4_nema17` from `nema17_pg5` in `Z` by inverting `PG5` into the hollow `Ø84 mm` drum core (`215 mm` / `1.49 L` helix at `+0 mm` height). In Brief 2, dropping the unused `+Y` cantilever (`480 → 293 mm`, all 4 posts full height `464 / 348 mm`) and giving the executor real optimization freedom grew the corner mouth **`+59%`** (`91 × 150 mm` chamfered, `127.5 cm²`, dead plywood corner trimmed off) at **`+26°`**, lifting straight-down `C4` drop **`Ø51.6 → Ø57.7 → Ø68.3 mm`** (`> Ø64 mm` chute!) and exit-arc margin `0.92 → 5.92 mm` at `+0 cm²` footprint (`62 passed in 7.21 s` warm, `0` warnings). Brief 2 also shipped **5 accepted Kaizen upgrades** (`diff` cut matching by `(part, mm)`, repeatable `inspect --clearance`, group-name matching in `inspect`/`snap`, `travel_deg` + `barrel_to_c3_rim_mm` in `check-layout`, and `cad/scripts/check_nodev.py`), paired with the offline interactive [`docs/tools/layout-explorer.html`](../tools/layout-explorer.html) playground.
+- **Axiomatic Decoupling #3: L1-overlapping Y-diverter chute (`v0.22`, [Devlog 022](../devlog/022-cad-v022-l1-overlapping-y-diverter-and-wide-mouth.md)).** Overlapping the upper chute with the empty air above Level-1 bin fronts via a `90°` Y-diverter `flap_1` (`48°` rest / `42°` open, `Ø68.1 mm` both ways) and a `138 × 164 mm` (`222.1 cm²`, **`+74%`**) `48.2°` flared mouth cut machine height **`−18 mm`** (`758 / 642 mm`), restored **all 4 standard corner posts & full `460 mm` perimeter beams** (`15 mm` plate border, `179.3 / 177.1 mm` tipping), raised straight-down `C4` drop to **`Ø90.45 mm`**, doubled flat yaw spans (`1×15`: **`116°`**, `5×11`: **`83°`**), lifted `C4` travel to **`215°`**, shipped per-flap `viewer.html` animation and `check-layout` `slack`, and passed all 8 gates (`68 passed in 8.47 s` warm solo, `0` warnings, `48.3 s` `check_nodev.py` byte-exact).
 
 ### Executor catches (caught pre-commit)
 
@@ -257,6 +258,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `BRepExtrema_DistShapeShape` on `TopoDS_Compound` reported a `4.0 mm` gap for a solid buried inside another (`v0.20` Brief 2) | Nested-solid unit test | Compare raw OCCT solids pair-by-pair (AABB-sorted with early stop) keeping `anytree` parents intact (`0.0 mm`) |
 | Meshing a `_cut` piece in sectioned `snap` left triangulation on shared edges, corrupting subsequent edge bbox reads (`213.6` vs `207.2 mm`) (`v0.20` Brief 2) | Full release `pytest` run | Call `BRepTools.Clean_s` on rendered shapes after `shoot()` |
 | Pre-existing Level-1 narrowing funnel sat at `47.2°` (below the `48°` LEGO slope rule) (`v0.21` Brief 2) | `mouth_is_steep` / funnel geometry audit | Steepened `FUNNEL` ratio to `1.12` (`48.2°`) |
+| L1 Bin-1 cheek taper silently missing from `chute_body` solid (`v0.22` Brief 1) | New `test_level_1_drops_into_bin_1_alone` | Fixed `_beyond_bin` cut so cheeks end `>= 1.0 mm` inside Bin-1 walls (`~0.3°` stop tolerance) |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -298,6 +300,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Commissioning telemetry-backed executor tools (`inspect`, `snap`, `diff`, `ruff`), curating 4 lightweight framework-backed Phase-1 habits, and introducing Toyota Kaizen/*Soikufu* open-ended executor suggestions (`v0.20` Brief 2) | Engineering process judgment and keeping iteration lean without academic bureaucracy |
 | Spotting the chute/post clash on mobile `v0.20`, asking the Axiomatic decoupling question (*"what if we move the aluminum bar?"*), and separating functional chute steps from pointless drum-side teeth (`v0.21`) | Visual aesthetic/functional critique and problem reframing beyond fixed-post assumptions |
 | Catching the useless `+Y` `top_beam` cantilever on `v0.21` Brief 1, asking for real executor optimization freedom, and requesting the interactive 2D playground (`docs/tools/layout-explorer.html`) | Caught an orchestrator over-specification blind spot and changed brief design from coordinate micromanagement to goal/constraint optimization |
+| Proposing **Axiomatic Decoupling #3** (overlapping upper chute with L1 bins' empty air + widening mouth for unfavorable orientations) and prompting checks on raising `C4` vs below-plate flaring and perpendicular vs tangential flap axes (`v0.22`) | Architectural leap that simultaneously cut height `−18 mm`, expanded mouth `+74%`, doubled yaw spans, and restored 4 standard corner posts |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -366,10 +369,10 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 42 |
+| Executor errors caught pre-commit | 7 | 7 | 43 |
 | Orchestrator G6 catches fixed pre-push | 2 | 3 | 14 |
 | Previously published errors found later | 4 | — | 1 |
-| Human-only interventions | 2 | 5 | 54 |
+| Human-only interventions | 2 | 5 | 56 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

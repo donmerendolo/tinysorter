@@ -9,6 +9,7 @@ from .core import bar, box, cyl, group, part
 from .params import SorterConfig
 
 COLLAR = 22.0  # radius of a journal round the shaft
+SLEEVE = 28.0  # how far the upper journal reaches down from its bearing: 20 mm of it are round the shaft, and it stays clear of the uppermost shelf
 JOURNAL_PLAY = 0.05  # on the radius, in the bore of a bearing
 SHOULDER = 13.0  # radius: touches only the inner ring of the lower bearing
 FLANGE = (40.0, 6.0)  # radius and thickness of the flange of the lower journal under the lowest shelf
@@ -37,9 +38,9 @@ def coupling_z(cfg: SorterConfig) -> float:
 def top_journal(cfg: SorterConfig) -> Solid:
     """Turns the shaft into the journal of the upper bearing, in which it may slide, and goes on to the coupler."""
     zt, end = cfg.top_bearing_z, cfg.shaft_z[1]
-    body = cyl(COLLAR, zt - 35.6, zt - 3.6) + cyl(cfg.bearing_id / 2 - JOURNAL_PLAY, zt - 4, zt + cfg.bearing_width - 0.2)
+    body = cyl(COLLAR, zt - SLEEVE, zt - 3.6) + cyl(cfg.bearing_id / 2 - JOURNAL_PLAY, zt - 4, zt + cfg.bearing_width - 0.2)
     body += cyl(4, zt, coupling_z(cfg))
-    return part(body - _socket(zt - 40, end), "top_journal", "print")
+    return part(body - _socket(zt - SLEEVE - 5, end), "top_journal", "print")
 
 
 def shelf(cfg: SorterConfig) -> Solid:

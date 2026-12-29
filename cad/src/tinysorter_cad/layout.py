@@ -2,10 +2,11 @@
 plate, are all cuts whole? `test_layout_checker_matches_cad` holds these numbers against the solids."""
 
 from collections import Counter
-from math import atan2, cos, degrees, hypot, inf, radians, sin, sqrt
+from functools import lru_cache
+from math import atan, atan2, cos, degrees, floor, hypot, inf, radians, sin, sqrt
 
 from .params import (
-    BEAM, EXIT, FACETS, HELIX_BODY, HELIX_INNER, HELIX_LENGTH, HELIX_RING, HELIX_RING_Z, LAMP, PRESETS, RIM, STATOR, SorterConfig, polar,
+    BEAM, EXIT, FACETS, HELIX_BODY, HELIX_INNER, HELIX_LENGTH, HELIX_RING, HELIX_RING_Z, LAMP, PANEL, PRESETS, RIM, STATOR, SorterConfig, polar,
 )
 
 Bounds = tuple[float, float, float, float]  # x0, x1, y0, y1
@@ -64,8 +65,14 @@ def exit_arc_margin(cfg: SorterConfig) -> float:
 def vertical_ball(cfg: SorterConfig) -> tuple[float, tuple[float, float]]:
     """Largest ball that falls straight down past the rotor of C4, both ends of its open stator and the edges of the hole in the plate, and where, in
     the frame of the chute."""
-    (cx, cy), edges, (x0, x1, y0, y1) = cfg.c4_at, _edges(cfg.mouth()), bounds(cfg.mouth())
-    ends = [(polar(RIM, a), polar(cfg.channel_od / 2, a)) for a in (cfg.c4_exit - EXIT, cfg.c4_exit + EXIT)]
+    return _vertical_ball(_plan(cfg))
+
+
+@lru_cache(maxsize=64)
+def _vertical_ball(plan: tuple) -> tuple[float, tuple[float, float]]:
+    mouth, (cx, cy), c4_exit, radius = plan
+    edges, (x0, x1, y0, y1) = _edges(mouth), bounds(mouth)
+    ends = [(polar(RIM, a), polar(radius, a)) for a in (c4_exit - EXIT, c4_exit + EXIT)]
 
     def free(x, y):
         u, v = x - cx, y - cy
@@ -80,13 +87,102 @@ def vertical_ball(cfg: SorterConfig) -> tuple[float, tuple[float, float]]:
 
 def beam_entry_margins(cfg: SorterConfig) -> tuple[float, float, float]:
     """How far a flat 1 x 15 beam that falls just outside C4, along the tangent at its exit, can go in X and in Y before it touches the edge of the hole,
-    and what it leaves at each end in the shaft under the mouth."""
+    and what it leaves at its corners in the throat under the mouth."""
     (long, wide, _), (x0, y0) = BEAM, cfg.beam_entry
     c, s = cos(radians(cfg.c4_exit - 90)), sin(radians(cfg.c4_exit - 90))
     ends = [(x0 + i * long / 2 * c - k * wide / 2 * s, y0 + i * long / 2 * s + k * wide / 2 * c) for i in (-1, 1) for k in (-1, 1)]
     edges = _edges(cfg.mouth())
     along = [min((far - nx * x - ny * y) / abs(n[i]) for x, y in ends for n in edges for nx, ny, far in (n,) if abs(n[i]) > 1e-9) for i in (0, 1)]
-    return *along, cfg.half_width(1) + y0 - max(y for _, y in ends)
+    near, _, far, _ = cfg.throat
+    return *along, min(min(x - near, far - x, cfg.half_width(1) - abs(y)) for x, y in ends)
+
+
+def flat_yaw(cfg: SorterConfig, size: tuple[float, float, float], room: float = 1.0) -> tuple[int, int, float, list[tuple[float, float]]]:
+    """How far a flat part that falls outside the rotor of C4 may be turned from the tangent at the middle of the exit, either way in whole degrees, and still
+    drop past rotor, stator and the edges of the hole with `room` all round. Then its room along the tangent, and where it falls when turned as far as it goes. It is followed from there
+    degree by degree to the place with the most room nearby, so the span may be wider than that, but no narrower. (0, 0) if it does not even fit there."""
+    return _flat_yaw(_plan(cfg), size, room)
+
+
+def _plan(cfg: SorterConfig) -> tuple:
+    """All that counts from above. Both machines share it, but for the last bits of the floats, so what is searched for in it is searched for once."""
+    return tuple((round(x, 9), round(y, 9)) for x, y in cfg.mouth()), cfg.c4_at, cfg.c4_exit, cfg.channel_od / 2
+
+
+@lru_cache(maxsize=64)
+def _flat_yaw(plan: tuple, size: tuple[float, float, float], room: float) -> tuple[int, int, float, list[tuple[float, float]]]:
+    long, wide = size[0] / 2, size[1] / 2
+    mouth, (cx, cy), c4_exit, radius = plan
+    edges, ends = _edges(mouth), []
+    for a in (c4_exit - EXIT, c4_exit + EXIT):
+        ends.append([(cx + x, cy + y) for x, y in (polar(RIM + (radius - RIM) * k / 4, a) for k in range(5))])
+
+    def free(x, y, yaw, beat=-inf):  # exact only if that is more than `beat`
+        a = radians(c4_exit + 90 + yaw)
+        c, s = cos(a), sin(a)
+
+        def off(px, py):  # from the part, whose sides are square in its own frame, and the nearest point of it
+            u, v = (px - x) * c + (py - y) * s, (py - y) * c - (px - x) * s
+            nu, nv = max(-long, min(long, u)), max(-wide, min(wide, v))
+            return hypot(u - nu, v - nv), x + nu * c - nv * s, y + nu * s + nv * c
+
+        least = min(far - nx * x - ny * y - abs(nx * c + ny * s) * long - abs(ny * c - nx * s) * wide for nx, ny, far in edges)
+        d, px, py = off(cx, cy)
+        inside = abs((degrees(atan2(py - cy, px - cx)) - c4_exit + 180) % 360 - 180) < EXIT  # there the stator is open
+        least = min(least, d - (RIM if inside else radius))
+        if least <= beat:
+            return least
+        corners = [(x + i * long * c - k * wide * s, y + i * long * s + k * wide * c) for i in (-1, 1) for k in (-1, 1)]
+        return min(least, *(off(*p)[0] for points in ends for p in points), *(_to_segment(*p, points[0], points[-1]) for points in ends for p in corners))
+
+    def settle(spot, yaw, enough=inf):
+        best, step = (free(*spot, yaw), spot), 8.0
+        while step > 0.4 and best[0] < enough:
+            before, (x, y) = best
+            for there in ((x + i * step, y + k * step) for i in (-1, 0, 1) for k in (-1, 0, 1) if i or k):
+                best = max(best, (free(*there, yaw, best[0]), there))
+            if best[0] <= before:
+                step /= 2
+        return best
+
+    x, y = polar(radius + wide + room, c4_exit)
+    start = settle((cx + x, cy + y), 0)
+    span, spots = [], []
+    for way in (-1, 1):
+        spot, yaw = start[1], 0
+        while start[0] >= room and abs(yaw) < 90:
+            got, at = settle(spot, yaw + way, room + 1.5)  # a little more than enough, so that the next degree starts well
+            for turn in (0, -20, 20, -40, 40):  # if stuck beside an end of the stator, once more from round the exit
+                if got < room:
+                    x, y = polar(radius + 30, c4_exit + turn)
+                    got, at = settle((cx + x, cy + y), yaw + way, room + 1.5)
+            if got < room:
+                break
+            spot, yaw = at, yaw + way
+        span.append(yaw)
+        spots.append(spot)
+    return *span, start[0], spots
+
+
+def throat_yaw(cfg: SorterConfig, size: tuple[float, float, float]) -> int:
+    """And how far it may be turned from square to the throat, either way, while it still drops flat through that."""
+    (near, _, far, _), (long, wide, _) = cfg.throat, size
+
+    def fits(a):
+        return long * cos(a) + wide * sin(a) <= 2 * cfg.half_width(1) and long * sin(a) + wide * cos(a) <= far - near
+
+    return next((yaw for yaw in range(90) if not fits(radians(yaw + 1))), 90)
+
+
+def flap_1(cfg: SorterConfig) -> dict[str, tuple[float, float]]:
+    """For its rest and its open position: the largest ball that rolls down it under the wall of the throat, and the slit between its tip and the other wall."""
+    (hx, hz), (x0, z0, x1, z1), r, long = cfg.hinge(1), cfg.throat, cfg.flap_barrel, cfg.flap_1_length
+    out = {}
+    for name, slope, way, tip, wall in (("rest", cfg.flap_1_rest, -1, (x0, z0), (x1, z1)), ("open", cfg.flap_1_open, 1, (x1, z1), (x0, z0))):
+        c, s = cos(radians(slope)), sin(radians(slope))
+        (along, over), (_, across) = (((x - hx) * way * c + (z - hz) * s, (z - hz) * c - (x - hx) * way * s) for x, z in (tip, wall))
+        out[name] = across - r, _to_segment(along, over, (long - cfg.tip_ridge, r), (long, 0.0))
+    return out
 
 
 def beam_bin_spare(cfg: SorterConfig) -> float:
@@ -97,20 +193,13 @@ def beam_bin_spare(cfg: SorterConfig) -> float:
     return front - cfg.bin_back_radius - cfg.cardboard - BEAM[0]
 
 
-def corner(cfg: SorterConfig) -> tuple[float, float, float]:
-    """Distances in the +X +Y corner: from the shifted post to the rim of the drum and to the chute with its mouth, and the least width of plate left
-    round the hole."""
-    x, y, e, half = cfg.corner_post_x, cfg.frame_half, cfg.ext / 2, cfg.half_width(1) + cfg.chute_wall
-    (near, _), far = cfg.lip(1), cfg.chute_far + cfg.chute_wall
-    post = [(x - e, y - e), (x + e, y - e), (x + e, y + e), (x - e, y + e)]
-    shaft, mouth, hole = ([cfg.from_chute(*p) for p in ps] for ps in ([(near, -half), (far, -half), (far, half), (near, half)], cfg.mouth(cfg.chute_wall), cfg.mouth()))
-    border = min(limit - nx * u - ny * v for nx, ny, limit in _edges(cfg.plate_outline) for u, v in hole)
-    return hypot(x - e, y - e) - cfg.drum_outer_radius, min(gap(post, shaft), gap(post, mouth)), border
-
-
-def funnel_slopes(cfg: SorterConfig) -> tuple[float, float]:
-    """Of the outer wall and of both sides of the mouth, in degrees off the horizontal."""
-    return tuple(degrees(atan2(cfg.under_plate - cfg.mouth_low, run)) for run in (cfg.mouth_out, cfg.mouth_side))
+def plate_edges(cfg: SorterConfig) -> tuple[float, float, float]:
+    """Least width of plate left round the hole, and distances from the outside of the mouth to the top beam at +Y and to the +X +Y post."""
+    hole, outside = ([cfg.from_chute(*p) for p in cfg.mouth(w)] for w in (0.0, cfg.chute_wall))
+    (x0, x1), e = cfg.frame_x, cfg.ext
+    y = cfg.frame_half - e / 2
+    border = min(min(px - x0, x1 - px, cfg.frame_y - abs(py)) for px, py in hole)
+    return border, y - max(py for _, py in outside), gap([(x1 - e, y), (x1, y), (x1, y + e), (x1 - e, y + e)], outside)
 
 
 def travel_deg(cfg: SorterConfig) -> dict[str, float]:
@@ -167,31 +256,55 @@ def envelope(cfg: SorterConfig) -> tuple[float, float, float]:
 
 
 def check(name: str, cfg: SorterConfig | None = None) -> dict:
+    """What `check-layout` prints. `slack` says how far every number is from its limit, in its own unit: below zero its check fails."""
     cfg = cfg or PRESETS[name]
     arc, hole, helix = exit_arc_bounds(cfg), bounds(cfg.mouth()), helix_bounds(cfg)
     ball, at = vertical_ball(cfg)
-    beam, arc_margin, slopes, travel, rim = beam_entry_margins(cfg), exit_arc_margin(cfg), funnel_slopes(cfg), travel_deg(cfg), barrel_to_c3_rim(cfg)
-    plate = *cfg.frame_x, -cfg.frame_y, cfg.frame_y
-    slit = cfg.under_plate - cfg.hinge(1)[1] - cfg.flap_length(1)
+    beam, arc_margin, travel, rim, spare = beam_entry_margins(cfg), exit_arc_margin(cfg), travel_deg(cfg), barrel_to_c3_rim(cfg), beam_bin_spare(cfg)
+    plate, slope = (*cfg.frame_x, -cfg.frame_y, cfg.frame_y), degrees(atan(cfg.funnel))
     cuts = Counter((kind, round(length, 6)) for kind, _, _, length in [*cfg.bars, ("shaft_2020", None, "z", cfg.shaft_z[1] - cfg.shaft_z[0])])
-    size, (post_drum, chute_post, border) = envelope(cfg), corner(cfg)
+    size, (border, to_beam, to_post), flap = envelope(cfg), plate_edges(cfg), flap_1(cfg)
+    area = sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(cfg.mouth(), [*cfg.mouth()[1:], cfg.mouth()[0]])) / 200
+    (low, high, room, _), (panel_low, panel_high, panel_room, _) = flat_yaw(cfg, BEAM), flat_yaw(cfg, PANEL)
+    sweep, r = cfg.under_plate - cfg.hinge(1)[1] - cfg.flap_1_length, cfg.channel_od / 2
+    channels = min(min(margins((x - r, x + r, y - r, y + r), plate)) for x, y, _ in (cfg.channel_at("C3"), cfg.channel_at("C4")))
 
     def short(values):
         return [round(v, 2) for v in values]
 
-    ok = {"exit_arc_in_opening": arc_margin >= 4, "ball_drops_from_c4": ball >= 62, "beam_enters_flat": min(beam) >= 4, "beam_lies_flat_in_l1": beam_bin_spare(cfg) >= 15,
-          "mouth_is_steep": min(slopes) >= 48, "flap_1_closes": 0 < slit <= 2.5, "corner_clear": post_drum >= 10 and chute_post >= 30 and border >= cfg.mouth_border - 1e-6,
-          "helix_over_plate": min(margins(helix[:4], plate)) >= 0, "helix_clears_c3": rim >= 5, "travel": travel["C3"] >= 170 and 200 <= travel["C4"] <= 250,
-          "whole_mm_cuts": all(length.is_integer() for _, length in cuts), "footprint": size[0] <= 512 and size[1] <= 395 + 1e-6}
+    limits = {
+        "exit_arc_in_opening": {"exit_arc_margin": arc_margin - 4},
+        "ball_drops_from_c4": {"vertical_ball": ball - 72},
+        "beam_enters_flat": {"beam_entry": min(beam) - 4, "beam_yaw_span": high - low - 60},
+        "panel_enters_flat": {"panel_yaw_span": panel_high - panel_low - 30},
+        "beam_lies_flat_in_l1": {"beam_bin_spare": spare - 15},
+        "mouth_is_steep_and_wide": {"mouth_slope": slope - 48, "mouth_area": area - 170},
+        "flap_1_is_steep": {"flap_1_rest_slope": cfg.flap_1_rest - 48, "flap_1_open_slope": cfg.flap_1_open - 38},
+        "flap_1_seals": {f"flap_1_{k}_slit": 2.5 - slit for k, (_, slit) in flap.items()},
+        "flap_1_lets_balls_pass": {f"flap_1_{k}_ball": size_ - cfg.ball_upper for k, (size_, _) in flap.items()},
+        "flap_1_swings_under_plate": {"flap_1_swing": sweep - 1},
+        "plate_holds_the_mouth": {"plate_border": border - 15, "mouth_to_top_beam": to_beam - 5, "mouth_to_post": to_post - 5},
+        "channels_over_plate": {"channels_to_plate_edge": channels},
+        "helix_over_plate": {"helix_to_plate_edge": min(margins(helix[:4], plate))},
+        "helix_clears_c3": {"barrel_to_c3_rim": rim - 5},
+        "travel": {"c3_travel": travel["C3"] - 170, "c4_travel_min": travel["C4"] - 205, "c4_travel_max": 250 - travel["C4"]},
+        "whole_mm_cuts": {"whole_mm_cuts": -max(abs(length - round(length)) for _, length in cuts)},
+        "footprint": {"footprint_x": 512 - size[0], "footprint_y": 395 - size[1], "plate_height": (474 if cfg.levels == 3 else 358) - cfg.under_plate},
+    }
+    # rounded down, so that whatever is under its limit shows; what the last bit of a float is short by does not count
+    limits = {k: {name_: floor(v * 100 + 1e-6) / 100 for name_, v in some.items()} for k, some in limits.items()}
+    ok = {k: all(v >= 0 for v in some.values()) for k, some in limits.items()}
     return {
-        "variant": name, "ok": all(ok.values()), "checks": ok,
+        "variant": name, "ok": all(ok.values()), "checks": ok, "slack": {k: v for some in limits.values() for k, v in some.items()},
         "c4_exit_arc_mm": {"x": short(arc[:2]), "y": short(arc[2:]), "opening_x": short(hole[:2]), "opening_y": short(hole[2:]), "margins": short(margins(arc, hole)), "least_margin": round(arc_margin, 2)},
         "vertical_ball_under_c4_mm": {"diameter": round(ball, 2), "at": short(at)},
-        "beam_1x15_mm": {"entry_margin_x": round(beam[0], 2), "entry_margin_y": round(beam[1], 2), "shaft_margin_y": round(beam[2], 2), "bin_l1_spare": round(beam_bin_spare(cfg), 2)},
-        "mouth": {"area_cm2": round(sum(ax * by - bx * ay for (ax, ay), (bx, by) in zip(cfg.mouth(), [*cfg.mouth()[1:], cfg.mouth()[0]])) / 200, 1),
-                  "height_mm": round(cfg.under_plate - cfg.mouth_low, 2), "slope_out_deg": round(slopes[0], 1), "slope_side_deg": round(slopes[1], 1)},
-        "closed_flap_1_gap_mm": round(slit, 2), "shaft_behind_flap_1_mm": round(cfg.chute_far - cfg.hinge(1)[0] - cfg.flap_barrel, 2),
-        "corner_mm": {"post_to_drum": round(post_drum, 2), "chute_to_post": round(chute_post, 2), "plate_border": round(border, 2)},
+        "beam_1x15_mm": {"entry_margin_x": round(beam[0], 2), "entry_margin_y": round(beam[1], 2), "throat_margin": round(beam[2], 2), "bin_l1_spare": round(spare, 2)},
+        "flat_yaw_deg": {"beam_1x15": [low, high], "beam_1x15_in_throat": throat_yaw(cfg, BEAM), "panel_5x11": [panel_low, panel_high], "panel_5x11_in_throat": throat_yaw(cfg, PANEL)},
+        "flat_room_at_exit_mm": {"beam_1x15": round(room, 2), "panel_5x11": round(panel_room, 2)},
+        "mouth": {"area_cm2": round(area, 1), "height_mm": round(cfg.under_plate - max(cfg.throat[1::2]), 2), "slope_deg": round(slope, 1),
+                  "throat_mm": [round(cfg.throat[2] - cfg.throat[0], 2), 2 * cfg.half_width(1)]},
+        "flap_1_mm": {k: {"largest_ball": round(size_, 2), "slit": round(slit, 2)} for k, (size_, slit) in flap.items()} | {"swing_to_plate": round(sweep, 2)},
+        "plate_mm": {"border": round(border, 2), "mouth_to_top_beam": round(to_beam, 2), "mouth_to_post": round(to_post, 2)},
         "mini_helical_mm": {"x": short(helix[:2]), "y": short(helix[2:4]), "z_over_plate": short(helix[4:]), "margins_to_plate": short(margins(helix[:4], plate))},
         "travel_deg": {k: round(v, 2) for k, v in travel.items()}, "barrel_to_c3_rim_mm": round(rim, 2),
         "cuts_2020": [{"part": kind, "mm": length, "count": n} for (kind, length), n in cuts.items()], "feeder_plate_top_mm": cfg.feeder_plate_top, "envelope_mm": short(size),

@@ -1,6 +1,6 @@
 """Stationary 2020 frame, the feeder plate, and the drive on the axis of the drum.
 
-The motor hangs under the feeder plate between both gantry beams, over the hollow core of the drum, and turns it through a coupler, so it carries no
+The motor hangs under the feeder plate between both gantry beams, down into the hollow core of the drum, and turns it through a coupler, so it carries no
 load but torque. The lower bearing is fixed and carries all the weight; in the upper one the journal may slide. How any of it is joined is left to Phase 3.
 """
 
@@ -12,18 +12,18 @@ from .params import SorterConfig
 
 # Upper mount: radius of its neck in the core of the drum, half its size along X and Y under the gantry beams, how far under the plate that head starts,
 # clear of a lifted bin, half the pocket of the motor, the floor under the motor, and the radius of the hole in it for the coupler
-NECK, HEAD, HEAD_LOW, POCKET, FLOOR, COUPLER_HOLE = 36.0, (48.0, 36.0), 54.0, 23.0, 6.0, 15.0
+NECK, HEAD, HEAD_LOW, POCKET, FLOOR, COUPLER_HOLE = 36.0, (48.0, 36.0), 36.0, 23.0, 6.0, 15.0
 LOWER_MOUNT = (-28.0, 50.0, 28.0)  # ends of the lower mount along X and half its width
 
 
 def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Corners of the hole under the exit of C4, in the machine: the mouth of the chute behind the closed flaps, so that nothing falls on a flap, a sill or a bin."""
+    """Corners of the hole under the exit of C4, in the machine: the mouth of the chute."""
     return [cfg.from_chute(*p) for p in cfg.mouth()]
 
 
 def feeder_plate(cfg: SorterConfig) -> Solid:
     low, high = cfg.under_plate, cfg.feeder_plate_top
-    slab = prism(cfg.plate_outline, Plane.XY.offset(low), high - low)
+    slab = box(*cfg.frame_x, -cfg.frame_y, cfg.frame_y, low, high)
     return part(slab - prism(opening(cfg), Plane.XY.offset(low - 1), high - low + 2), "feeder_plate", "board")
 
 
