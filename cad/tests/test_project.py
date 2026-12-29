@@ -36,7 +36,8 @@ def test_zero_rotating_wires_and_continuous_360(cfg):
     low, high = build_sorter(cfg).children[1].joints["drum_axis"].angular_range
     assert high - low >= 360
     still = [s for s in solids(cfg, "frame", "shaft_and_drive", "chute", "keepouts") if s.bounding_box().min.Z < cfg.under_plate]
-    assert an.StaticSet(still).check_rotation(drum, range(0, 360, 15)) == []
+    hits = an.StaticSet(still).check_rotation(drum, range(0, 360, 15))
+    assert hits == [], f"first at {hits[0][0]} deg, " + an.format_clashes([s.moved(Location((0, 0, 0), (0, 0, hits[0][0]))) for s in drum], still)
     b = of(solids(cfg, "shaft_and_drive"), "index_sensor")[0].bounding_box()
     slot = box(b.min.X, b.max.X, b.min.Y, b.max.Y, b.max.Z - 1, b.max.Z)
     assert [hit[0] for hit in an.StaticSet([solid(slot)]).check_rotation(of(drum, "bottom_journal"), range(0, 360, 15))] == [60]

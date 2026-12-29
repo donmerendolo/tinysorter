@@ -5,17 +5,19 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
+import time
 from importlib.metadata import version
 from importlib.resources import files
 from math import hypot
 
 import pytest
-from build123d import Location, Vector
+from build123d import Compound, Location, Vector
 
 from machine import FLAPS, LEVELS, NAMES, cfg_of, of, solid, solids
 from tinysorter_cad import analysis as an
-from tinysorter_cad import chute, export, mini_helical as mini
-from tinysorter_cad.assembly import MACHINE_SUBASSEMBLIES, build_sorter, sub
+from tinysorter_cad import chute, cli, diff, export, mini_helical as mini
+from tinysorter_cad.assembly import MACHINE_SUBASSEMBLIES, SUBASSEMBLIES, build_sorter, sub
 from tinysorter_cad.bins import bin_centers
 from tinysorter_cad.core import MATERIALS, box, cyl, leaves
 from tinysorter_cad.params import PRESETS, VIEW_ANGLES, SorterConfig
@@ -31,7 +33,10 @@ def cfg(request) -> SorterConfig:
 @pytest.mark.parametrize("half", ["drum", "rest"])
 def test_no_two_parts_overlap(cfg, half):
     drum, rest = solids(cfg, "drum"), solids(cfg, *(n for n in MACHINE_SUBASSEMBLIES if n != "drum"))
-    assert (an.interferences(drum, rest) + an.self_interferences(drum) if half == "drum" else an.self_interferences(rest)) == []
+    if half == "drum":
+        assert an.interferences(drum, rest) == [], an.format_clashes(drum, rest)
+    own = drum if half == "drum" else rest
+    assert an.self_interferences(own) == [], an.format_clashes(own, self_mode=True)
     assert all(an.is_valid(s) for s in (drum if half == "drum" else rest))
 
 
@@ -40,9 +45,11 @@ def test_keepouts_stay_free(cfg):
     zones, machine = solids(cfg, "keepouts"), solids(cfg)
     assert {s.kind for s in zones} == {"keepout_psu", "keepout_electronics", "keepout_wiring", "keepout_bin_pullout", *(f"keepout_servo_{i}" for i in range(1, cfg.levels))}
     crossing = [("keepout_wiring", "feeder_plate", pytest.approx(20 * 44 * cfg.feeder_plate_thickness))]
-    assert an.interferences(zones, machine) == crossing
-    assert an.self_interferences(zones) == []
-    assert all(an.interferences(zones, solids(cfg, "chute", flap=level)) == [] for level in range(1, cfg.levels))
+    assert an.interferences(zones, machine) == crossing, an.format_clashes(zones, machine)
+    assert an.self_interferences(zones) == [], an.format_clashes(zones, self_mode=True)
+    for level in range(1, cfg.levels):
+        posed = solids(cfg, "chute", flap=level)
+        assert an.interferences(zones, posed) == [], an.format_clashes(zones, posed)
     # 18 mm off the drum for what carries 24 V, and 10 mm for cables
     tall = cfg.feeder_plate_top + 300
     assert an.interferences(of(zones, "keepout_psu", "keepout_electronics"), [solid(cyl(cfg.drum_outer_radius + 18, 0, tall))]) == []
@@ -64,7 +71,8 @@ def test_drum_rotates_cleanly(cfg):
     assert max(v.X**2 + v.Y**2 for s in drum for v in s.vertices()) <= (cfg.drum_outer_radius + 1e-6) ** 2
     discs = [solid(cyl(cfg.drum_outer_radius, cfg.level_z(n) - cfg.deck_ply, cfg.level_z(n))) for n in range(1, cfg.levels + 1)]
     assert an.clearance_to_faces(discs, faces, 3.95) >= 3.9
-    assert an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(16)]) == []
+    hits = an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(16)])
+    assert hits == [], f"first at {hits[0][0]} deg, " + an.format_clashes([s.moved(Location((0, 0, 0), (0, 0, hits[0][0]))) for s in drum], still)
     x0, y0, y1 = min(b[0] for _, b in faces) - 3.9, min(b[1] for _, b in faces) - 3.9, max(b[4] for _, b in faces) + 3.9
     for angle in (0, 11.25, 22.5, 33.75):  # wall, quarter and centre phases for 8, 12 and 16 bins
         bins = [s.moved(Location((0, 0, 0), (0, 0, angle))) for s in of(drum, "bin_")]
@@ -81,7 +89,7 @@ def test_flap_swings_free(name, level):
     for turn in (0, 13, 26, 39, 52):
         chute.set_flaps(cfg, node, level, turn)  # leaves the chute at its own origin
         moving = of(leaves(node, mount), f"flap_panel_{level}")
-        assert static.interferences(moving) == [], turn
+        assert static.interferences(moving) == [], f"{turn} deg, " + an.format_clashes(moving, still)
     chute.set_flaps(cfg, node, None)
 
 
@@ -94,7 +102,7 @@ def test_helix_turns_free(cfg):
     def sweep(play=0.0):
         return [solid(where * s) for s in mini.barrel_sweep(play)]
 
-    assert an.interferences(sweep(), around) == []
+    assert an.interferences(sweep(), around) == [], an.format_clashes(sweep(), around)
     assert an.interferences(sweep(0.4), [s for s in around if s.kind not in touching]) == []
     assert len(rollers) == 3 and all(an.interferences(sweep(0.1), [r]) for r in rollers)  # it lies on all of them
     assert an.interferences(sweep(5.0), of(around, "C3", "C4", "c3_column")) == []
@@ -112,9 +120,11 @@ def test_bin_slides_out(name, level):
     parts = solids(cfg, *MACHINE_SUBASSEMBLIES, "keepouts", angle=270 - middle)
     mine, = (s for s in parts if s.label == label)
     corridor, = of(parts, "keepout_bin_pullout")
-    static = an.StaticSet([s for s in parts if s.label != label and s is not corridor])
+    still = [s for s in parts if s.label != label and s is not corridor]
+    static = an.StaticSet(still)
     for out, up in [(0, 0), (0, 2.5), *((out, 5) for out in range(0, 170, 12))]:
-        assert static.interferences([mine.moved(Location((0, -out, up)))]) == [], (out, up)
+        moving = [mine.moved(Location((0, -out, up)))]
+        assert static.interferences(moving) == [], f"{out, up} mm, " + an.format_clashes(moving, still)
     b, c = mine.moved(Location((0, 0, 5))).bounding_box(), corridor.bounding_box()
     assert c.min.X <= b.min.X and b.max.X <= c.max.X and c.min.Z <= b.min.Z and b.max.Z <= c.max.Z + 1e-6
     assert c.size.Y >= b.size.Y and c.min.Y <= -cfg.frame_y - b.size.Y  # a bin is out of the frame before the corridor ends
@@ -155,9 +165,108 @@ def test_rotation_interference_engine_catches_real_clash():
     assert an.StaticSet([miss]).check_rotation([arm], range(0, 360, 30)) == []
 
 
+def test_clash_details_and_clearance_between():
+    a, flush, clash, away, inner = (solid(box(*b)) for b in ((0, 10, 0, 10, 0, 10), (10, 20, 0, 10, 0, 10), (9.85, 20, 2, 12, -5, 5), (13, 20, 14, 20, 0, 10), (4, 6, 4, 6, 4, 6)))
+    for s, name in ((a, "a"), (flush, "flush"), (clash, "clash"), (away, "away"), (inner, "inner")):
+        s.label = name
+    expected = {"a": "a", "b": "clash", "volume_mm3": 6.0, "center": [9.93, 6.0, 2.5], "min": [9.85, 2.0, 0.0], "max": [10.0, 10.0, 5.0], "size": [0.15, 8.0, 5.0]}
+    found, = an.clash_details([a], [clash])
+    assert found == {**expected, "center": pytest.approx(expected["center"], abs=0.011)}  # 9.925 may round either way
+    assert an.clash_details([a], [flush]) == an.clash_details([a, flush, away], self_mode=True) == []
+    assert [(c["a"], c["b"]) for c in an.clash_details([a, away, clash], [flush], self_mode=True)] == [("a", "clash")]
+    text = an.format_clashes([a], [clash])
+    assert "a <-> clash  vol 6.0" in text and "size [0.15, 8.0, 5.0]" in text
+
+    tree = Compound(label="tree", children=[a, flush])
+    gap = an.clearance_between([a, flush], [away])
+    assert gap == {"distance_mm": 4.0, "a": "flush", "b": "away", "point_a": gap["point_a"], "point_b": gap["point_b"]}
+    assert gap["point_a"][1] == 10 and gap["point_b"][1] == 14 and gap["point_a"][::2] == gap["point_b"][::2]
+    corner = an.clearance_between([a], [away])
+    assert corner["distance_mm"] == 5.0 and corner["point_a"][:2] == [10, 10] and corner["point_b"][:2] == [13, 14]
+    assert all(an.clearance_between([a], [s])["distance_mm"] == 0 for s in (flush, clash, inner))  # `inner` lies inside, away from every face
+    assert a.parent is tree and flush.parent is tree
+    for empty in (([], [a]), ([a], [])):
+        with pytest.raises(ValueError):
+            an.clearance_between(*empty)
+
+
 def test_min_wall_finds_the_thin_side():
     tray = solid(box(0, 40, 0, 40, 0, 20) - box(3, 39.2, 3, 37, 2, 21))
     assert an.min_wall(tray)[0] == pytest.approx(0.8, abs=1e-6)
+
+
+# Tools of the command line -----------------------------------------------------------------
+
+def said(capsys, *argv):
+    cli.main([str(a) for a in argv])
+    return json.loads(capsys.readouterr().out)
+
+
+def test_inspect_cli_bbox_clearance_clashes(capsys):
+    cfg = cfg_of("desktop_3lvl")
+    listed = said(capsys, "inspect", "--list")
+    assert len(listed) == len(solids(cfg, *SUBASSEMBLIES)) and set(listed[0]) == {"subassembly", "label", "kind", "mat"}
+    plate, = said(capsys, "inspect", "--bbox", "FEEDER_plate")
+    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [500, 395, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
+    assert [b["label"] for b in said(capsys, "inspect", "--bbox", "bin_L1_[1]", "keepout_p*")] == ["bin_L1_1", "keepout_psu"]
+    body, = said(capsys, "inspect", "--bbox", "chute_body", "--frame", "chute")
+    assert body["min"][1] == -body["max"][1]  # in its own frame it is symmetric
+    gap = said(capsys, "inspect", "--clearance", "keepout_psu", "drum", "--frame", "chute")
+    assert gap["a"] == "keepout_psu" and gap["distance_mm"] >= 18
+    assert gap["distance_mm"] == pytest.approx(hypot(*(p - q for p, q in zip(gap["point_a"], gap["point_b"]))), abs=0.03)
+    found = said(capsys, "inspect", "--clashes")
+    assert found["unexpected"] == 0
+    assert [({c["a"], c["b"]}, c["declared"]) for c in found["clashes"]] == [({"keepout_wiring", "feeder_plate"}, True)]
+    for wrong in (["--bbox", "drum", "no_such_part"], ["--list", "--flap", "3"]):
+        with pytest.raises(SystemExit) as stop:
+            cli.main(["inspect", *wrong])
+        assert "no solid matches 'no_such_part'" in str(stop.value) or "no flap 3" in str(stop.value)
+
+
+def test_diff_cli_and_no_kernel(tmp_path, capsys):
+    old = [{"variant": "x", "ok": True, "mm": [1.0, 2.0], "gone": 1}, {"variant": "y", "n": 1}]
+    new = [{"variant": "y", "n": 1 + 1e-9}, {"variant": "x", "ok": False, "mm": [1.5, 2.0, 3.0], "new": None}]
+    paths = [tmp_path / name for name in ("old.json", "new.json", "now.json")]
+    paths[0].write_text(json.dumps(old), encoding="utf-8")
+    paths[1].write_text(json.dumps(new), encoding="utf-16")  # as PowerShell 5 redirects it
+    assert said(capsys, "diff", *paths[:2], "--json") == {"changes": [
+        {"kind": "changed", "path": "x.ok", "before": True, "after": False},
+        {"kind": "changed", "path": "x.mm[0]", "before": 1.0, "after": 1.5, "delta": 0.5},
+        {"kind": "added", "path": "x.mm[2]", "after": 3.0},
+        {"kind": "removed", "path": "x.gone", "before": 1},
+        {"kind": "added", "path": "x.new", "after": None}]}
+    assert diff.changes(True, 1) and not diff.changes(1, 1.0) and diff.changes(1, 1.2, tol=0.5) == []
+    cli.main(["diff", *map(str, paths[:2])])
+    assert "x.mm[0]" in (text := capsys.readouterr().out) and "+0.5" in text
+    with pytest.raises(SystemExit):
+        cli.main(["diff", str(paths[0])])
+
+    cli.main(["check-layout"])
+    paths[2].write_text(capsys.readouterr().out, encoding="utf-8")
+    code = (f"import sys; from tinysorter_cad.cli import main; main(['diff', '--against', {str(paths[2])!r}]); "
+            "sys.exit(bool({'build123d', 'nanocct', 'numpy'} & set(sys.modules)))")
+    start = time.perf_counter()
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False, encoding="utf-8")
+    assert (done.returncode, done.stdout.strip()) == (0, "No differences."), done.stderr
+    assert time.perf_counter() - start < 2
+
+
+def test_snap_cli_parsers_accept_pwsh_spaces():
+    assert cli.view("-90 0") == ("view -90,0", (-90.0, 0.0))
+    assert cli.section("100 300 0 200 0 480") == (100.0, 300.0, 0.0, 200.0, 0.0, 480.0)
+
+
+@pytest.mark.release
+def test_snap_writes_lightweight_png(tmp_path):
+    from PIL import Image  # of the dev group, as VTK is
+    path = tmp_path / "new" / "flap.png"
+    cli.main(["snap", "flap_panel_1", "servo_1", "--context", "chute_body", "--view", "-30,20", "--section", "-500,500,-500,500,0,470", "--out", str(path)])
+    image = Image.open(path)
+    assert image.format == "PNG" and image.width == 800 and 640 <= image.height <= 700 and 5e3 < path.stat().st_size < 1e5
+    drawing, strip = (image.convert("RGB").crop(b) for b in ((0, 0, 800, 600), (0, 601, 800, image.height)))
+    assert all(len(part_.getcolors(1 << 20)) > 10 for part_ in (drawing, strip))
+    with pytest.raises(SystemExit, match="no solid matches"):
+        cli.main(["snap", "no_such_part", "--out", str(tmp_path)])
 
 
 # Files --------------------------------------------------------------------------------

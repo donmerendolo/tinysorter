@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-28, CAD v0.18 (Session 3 complete).
+Living document. Last updated: 2026-12-29, CAD v0.20 (Phase 1 schematic + executor feedback tools).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -253,6 +253,8 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `2lvl` `chute_lower` ramp edge started in mid-air above two `5 × 18 mm` tabs (`v0.19` Brief 2) | Visual & edge check (zero area, invisible to overhang test) | Made joint flange full width + `40 mm` outer-wall print-foot skirt + `test_lower_shell_stands_on_its_outer_wall` |
 | `StaticSet.check_rotation` overwrote variable, raising `TypeError` on real drum clash (`v0.19` Brief 2) | Reusing `check_rotation` in `test_flag_passes_the_sensor` | Renamed comprehension binding (`still = [body for j in fixed if (body := ...)]`) |
 | Faceted `exit_arc` chords clipped `2.5 mm³` into round `C4` rotor (`v0.20` Brief 1) | `probe_c4_exit_arc` overlap check against `flow_probes` | Rebuilt `exit_arc` from true circular arcs (`tube & wedge`) |
+| `BRepExtrema_DistShapeShape` on `TopoDS_Compound` reported a `4.0 mm` gap for a solid buried inside another (`v0.20` Brief 2) | Nested-solid unit test | Compare raw OCCT solids pair-by-pair (AABB-sorted with early stop) keeping `anytree` parents intact (`0.0 mm`) |
+| Meshing a `_cut` piece in sectioned `snap` left triangulation on shared edges, corrupting subsequent edge bbox reads (`213.6` vs `207.2 mm`) (`v0.20` Brief 2) | Full release `pytest` run | Call `BRepTools.Clean_s` on rendered shapes after `shoot()` |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -271,6 +273,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `test_viewer_moves_like_the_machine` spawned Node twice (`v0.18`) | G6 duration audit (`+1.0 s`) | Merged both presets into a single Node invocation keeping all assertions |
 | `uv run --no-dev` kept pre-installed dev packages; `PG5` ratio `5:1` vs `5.18:1` (`v0.18`) | Brief 2B executor self-audit & vendor catalog check | Verified fresh venv without `dev` group (byte-identical outputs); documented `5.18:1` real ratio for firmware |
 | `bom.py` regexes `bin_.*` matched `bin_clip` and `birch_6mm_\d` missed `birch_6mm_10` (`v0.19`) | G6 `bom.json` inspection (`9` cardboard packs vs `5`, `birch_6mm_10` dropped from full-sheet pack) | Tightened to `bin_.*cardboard` and `birch_6mm_\d+` + regression assertions in `test_bom_counts_the_machine` |
+| Unquoted `--view -90,0 --section 100,300,0,200,0,480` failed on Windows PowerShell (`pwsh` joins comma literals as space-separated args `"-90 0"`) (`v0.20` Brief 2) | G6 CLI smoke test in `pwsh` | Accepted both comma and whitespace separators in `cli._numbers()`, normalized `view` display label, added unit test, and quoted examples in `cad/README.md` |
 
 ### Limits: what required a human
 
@@ -289,6 +292,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Catching `v0.18` `C4`-to-chute drop bug, `3 mm` shelf prying, redundant `+X` base bar, blocked zip-tie slots, open Level 1 window & flat `1×15` beam entry; requesting `5×11`/`7×11` frame check & `docs/research/` + pushback rules (`v0.19`) | Visual viewer audit of workshop/physics traps and real robotics dataset priorities |
 | Formulating phase-gated CAD methodology v2 (`v0.20+`): separate Phase 1 concept envelopes from Phase 3 fasteners, explicit phase gates, deferred backlog, 2-tier invariant/HC tests & executor feedback tools | Process design insight on keeping iteration cheap across multiple concepts |
 | Resetting `v0.20` to a Phase-1 schematic (archiving `v0.19`), correcting cognitive dilution across all 3 actors & preferred fastener palette + named exceptions, and separating **Given rules** (ADR) from **Discovered design couplings** (`docs/design-couplings.md`, no forced 1:1 test mapping) | Epistemology of engineering design and review focus |
+| Commissioning telemetry-backed executor tools (`inspect`, `snap`, `diff`, `ruff`), curating 4 lightweight framework-backed Phase-1 habits, and introducing Toyota Kaizen/*Soikufu* open-ended executor suggestions (`v0.20` Brief 2) | Engineering process judgment and keeping iteration lean without academic bureaucracy |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -344,17 +348,22 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 4. **Two-tier automated test suite:**
    - **Project-agnostic engineering invariants (`cad/tests/test_invariants.py`):** zero overlaps, keep-out respect, clearance sweeps, unobstructed passages unless explicitly exempted, and (from Phase 3) coaxial fastener stacks, valid thread engagement, ligaments `>= 2 mm`, support-free prints, straight-key access, and a **preferred fastener palette + explicit justified exceptions** (non-palette lengths allowed only when declared with a 1-line engineering rationale surfaced in G6 review — blocking accidental fastener zoo sprawl without rigidly forbidding genuinely needed sizes).
    - **Explicit project checks (`cad/tests/test_project.py`):** covers `tinysorter`'s given rules (ADR 0003) and testable consequences of [`docs/design-couplings.md`](../design-couplings.md) — **inherent couplings discovered while designing** (e.g., chute width ↔ bin angle per level, `mini_helical` 3D tilt ↔ `feeder_plate`, `C4` rotor ↔ straight-down drop), reframed as understanding improves rather than forced into a rigid 1:1 test checklist.
-5. **Faster executor feedback loop:** selective subsystem rendering (`tinysorter-cad render --only <subsystem>`), a `< 0.5 s` pure-Python/math layout pre-checker (`tinysorter-cad check-layout`) before emitting OCCT solids, and automated `v_prev → v_curr` numeric and visual diffs for G6 review.
+5. **Faster executor feedback loop:** `< 0.5 s` pure-Python/math layout pre-checker (`tinysorter-cad check-layout`), selective subsystem rendering (`tinysorter-cad render --only <subsystem>`), `tinysorter-cad inspect` (`--list`, `--bbox`, `--clearance`, `--clashes`) plus clash `(x, y, z)` failure diagnostics via `clash_details()`/`format_clashes()`, lightweight auto-framed PNGs with auto-legend strip (`tinysorter-cad snap`), pure-Python JSON snapshot comparison (`tinysorter-cad diff`), and dev linting (`uv --directory cad run ruff check src tests`).
+6. **SBCE kill criteria & trade-off tables:** before comparing 2–3 Phase-1 concepts, write explicit elimination criteria and compare measured deltas via `tinysorter-cad diff` rather than aesthetics.
+7. **Axiomatic / TRIZ decoupling prompt:** when one parameter pulls against 2+ requirements, pause and ask whether separating in space or time removes the coupling instead of compromising (e.g., stepped chute width per level).
+8. **Capture Schön's *back-talk* before patching:** whenever a render, `flow_probes`, or test surprises the team, record the finding in [`docs/design-couplings.md`](../design-couplings.md) first before patching — surprises often reveal a better problem framing.
+9. **Shape Up *fat-marker* gate discipline:** intercept Phase-2/3 details before they enter a Phase-1 brief and log them straight into [`docs/backlog.md`](../backlog.md).
+10. **Kaizen / *Soikufu* open-ended executor suggestions & mandatory triage:** every brief closes with an optional **"Process / tooling suggestions (not implemented)"** list open to any friction the executor observed across tools, tests, conventions, cache, viewer, or briefs (never implemented unsolicited mid-brief). At milestone close, orchestrator + owner triage every item explicitly (accept / park in [`docs/backlog.md`](../backlog.md) / reject with a 1-line reason).
 
 ## Metrics per session
 
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 39 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 13 |
+| Executor errors caught pre-commit | 7 | 7 | 41 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 14 |
 | Previously published errors found later | 4 | — | — |
-| Human-only interventions | 2 | 5 | 50 |
+| Human-only interventions | 2 | 5 | 51 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

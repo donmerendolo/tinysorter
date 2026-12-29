@@ -40,11 +40,13 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
   - Never relax tolerances, drop geometric checks, or weaken negative guardrail tests.
 - **Release gate:** Before closing any CAD milestone, run:
   1. `uv --directory cad run tinysorter-cad check-layout` (pure Python/math, `< 0.5 s`, no OCCT)
-  2. `uv --directory cad run pytest -q --cache-clear` (cold)
-  3. `uv --directory cad run pytest -q` (warm default, target `<= 10 s`)
-  4. `uv --directory cad run pytest -q -m ""` (full release incl. exports)
-  5. `uv --directory cad run pytest -q --exact -k "overlap or keepout or rotates or swings or turns or slides or ball or seals or interference_engine or self_check"` (pure OCCT)
-  6. `uv --directory cad run tinysorter-cad report`
+  2. `uv --directory cad run ruff check src tests` (dev linter, `0` errors)
+  3. `uv --directory cad run pytest -q --cache-clear` (cold)
+  4. `uv --directory cad run pytest -q` (warm default, target `<= 10 s`)
+  5. `uv --directory cad run pytest -q -m ""` (full release incl. exports and `snap`)
+  6. `uv --directory cad run pytest -q --exact -k "overlap or keepout or rotates or swings or turns or slides or ball or seals or interference_engine or self_check or clash_details"` (pure OCCT)
+  7. `uv --directory cad run tinysorter-cad report`
+- **Executor feedback CLI tools & lint:** Use `tinysorter-cad inspect` (`--list`, `--bbox`, `--clearance`, `--clashes`), `tinysorter-cad snap` (lightweight auto-framed PNGs with legend strip, dev group), `tinysorter-cad diff` (JSON comparison of `check-layout` or `report`), and `uv --directory cad run ruff check src tests`. Both `check-layout` and `diff` must stay pure Python stdlib with zero `build123d`, `nanocct`, or `numpy` imports.
 
 ## 4. Multi-agent workflow
 
@@ -52,4 +54,5 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 - **Targeted reads:** Read only the files needed for the task; never dump the whole repository upfront.
 - **Living records:** Record milestones, measured numbers, deviations, and audit catches in `docs/devlog/` and update `docs/agents/methodology.md` at every release close. Whenever a session produces new quantitative engineering research, STL/physics audits, or architecture trade-offs, record them in a numbered English report under `docs/research/` (with `[F]`/`[C]`/`[E]`/`[M]` tags and linked from `README.md`), not only in chat or devlogs.
 - **Direct engineering pushback:** Never offer false choices when one option is clearly superior or when a proposed feature has poor cost/complexity ROI — state a clear recommendation upfront and tell the owner directly when an idea is bad or unnecessary.
+- **Kaizen / open-ended executor suggestions:** At the close of any brief, the executor may freely propose any workflow, tool, test, convention, cache, viewer, or brief improvement under **"Process / tooling suggestions (not implemented)"** — never building unsolicited changes mid-brief. At milestone close, the orchestrator + owner explicitly triage every suggestion (accept, park in `docs/backlog.md`, or reject with a 1-line rationale).
 - **Commit hygiene:** Once an Opus brief finishes and passes orchestrator G6 audit (`git status`, leak/path checks, tests, visual/smoke review), commit and push to `main` automatically without asking permission, to keep a faithful record of the experiment.

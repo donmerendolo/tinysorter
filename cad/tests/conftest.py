@@ -27,7 +27,7 @@ from tinysorter_cad.params import PRESETS
 
 SRC_DIR = Path(__file__).resolve().parents[1] / "src" / "tinysorter_cad"
 CACHE_DIR = Path(__file__).resolve().parents[1] / ".pytest_cache" / "cad_build_cache"
-NON_GEOM_SOURCES = {"analysis.py", "cli.py", "export.py", "layout.py", "render.py"}
+NON_GEOM_SOURCES = {"analysis.py", "cli.py", "diff.py", "export.py", "inspect.py", "layout.py", "render.py"}
 _USE_BUILD_CACHE = True
 
 

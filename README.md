@@ -46,7 +46,7 @@ Headline build-cost estimates are intentionally omitted until a physical prototy
 
 | Topic | Document |
 |---|---|
-| CAD model, 3D viewer, `check-layout`, selective render & tests | [`cad/README.md`](cad/README.md) |
+| CAD model, 3D viewer, `check-layout`, `inspect`, `snap`, `diff`, selective render & tests | [`cad/README.md`](cad/README.md) |
 | Agent engineering rules, active phase & test contract | [`AGENTS.md`](AGENTS.md) |
 | Given rules vs discovered design couplings (`v0.20`) | [Design couplings](docs/design-couplings.md) |
 | Deferred Phase 2–4 ideas (`v0.19` archive reference) | [Deferred backlog](docs/backlog.md) |

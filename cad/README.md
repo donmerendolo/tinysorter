@@ -33,7 +33,29 @@ uv run tinysorter-cad render --only hero  # selective fast render: hero | overvi
 uv run tinysorter-cad report              # masses, inertia, motor & tipping margins, as JSON
 ```
 
-Everything goes to `cad/out/`, which git ignores. `check-layout` imports zero CAD or NumPy libraries; `build` and `report` need only `build123d`; `render` and the tests need the `dev` dependency group.
+Everything goes to `cad/out/`, which git ignores. `check-layout` and `diff` import zero CAD or NumPy libraries; `build`, `report` and `inspect` need only `build123d`; `render`, `snap`, `ruff` and the tests need the `dev` dependency group.
+
+## Feedback while changing the model
+
+```bash
+uv run tinysorter-cad inspect --list                               # every solid: subassembly, label, kind, material
+uv run tinysorter-cad inspect --bbox chute_body --frame chute      # boxes in mm, here in the frame of the chute
+uv run tinysorter-cad inspect --clearance keepout_psu drum         # exact distance, closest pair and points
+uv run tinysorter-cad inspect --clashes                            # machine vs. itself and keep-outs; the declared crossing is marked
+
+uv run tinysorter-cad snap flap_panel_1 servo_1 --context chute_body --flap 1    # out/snap.png, about 30-60 kB
+uv run tinysorter-cad snap chute --frame chute --view '-90,0' --section '100,300,0,200,0,480' --out cut.png
+
+uv run tinysorter-cad check-layout > before.json                   # then edit params.py, and see what moved:
+uv run tinysorter-cad diff --against before.json                   # or: diff BEFORE.json AFTER.json [--json], also for `report`
+
+uv run ruff check src tests
+```
+
+- **Patterns** are globs for a whole label, kind or sub-assembly, or any part of one, in any case. `bin_L3_1` also finds `bin_L3_10` to `bin_L3_16`; `bin_L3_[1]` is that bin alone. A pattern that finds nothing is an error.
+- `inspect` and `snap` share `--preset`, `--angle`, `--flap` and `--frame`. The drum angle defaults to `0`, as in the tests.
+- `diff` and `inspect --clashes` exit with `0` whatever they find: read `changes` and `unexpected`.
+- A failing overlap test prints each clash with its volume, centre and size.
 
 ## Viewer
 
@@ -46,7 +68,7 @@ Open `cad/out/viewer.html` (`380 KB`, single offline WebGL 2 file, no server or 
 
 ```bash
 uv run pytest -q                  # warm default (~4.6 s): invariants + project checks
-uv run pytest -q -m ""            # full release incl. GLB/viewer exports & Node.js motion check
+uv run pytest -q -m ""            # full release incl. GLB/viewer exports, snap & Node.js motion check
 uv run pytest -q --cache-clear    # cold rebuild from scratch
 uv run pytest -q --exact          # pure OCCT B-rep checks without Manifold prefilter
 ```

@@ -22,6 +22,7 @@ dev = [
     "pytest>=9.2.0",
     "pytest-xdist>=3.9.0",
     "pyvista>=0.49.3",
+    "ruff>=0.17.8",
 ]
 
 [tool.pytest.ini_options]
@@ -29,3 +30,10 @@ testpaths = ["tests"]
 markers = ["release: full build of the GLBs and pages, run before release"]
 addopts = "-n 0 -m 'not release' --strict-markers"
 filterwarnings = ["error::DeprecationWarning"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 160
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "W"]  # real mistakes only; no rewrites of style

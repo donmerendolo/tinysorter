@@ -100,3 +100,48 @@ Stripping fasteners, flanges, and brackets immediately made a subtle physical de
 
 1. Inspect live `v0.20` `viewer.html` (try toggling `Keep-outs` and `Flow probes`).
 2. Decide whether to test 1–2 minimal alternative concepts in Phase 1 or explicitly open the Phase-2 gate (pulling structural items from [`docs/backlog.md`](../backlog.md) and git tag `v0.19`).
+
+---
+
+## Brief 2 addendum · Executor feedback tools & Methodology v2.1
+
+Date: 2026-12-29. Phase: CAD (Phase 1 Schematic — tooling & process only, geometry unchanged).
+Orchestrator: Orchestrator (Neon). Executor: Claude Opus 5.6 (Brief 2).
+
+**Summary.** Added telemetry-backed feedback tooling inside `cad/` (`inspect`, `snap`, `diff`, rich clash `(x, y, z)` diagnostics, and `ruff` in `dev`) without changing any Phase-1 geometry or `[project] dependencies` (`["build123d>=0.15.0"]`). Also adopted four lightweight framework-backed rules (SBCE, Axiomatic/TRIZ, Schön *back-talk*, Shape Up *fat marker*) and Toyota Kaizen/*Soikufu* open-ended executor suggestions across [`AGENTS.md`](../../AGENTS.md) and [`docs/agents/methodology.md`](../agents/methodology.md).
+
+### What shipped
+
+- **Clash diagnostics & clearance (`cad/src/tinysorter_cad/analysis.py`):** kept `interferences()`, `self_interferences()`, and `StaticSet` signatures and `_COMMON` cache untouched (zero hot-path cost on clean runs); added `clash_details()` (exact intersection `volume_mm3`, `center`, `min`, `max`, `size` computed only for clashing pairs), `format_clashes()` (wired lazily into assertion messages across `test_invariants.py` and `test_project.py`), and `clearance_between()` (exact OCCT distance and closest points).
+- **`tinysorter-cad inspect` (`cad/src/tinysorter_cad/inspect.py`):** lazy JSON CLI with `--list`, `--bbox`, `--clearance`, and `--clashes` (`frame` `world`/`chute`; declared `keepout_wiring`/`feeder_plate` crossing marked `"declared": true`). Shared `match_solids()` helper reused by `snap`. Added to `NON_GEOM_SOURCES` in `cad/tests/conftest.py`.
+- **`tinysorter-cad snap` (`cad/src/tinysorter_cad/render.py`):** dev-only lightweight auto-framed PNGs (`800 × 600` canvas plus auto-generated legend strip, 256-color palette, `9–23 kB` in smoke tests) with faded `--context`, `--section`, and custom `AZ,EL` views.
+- **`tinysorter-cad diff` (`cad/src/tinysorter_cad/diff.py`):** pure-Python stdlib JSON diff (`BEFORE.json AFTER.json` or `--against BASELINE.json`; matches variant lists by `"variant"`, zero `build123d`/`nanocct`/`numpy` imports). Added to `NON_GEOM_SOURCES`.
+- **Dev linter (`cad/pyproject.toml`, `cad/uv.lock`):** added `ruff>=0.17.8` strictly under `[dependency-groups] dev` with `[tool.ruff.lint] select = ["E4", "E7", "E9", "F", "W"]` so existing style stays untouched.
+- **Methodology v2.1 (`AGENTS.md`, `docs/agents/methodology.md`):** documented `inspect`/`snap`/`diff`/`ruff` in release gates and added items 6–10 (SBCE kill criteria & trade-off tables, Axiomatic/TRIZ decoupling prompt, Schön *back-talk* capture in `design-couplings.md`, Shape Up *fat-marker* gate discipline, and Kaizen/*Soikufu* open-ended executor suggestions with mandatory triage).
+
+### Catches during Brief 2 & G6
+
+| Finding | Caught by | Fix |
+|---|---|---|
+| `BRepExtrema_DistShapeShape` on `TopoDS_Compound` reported a `4.0 mm` gap for a solid nested inside another | Claude Opus 5.6 (nested-solid unit test) | Compared raw OCCT solids pair-by-pair (AABB-sorted with early stop), preserving `anytree` parents (`0.0 mm`) |
+| Meshing a `_cut` piece in sectioned `snap` left triangulation on shared edges, corrupting subsequent edge bbox reads (`213.6` vs `207.2 mm`) | Claude Opus 5.6 (full release `pytest`) | Called `BRepTools.Clean_s` on rendered shapes after `shoot()` |
+| Unquoted `--view -90,0 --section 100,300,0,200,0,480` failed on Windows PowerShell (`pwsh` splits comma literals into space-separated `"-90 0"`) | Orchestrator G6 smoke test in `pwsh` | Accepted comma or whitespace separators in `cli._numbers()`, normalized `view` header label, added `test_snap_cli_parsers_accept_pwsh_spaces`, and quoted examples in `cad/README.md` |
+
+### Post-edit verification gates (final code)
+
+| Gate | Command / check | Result | Pass? |
+|---|---|---|---|
+| `check-layout` | `uv --directory cad run tinysorter-cad check-layout` | `exit=0` in **`0.28 s`** (incl. `uv` launcher, unchanged) | Yes |
+| `ruff` | `uv --directory cad run ruff check src tests` | `exit=0` in **`0.16 s`** (`0` errors) | Yes |
+| Cold `pytest` | `uv --directory cad run pytest -q --cache-clear` | **`51 passed, 3 deselected in 10.69s`** (`0` warnings) | Yes |
+| Warm default `pytest` | `uv --directory cad run pytest -q` (solo) | **`51 passed, 3 deselected in 5.01s`** (`<= 10.0 s`, `0` warnings) | Yes |
+| Full release `pytest` | `uv --directory cad run pytest -q -m ""` | **`54 passed in 15.35s`** (`0` warnings, incl. exports & `snap`) | Yes |
+| Pure OCCT | `uv --directory cad run pytest -q --exact -k "... or clash_details"` | **`30 passed, 24 deselected in 12.10s`** (`0` warnings) | Yes |
+| `report` & `diff` | `tinysorter-cad report` + `diff --against` | `report exit=0` (unchanged); `diff exit=0` in **`0.25 s`** (`No differences.`, zero kernel/NumPy) | Yes |
+| `snap` (unquoted `pwsh`) | `snap chute --frame chute --view -90,0 --section 100,300,0,200,0,480` | `exit=0`, `9 kB` PNG (`23 kB` flap + context PNG inspected visually) | Yes |
+| Fresh `no-dev` venv *(pre-`pwsh` `re.split` tweak)* | Temp venv (`build123d>=0.15.0` only): `check-layout`, `diff`, `inspect --bbox`, `build`, `snap` error check | `c1=0 c2=0 c3=0 c4=0 snap_err_exit=1 diffs=0` (byte-identical to `cad/out/`) | Yes |
+
+### What remains noted from Brief 2
+
+- `diff` and `inspect --clashes` intentionally exit `0` regardless of findings; inspect `changes` and `unexpected` fields (documented in `cad/README.md`).
+- Substring matching means `bin_L3_1` also matches `bin_L3_10`–`bin_L3_16`; use `bin_L3_[1]` for Bin 1 alone.

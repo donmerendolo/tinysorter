@@ -1,15 +1,18 @@
 """PNG review sheets, rendered off-screen with VTK and annotated in true millimetres, and two clean pictures for the README. Phase 1: envelopes, keep-outs and flow probes."""
 
 import multiprocessing
+from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from math import cos, radians, sin
 from pathlib import Path
+from textwrap import wrap
 
 import matplotlib
 import numpy as np
 import pyvista as pv
 from build123d import Location, Pos, Solid, Vector
+from nanocct.BRepTools import BRepTools
 from PIL import Image, ImageDraw, ImageFont
 
 from . import mini_helical as mini
@@ -18,10 +21,13 @@ from .assembly import build_sorter, machine_leaves, sub
 from .channels import channel_center
 from .core import MATERIALS, box, leaves, part
 from .export import edge_segments
+from .inspect import match_solids, placed
 from .params import PRESETS, VIEW_ANGLES, SorterConfig
 from .zones import ball_path, ball_size
 
 INK, ACCENT, PAPER = (29, 39, 51), (176, 42, 28), (255, 255, 255)
+FADED = 0.22  # opacity of what `snap` shows only for orientation
+
 
 def font(size):
     # DejaVu ships with matplotlib, a pyvista dependency, and has the symbols we need
@@ -68,8 +74,8 @@ def _mesh(solids):
         yield material, pv.PolyData(np.array(points), np.array(faces).ravel()), lines
 
 
-def shoot(solids, views: list[View]) -> list[Image.Image]:
-    """Render the same solids from several views. Keep-outs and probes are translucent by their material."""
+def shoot(solids, views: list[View], faded=()) -> list[Image.Image]:
+    """Render the same solids from several views. Keep-outs and probes are translucent by their material, and `faded` solids are on top of that."""
     plotter = pv.Plotter(off_screen=True, window_size=views[0].size)
     plotter.set_background("white")
     plotter.enable_anti_aliasing("ssaa")
@@ -77,6 +83,10 @@ def shoot(solids, views: list[View]) -> list[Image.Image]:
         rgb, opacity = MATERIALS[material].rgb, MATERIALS[material].alpha
         plotter.add_mesh(mesh, color=rgb, opacity=opacity, ambient=0.35, diffuse=0.7, specular=0.05, smooth_shading=False)
         plotter.add_mesh(lines, color=(0.10, 0.13, 0.17) if opacity == 1 else tuple(0.6 * c for c in rgb), line_width=1.6, lighting=False)
+    for material, mesh, lines in _mesh(faded):
+        rgb, opacity = MATERIALS[material].rgb, FADED * MATERIALS[material].alpha
+        plotter.add_mesh(mesh, color=rgb, opacity=opacity, ambient=0.35, diffuse=0.7, specular=0.05, smooth_shading=False)
+        plotter.add_mesh(lines, color=(0.10, 0.13, 0.17), opacity=opacity, line_width=1.0, lighting=False)
     images = []
     for view in views:
         right, up, back = view.axes
@@ -298,6 +308,76 @@ def detail_feeder(path: Path) -> Path:
     callout(drive, v, at(-mini.AXES, 0, zc), f"drive_pinion, \u00d8{2 * mini.PINION_R:g}", (930, 930))
     tiles = [("Helix, C3 and C4 over the plate", all_), ("From above", above), ("Cut along the barrel, with a \u00d840 ball", long), ("Section through ring and pinion", drive)]
     return sheet("Feeder: mini helix, C3 and C4, the same on both machines  (mm)", tiles, path)
+
+
+def _kinds(solids, most: int = 6) -> str:
+    names = [f"{kind} \u00d7{n}" if n > 1 else kind for kind, n in Counter(s.kind for s in solids).items()]
+    return ", ".join(names[:most] + [f"+{len(names) - most} more"] * (len(names) > most))
+
+
+def _legend(image, header: str, entries) -> Image.Image:
+    """The image with a strip under it: a line of text, and then a swatch for every (colour, text)."""
+    small, row, pad = font(13), 20, 10
+    room = 0.97 * (image.width - 2 * pad - 20)
+    spots, x, y = [], pad, pad
+    for i, (rgb, text) in enumerate([(None, header), *entries]):
+        for k, line in enumerate(wrap(text, int(room * len(text) / small.getlength(text)))):
+            wide = 20 + small.getlength(line) + 16
+            if x > pad and (i == 1 or k or x + wide > image.width):  # the header has its line for itself
+                x, y = pad, y + row
+            spots.append((x, y, None if k else rgb, line))
+            x += wide
+    page = Image.new("RGB", (image.width, image.height + y + row + pad // 2), PAPER)
+    page.paste(image, (0, 0))
+    draw = ImageDraw.Draw(page)
+    draw.line([0, image.height, image.width, image.height], fill=(205, 212, 219), width=1)
+    for x, y, rgb, line in spots:
+        if rgb:
+            draw.rectangle([x, image.height + y + 1, x + 13, image.height + y + 14], fill=rgb, outline=INK)
+        draw.text((x + (20 if rgb else 0), image.height + y), line, font=small, fill=INK)
+    return page
+
+
+def _on_paper(material: str) -> tuple[int, ...]:
+    look = MATERIALS[material]
+    return tuple(round(255 * (1 - look.alpha * (1 - c))) for c in look.rgb)
+
+
+def snap(patterns, path: Path, preset: str = "desktop_3lvl", view=("Isometric", VIEW_ANGLES["Isometric"]), angle: float = 0.0, flap: int | None = None,
+         frame: str = "world", context=(), section=None, size: tuple[int, int] = (800, 600)) -> Path:
+    """One small picture of the solids that match, which fill it, with a legend made from what is in it. `context` is faint and does not widen the view."""
+    solids = placed(preset, angle, flap, frame)
+    shown = match_solids(solids, patterns)
+    faded = [s for s in match_solids(solids, context) if not any(s is t for t in shown)] if context else []
+    if section:
+        def cut(some):
+            pieces = [(s, piece) for s in some for piece in _cut([s], box(*section))]
+            for s, piece in pieces:
+                piece.kind = s.kind  # the legend counts kinds
+            return [piece for _, piece in pieces]
+        shown, faded = cut(shown), cut(faded)
+        if not shown:
+            raise ValueError("the section leaves nothing of the solids that match")
+    name, (azimuth, elevation) = view
+    axes = np.array(View((0, 0, 0), azimuth, elevation, 1).axes)
+    bounds = [s.bounding_box() for s in shown]
+    corners = np.array([(x, y, z) for b in bounds for x in (b.min.X, b.max.X) for y in (b.min.Y, b.max.Y) for z in (b.min.Z, b.max.Z)])
+    low, high = (corners @ axes.T).min(axis=0), (corners @ axes.T).max(axis=0)
+    wide, tall, _ = high - low
+    height = max(tall, wide * size[1] / size[0], 1.0) * 1.08
+    image, = shoot(shown, [View(tuple((low + high) / 2 @ axes), azimuth, elevation, height, size)], faded)
+    for s in (*shown, *faded):
+        BRepTools.Clean_s(s.wrapped)  # a cut piece shares edges with the cached part, whose edges would measure wrong with the mesh of the piece
+    extent = " \u00d7 ".join(f"{v:.1f}" for v in np.ptp(corners, axis=0))
+    header = f"{preset}  |  {name}  |  frame {frame}  |  drum {angle:g}\u00b0, flap {flap or 'closed'}  |  target {extent} mm" + "  |  section" * bool(section)
+    groups = {}
+    for s in shown:
+        groups.setdefault(s.mat, []).append(s)
+    entries = [(_on_paper(mat), f"{mat}: {_kinds(some)}") for mat, some in groups.items()]
+    entries += [((232, 235, 238), f"faded context: {_kinds(faded)}")] if faded else []
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _legend(image, header, entries).quantize(256, Image.Quantize.MAXCOVERAGE).save(path, optimize=True)  # a third of the size, in true colours
+    return path
 
 
 DRAW = {"hero": hero, "overview": overview, "chute": detail_chute}

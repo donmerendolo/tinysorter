@@ -294,12 +294,14 @@ def interferences(first, second, tolerance: float = 1e-3) -> list[tuple[str, str
     """Exact overlaps in mm3 between two sets of solids: fast watertight Manifold prefilter confirmed by OCCT, or pure OCCT when EXACT_OCCT."""
     first_b, second_b = _boxes(first), _boxes(second)
     pairs = _candidate_pairs([b for _, b in first_b], [b for _, b in second_b])
-    if not pairs:
-        return []
-    return _overlaps(first_b, second_b, pairs, tolerance)
+    return _named(_overlaps(first_b, second_b, pairs, tolerance)) if pairs else []
 
 
-def _overlaps(first_b, second_b, pairs, tolerance: float) -> list[tuple[str, str, float]]:
+def _named(found) -> list[tuple[str, str, float]]:
+    return [(a.label, b.label, volume) for a, b, volume in found]
+
+
+def _overlaps(first_b, second_b, pairs, tolerance: float) -> list[tuple[Shape, Shape, float]]:
     use_m3d = not EXACT_OCCT and _m3d is not None
     if use_m3d and len(pairs) > 25:
         obb_a = {i: _tight(first_b[i][0], -1e-6) for i in {p[0] for p in pairs}}
@@ -316,7 +318,7 @@ def _overlaps(first_b, second_b, pairs, tolerance: float) -> list[tuple[str, str
         b, box_b = second_b[j]
         volume = _check_overlap(a, box_a, b, box_b, meet, mf_cache, tolerance)
         if volume > tolerance:
-            found.append((a.label, b.label, volume))
+            found.append((a, b, volume))
     return found
 
 
@@ -324,7 +326,56 @@ def self_interferences(parts, tolerance: float = 1e-3) -> list[tuple[str, str, f
     """Overlaps among the solids of one set."""
     boxed = _boxes(parts)
     pairs = _candidate_pairs([b for _, b in boxed], (), self_mode=True)
-    return _overlaps(boxed, boxed, pairs, tolerance) if pairs else []
+    return _named(_overlaps(boxed, boxed, pairs, tolerance)) if pairs else []
+
+
+def _short(values) -> list[float]:
+    return [round(v, 2) + 0.0 for v in values]  # no -0.0
+
+
+def clash_details(first, second=None, tolerance: float = 1e-3, *, self_mode: bool = False) -> list[dict]:
+    """Where the solids of two sets, or of one set in `self_mode`, overlap. Only pairs that do clash are cut by the kernel."""
+    first_b = _boxes(first)
+    second_b = first_b if self_mode else _boxes(second)
+    pairs = _candidate_pairs([b for _, b in first_b], [b for _, b in second_b], self_mode)
+    out = []
+    for a, b, _ in _overlaps(first_b, second_b, pairs, tolerance) if pairs else ():
+        pieces = a.intersect(b)
+        boxes = [p.bounding_box() for p in pieces]
+        low = [min(v) for v in zip(*(tuple(q.min) for q in boxes))]
+        high = [max(v) for v in zip(*(tuple(q.max) for q in boxes))]
+        out.append({"a": a.label, "b": b.label, "volume_mm3": round(sum(p.volume for p in pieces), 2), "center": _short((p + q) / 2 for p, q in zip(low, high)),
+                    "min": _short(low), "max": _short(high), "size": _short(q - p for p, q in zip(low, high))})
+    return out
+
+
+def format_clashes(first, second=None, *, tolerance: float = 1e-3, self_mode: bool = False) -> str:
+    """One line per clash, as the message of an `assert`, which works it out only when it fails."""
+    found = clash_details(first, second, tolerance, self_mode=self_mode)
+    return "\n".join([f"{len(found)} clash(es), mm:", *(f"  {c['a']} <-> {c['b']}  vol {c['volume_mm3']}  center {c['center']}  size {c['size']}" for c in found)])
+
+
+def clearance_between(first, second) -> dict:
+    """Exact smallest distance between two sets of solids, and where it is. Pair by pair, nearest boxes first, on the bare solids of the kernel:
+    in a compound it does not see that one solid lies inside another, and finds a gap there."""
+    first_b, second_b = _boxes(first), _boxes(second)
+    if not first_b or not second_b:
+        raise ValueError("clearance_between needs at least one solid on each side")
+    a, b = (np.asarray([box_ for _, box_ in boxed]) for boxed in (first_b, second_b))
+    gaps = np.linalg.norm(np.maximum(0, np.maximum(a[:, None, :3] - b[None, :, 3:], b[None, :, :3] - a[:, None, 3:])), axis=2)
+    best = None
+    for k in np.argsort(gaps, axis=None, kind="stable"):
+        i, j = np.unravel_index(k, gaps.shape)
+        if best and (best[0] <= 0 or gaps[i, j] >= best[0]):
+            break
+        one, other = first_b[i][0], second_b[j][0]
+        ext = BRepExtrema_DistShapeShape(one.wrapped, other.wrapped)
+        if not ext.IsDone() or not ext.NbSolution():
+            raise RuntimeError(f"the kernel found no distance between {one.label} and {other.label}")
+        if best is None or ext.Value() < best[0]:
+            best = ext.Value(), one.label, other.label, ext.PointOnShape1(1), ext.PointOnShape2(1)
+    distance, label_a, label_b, p, q = best
+    return {"distance_mm": round(distance, 2), "a": label_a, "b": label_b, "point_a": _short((p.X(), p.Y(), p.Z())), "point_b": _short((q.X(), q.Y(), q.Z()))}
 
 
 class StaticSet:
