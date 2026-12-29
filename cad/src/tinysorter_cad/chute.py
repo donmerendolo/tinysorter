@@ -2,9 +2,9 @@
 
 In plan its inner face stands on x = `chute_near`. Everything is drawn in the frame of the chute, which the machine turns by `chute_angle`, as
 intersections of outlines seen from the side (x, z) and from the drum (y, z). Flap 1 parts the chute like an upside-down Y: under the throat it leans
-in over the bins of level 1, and everything slides out into the shaft behind them, or it leans out and closes that shaft. The shaft steps out under an
-elbow, is flat behind flap 2, where it narrows in Y alone, and leans in under the lowest flap. Over the throat all four walls lean out up to the feeder
-plate. With every flap at rest, everything drops to the lowest level. How the body is divided for the printer, hung up and driven is left to Phase 3.
+in over the bins of level 1, and everything slides out into the shaft behind them, or it leans out and closes that shaft. The outer wall is vertical:
+straight from the feeder plate down to the end of the open flap 1, one steep step out under that, so that nothing falls past it, and then flat all the way
+to the lowest ramp. In Y the chute is straight down to level 1 and narrows below it, step by step. With every flap at rest, everything drops to the lowest level. How the body is divided for the printer, hung up and driven is left to Phase 3.
 ponytail: nothing closes a flap whose servo loses power while it is open; add return springs if that has to be fail-safe.
 """
 
@@ -14,13 +14,11 @@ from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint
 
 from .bins import LOW_FRONT
 from .core import box, cyl, group, part, prism
-from .params import SorterConfig
+from .params import RAMP, TONGUE, SorterConfig
 
-RAMP = 3.8  # vertical thickness of a ramp: 3 mm square to it
 SWEEP = 0.35  # the root of a lip is cut back that much from the way of the tongue of its flap
-TONGUE = 7.4  # length of the sliding face of flap 2 beyond its hinge, over the root of the lip
 HOOD, HOOD_OUT = 2.4, 40.0  # thickness of the visor over bin 1 at its end, and how far that is over the bin, beyond the lip
-BIN_SPARE, LEAN_IN = 2.0, 0.1  # of the way into bin 1: how far it ends inside the walls of the bin, and how much either cheek leans in, by its height
+LEAN_IN = 0.1  # how much either cheek of the way into bin 1 leans in, by its height
 TIP_ROOM = 1.8  # between the resting tip of flap 1 and the root of the visor
 
 
@@ -54,22 +52,6 @@ def split_z(cfg: SorterConfig) -> float:
     return shelf_under(cfg, 1) - 4
 
 
-def throat_top(cfg: SorterConfig) -> float:
-    """Height from which the sides of the mouth lean out: over both tips of flap 1."""
-    return max(cfg.throat[1::2])
-
-
-def widths(cfg: SorterConfig) -> list[tuple[float, float]]:
-    """Inner half width by height, from the top of the throat down: every step is a funnel of 48 deg or more."""
-    top, w, last = throat_top(cfg), cfg.half_width, cfg.levels
-    low = cfg.lip(1)[1] - cfg.lip_edge - 0.5  # just under the lip of level 1; from there on it narrows over the end of the next flap
-    out = [(top, w(1)), (low, w(1)), (low - cfg.funnel * (w(1) - w(2)), w(2))]
-    if last == 3:
-        z = cfg.hinge(2)[1]
-        out += [(z - TONGUE - 1, w(2)), (z - TONGUE - 13, w(3))]
-    return [*out, (0.0, w(last))]
-
-
 def _sill(cfg: SorterConfig, level: int) -> Solid:
     """Inner wall under a lip, and the lip, in (x, z). Its root is cut back along the way of the end of the flap, and
     it ends flush with the face towards the drum. A nose at the lower end of the first covers the closed flap of the second."""
@@ -89,17 +71,6 @@ def _sill(cfg: SorterConfig, level: int) -> Solid:
     return _side(points) - room
 
 
-def foot_of_wall(cfg: SorterConfig) -> tuple[tuple[float, float], tuple[float, float]]:
-    """Where the leaning outer wall meets the lowest ramp, inside, and outside under it, in (x, z)."""
-    lean, slope = tan(radians(cfg.chute_taper)), tan(radians(cfg.ramp_deg))
-
-    def meet(x, drop):  # of the wall through (x, taper_top) and the line of the ramp, lowered by `drop`
-        at = (x - lean * (cfg.taper_top - cfg.ramp_z(cfg.levels, 0) + drop)) / (1 - lean * slope)
-        return at, cfg.ramp_z(cfg.levels, at) - drop
-
-    return meet(cfg.chute_far, 0.0), meet(cfg.chute_far + cfg.chute_wall / cos(radians(cfg.chute_taper)), RAMP)
-
-
 def cheek_low(cfg: SorterConfig) -> list[tuple[float, float]]:
     """Lower edge of both cheeks over bin 1 in (x, z), from the end of the visor to the lip: clear of the bins that pass below, whose walls rise inwards
     from the height of the front rim."""
@@ -107,7 +78,7 @@ def cheek_low(cfg: SorterConfig) -> list[tuple[float, float]]:
     lean = cos(radians(cfg.bin_angle(1) / 2))  # rise of the walls of a bin towards the axis
 
     def over(x):  # the walls there, with that clearance square to them
-        return cfg.rim_clearance * (hypot(1, lean) - 1) + lean * (x2 - LOW_FRONT - hypot(x, cfg.bin_inside(x) - BIN_SPARE))
+        return cfg.rim_clearance * (hypot(1, lean) - 1) + lean * (x2 - LOW_FRONT - hypot(x, cfg.bin_inside(x) - cfg.cheek_spare))
 
     x1 = x0 + over(x0) * (x2 - 2 - x0) / (over(x0) - over(x2 - 2))  # straight on to where it comes down to the rim
     return [(x0, rim + over(x0)), (x1, rim), (x2, rim)]
@@ -118,16 +89,10 @@ def _beyond_bin(cfg: SorterConfig, wall: float) -> Compound:
     little that flap 1 has all of its width at rest."""
     (x0, z0), (x1, z1), _ = cheek_low(cfg)
     along = (cfg.bin_inside(x1) - cfg.bin_inside(x0)) / (x1 - x0) + LEAN_IN * (z0 - z1) / (x1 - x0)
-    y = cfg.bin_inside(x1) - BIN_SPARE - along * x1 - LEAN_IN * z1 + wall * hypot(1, along, LEAN_IN)  # of that plane at x = z = 0
+    y = cfg.bin_inside(x1) - cfg.cheek_spare - along * x1 - LEAN_IN * z1 + wall * hypot(1, along, LEAN_IN)  # of that plane at x = z = 0
     left, right = (box(0, cfg.chute_near, min(0, 200 * s), max(0, 200 * s), z1 - 10, cfg.throat[1])
                    & Plane(origin=(0, s * y, 0), z_dir=(-along, s, -LEAN_IN)) * box(-900, 900, -900, 900, 0, 900) for s in (-1, 1))
     return left + right
-
-
-def _beyond_plate(cfg: SorterConfig, wall: float) -> Solid:
-    """What the edges of the plate and the top beam cut off the mouth."""
-    low, tall = throat_top(cfg), cfg.under_plate + 2 - throat_top(cfg)
-    return box(0, 400, -200, 200, low, low + tall) - prism(cfg.mouth(wall), Plane.XY.offset(low - 1), tall + 2)
 
 
 def hood_low(cfg: SorterConfig, x: float) -> float:
@@ -138,28 +103,25 @@ def hood_low(cfg: SorterConfig, x: float) -> float:
 def chute_body(cfg: SorterConfig) -> Solid:
     """The visor over the way out of level 1 is part of it: what bounces off the ramp stays over its bin, and it covers the resting tip of flap 1 from below."""
     near, t, top, last, k = cfg.chute_near, cfg.chute_wall, cfg.under_plate, cfg.levels, cfg.funnel
-    wide, (lip_x, lip_z), (x0, z0, x1, z1) = cfg.chute_far, cfg.lip(last), cfg.throat
-    skin, cheek = t * cfg.leaning, cheek_low(cfg)
+    wide, (lip_x, lip_z), (x0, z0, x1, z1), (inside_foot, outside_foot) = cfg.chute_far, cfg.lip(last), cfg.throat, cfg.foot
+    skin, cheek = t * hypot(1, 1 / k), cheek_low(cfg)
     end, root = cheek[0][0], cfg.hinge(1)[0] - cfg.flap_1_length * cos(radians(cfg.flap_1_rest)) - TIP_ROOM  # of the visor
-    # its outline from the side, from the inner end of the mouth down past the visor and every lip to the foot, and up along the outer wall
+    # its outline from the side, from the inner end of the mouth down past the visor and every lip to the foot, and up along the outer wall, over its step
     edge = [(x0 - skin - (top - z0) / k, top), (x0 - skin - 2 / k, z0 + 2), (end, hood_low(cfg, end) + HOOD / cos(radians(cfg.ramp_deg))), *cheek]
     for level in range(1, last + 1):
         x, roof = cfg.lip(level)[0], shelf_under(cfg, level - 1) - 4 if level > 1 else top
         edge += [(near, roof), (x, roof - (near - x) * tan(radians(cfg.ramp_deg)))] if level > 1 else []
         edge += [(x, cfg.ramp_z(level, x)), (near, cfg.ramp_z(level, near))] if level < last else []
-    (in_x, in_z), (out_x, out_z) = foot_of_wall(cfg)
-    bend = t * tan(radians(cfg.chute_taper) / 2)  # so that the wall is as thick where it leans
-    foot = [(lip_x, lip_z), (lip_x, lip_z - cfg.lip_edge), (near - 4, cfg.ramp_z(last, near - 4) - RAMP), (out_x, out_z), (wide + t, cfg.taper_top - bend)]
-    outer = [(wide + t, z1 - k * (wide + t - x1 - skin)), (x1 + skin, z1), (x1 + skin + (top - z1) / k, top)]
+    edge += [(lip_x, lip_z), (lip_x, lip_z - cfg.lip_edge), (near - 4, cfg.ramp_z(last, near - 4) - RAMP), outside_foot]
+    edge += [(wide + t, z1 - k * (wide + t - x1 - skin)), (x1 + t, z1 + k * (skin - t)), (x1 + t, top)]
     # and that of its inside, open towards the drum
     away, over = end - 10, top + 1
-    hollow = [(away, cfg.ramp_z(last, away)), (in_x, in_z), (wide, cfg.taper_top), (wide, cfg.elbow_low), (x1, z1), (x1 + (over - z1) / k, over),
-              (x0 - (over - z0) / k, over), (x0, z0), (root, z0), (root, hood_low(cfg, root)), (away, hood_low(cfg, away))]
-    sides, high = widths(cfg), throat_top(cfg)
-    outside = _front([(top, sides[0][1] + (top - high) / k + skin - t), (high - (skin - t) * k, sides[0][1]), *sides[1:]], t)
-    inside = _front([(over, sides[0][1] + (over - high) / k), *sides], 0)
-    body = (_side([*edge, *foot, *outer]) & outside) - _beyond_bin(cfg, t) - _beyond_plate(cfg, t)
-    body -= (_side(hollow) & inside) - _beyond_bin(cfg, 0) - _beyond_plate(cfg, 0)
+    hollow = [(away, cfg.ramp_z(last, away)), inside_foot, (wide, cfg.step_low), (x1, z1), (x1, over), (x0 - (over - z0) / k, over), (x0, z0), (root, z0),
+              (root, hood_low(cfg, root)), (away, hood_low(cfg, away))]
+    (_, wide), *steps = cfg.widths
+    outside, inside = _front([(top, wide), *steps], t), _front([(over, wide), *steps], 0)
+    body = (_side(edge) & outside) - _beyond_bin(cfg, t)
+    body -= (_side(hollow) & inside) - _beyond_bin(cfg, 0)
     return part(body.fuse(*(_sill(cfg, level) & outside for level in range(1, last))).clean(), "chute_body", "print_wall")
 
 

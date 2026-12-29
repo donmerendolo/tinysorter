@@ -63,7 +63,7 @@ def test_keepouts_stay_free(cfg):
 # Movement --------------------------------------------------------------------------
 
 def test_drum_rotates_cleanly(cfg):
-    """All the parts that stand still, over the 45 deg after which the drum looks the same."""
+    """All the parts that stand still, over the 60 deg after which level 1 looks the same: twice the 30 deg of level 2, and more than twice the 22.5 deg of level 3."""
     still = [s for s in solids(cfg, "frame", "chute", "shaft_and_drive", "keepouts") if s.bounding_box(optimal=False).min.Z < cfg.under_plate]
     faces = [(f, b) for s in of(still, "chute_body") for f, b in an._boxes(s.faces())
              if hypot(max(b[0], 0), max(b[1], -b[4], 0)) < cfg.drum_outer_radius + 3.9]  # no part of the drum reaches beyond its radius
@@ -71,10 +71,10 @@ def test_drum_rotates_cleanly(cfg):
     assert max(v.X**2 + v.Y**2 for s in drum for v in s.vertices()) <= (cfg.drum_outer_radius + 1e-6) ** 2
     discs = [solid(cyl(cfg.drum_outer_radius, cfg.level_z(n) - cfg.deck_ply, cfg.level_z(n))) for n in range(1, cfg.levels + 1)]
     assert an.clearance_to_faces(discs, faces, 3.95) >= 3.9
-    hits = an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(16)])
+    hits = an.StaticSet(still).check_rotation(drum, [k * 2.8125 for k in range(22)])
     assert hits == [], f"first at {hits[0][0]} deg, " + an.format_clashes([s.moved(Location((0, 0, 0), (0, 0, hits[0][0]))) for s in drum], still)
     x0, y0, y1 = min(b[0] for _, b in faces) - 3.9, min(b[1] for _, b in faces) - 3.9, max(b[4] for _, b in faces) + 3.9
-    for angle in (0, 11.25, 22.5, 33.75):  # wall, quarter and centre phases for 8, 12 and 16 bins
+    for angle in (0, 15, 33.75, 45):  # a wall, both quarters and nearly the centre for 6 bins; wall and centre for 12 (0, 15) and for 16 (0, 33.75)
         bins = [s.moved(Location((0, 0, 0), (0, 0, angle))) for s in of(drum, "bin_")]
         near = [s for s, b in an._boxes(bins) if b[3] >= x0 and b[4] >= y0 and b[1] <= y1]
         assert near and an.clearance_to_faces(near, faces, 3.95) >= 3.9, angle
@@ -86,7 +86,7 @@ def test_flap_swings_free(name, level):
     still = [s for s in solids(cfg, "drum", "frame", "chute", "keepouts") if s.kind != f"flap_panel_{level}"]
     static, node, mount = an.StaticSet(still), sub(build_sorter(cfg, 0.0), "chute"), Location((0, 0, 0), (0, 0, cfg.chute_angle))
     full = chute.open_angle(cfg, level)
-    assert full == {1: 90, 2: 52}[level]
+    assert full == {1: 92, 2: 52}[level]
     for turn in (full * k / 6 for k in range(7)):
         chute.set_flaps(cfg, node, level, turn)  # leaves the chute at its own origin
         moving = of(leaves(node, mount), f"flap_panel_{level}")
@@ -237,7 +237,7 @@ def test_patterns_match_every_group():
         return {s.label for s in inspect.match_solids(placed, patterns)}
 
     assert labels("keepout_servos") == {"keepout_servo_1", "keepout_servo_2"}
-    assert len(labels("bins")) == 36 and {s.kind for s in inspect.match_solids(placed, ["LEVEL_1"])} == {"shelf", by_label["bin_L1_1"].kind}
+    assert len(labels("bins")) == 34 and {s.kind for s in inspect.match_solids(placed, ["LEVEL_1"])} == {"shelf", by_label["bin_L1_1"].kind}
     assert "helical_barrel" in labels("mini_helical") and "roller_cradle" in labels("mini_[h]elical")
     assert {"C3_stator", "c3_column_1"} <= labels("c3") and "C4_rotor" in labels("c4") and not labels("c4") & labels("c3")
 
