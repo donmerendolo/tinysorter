@@ -1,6 +1,7 @@
 """PNG review sheets, rendered off-screen with VTK and annotated in true millimetres, and two clean pictures for the README. Phase 1: envelopes, keep-outs and flow probes."""
 
 import multiprocessing
+import sys
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
@@ -396,9 +397,10 @@ DRAW = {"hero": hero, "overview": overview, "chute": detail_chute}
 
 
 def render_all(out: Path, only) -> list[Path]:
-    """One process per sheet: they share nothing, and VTK keeps to its own process. Three at a time, about 1 GB each."""
+    """Serialize VTK on Windows to avoid exhausting framebuffer memory during a full render."""
     out.mkdir(parents=True, exist_ok=True)
-    with ProcessPoolExecutor(max_workers=3, mp_context=multiprocessing.get_context("spawn")) as pool:
+    workers = 1 if sys.platform == "win32" else 3
+    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("spawn")) as pool:
         jobs = [pool.submit(draw, name, out / f"{'detail_' * (key == 'chute')}{key}_{name}.png") for key, draw in DRAW.items() if key in only for name in PRESETS]
         jobs += [pool.submit(detail_feeder, out / "detail_feeder.png")] if "feeder" in only else []
         return [job.result() for job in jobs]
