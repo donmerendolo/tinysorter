@@ -8,6 +8,7 @@ from math import ceil, cos, pi, radians, sin, tan
 from build123d import Compound, Location, Pos, Rot, Solid, Vector
 
 from .channels import exit_arc
+from .params import WINDOW
 from .core import box, group, part
 from .params import BEAM, SorterConfig
 
@@ -117,7 +118,7 @@ def build_probes(cfg: SorterConfig) -> Compound:
         spot = beam_drop(cfg, turn)[-1]
         inside.append(part(beam_at(cfg, spot.X, cfg.level_z(1) + cfg.cardboard, turn, spot.Y), name, "flow_beam"))
     top = cfg.feeder_plate_top
-    nodes = [part(Pos(0, 0, top) * exit_arc(cfg, z0=max(cfg.throat[1::2]) - top, z1=cfg.channel_height), "probe_c4_exit_arc", "flow_arc"),
+    nodes = [part(Pos(0, 0, top) * exit_arc(cfg, z0=max(cfg.throat[1::2]) - top, z1=cfg.channel_height, half_angle=WINDOW), "probe_c4_exit_arc", "flow_arc"),
              part(entry, "probe_beam_1x15_entry", "flow_beam"), *inside]
     for level in range(1, cfg.levels + 1):
         size, name = ball_size(cfg, level), "probe_ball_last" if level == cfg.levels else f"probe_ball_L{level}"

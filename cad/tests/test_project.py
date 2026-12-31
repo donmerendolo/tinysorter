@@ -1,4 +1,4 @@
-"""Project-specific checks for tinysorter's current Phase-1 schematic architecture: given rules from ADR 0003 and testable consequences of docs/design-couplings.md (no forced 1:1 coupling-to-test mapping)."""
+"""Project-specific checks for tinysorter's Phase-2 feeder and schematic machine: given rules from ADR 0003 and testable consequences of docs/design-couplings.md (no forced 1:1 coupling-to-test mapping)."""
 
 import subprocess
 import sys
@@ -15,9 +15,9 @@ from tinysorter_cad import analysis as an
 from tinysorter_cad import feeder, frame, layout, mini_helical as mini, zones
 from tinysorter_cad.assembly import build_sorter
 from tinysorter_cad.bins import bin_solid, flat_litres, low_from, payload
-from tinysorter_cad.channels import LENS, channel_center, exit_arc, travel
-from tinysorter_cad.core import MID, MIN, box, cyl, leaves, polygon, prism
-from tinysorter_cad.params import C3_TO_C4, LEAN_IN, STOCK_MOTOR, SorterConfig, polar
+from tinysorter_cad.channels import LENS, channel_center, exit_angle, exit_arc, travel
+from tinysorter_cad.core import MID, MIN, box, cyl, leaves, polygon, prism, tube
+from tinysorter_cad.params import C3_TO_C4, DRIVES, LEAN_IN, MOTOR_SPOTS, STAND_ANGLES, STOCK_MOTOR, SorterConfig, polar
 
 BEAM, PANEL, FRAME_5X7 = (119.2, 8.0, 7.4), (87.8, 39.8, 7.4), (56.0, 40.0, 7.4)  # of the contract, not taken from the model
 
@@ -71,26 +71,37 @@ def test_untouched_v2_channels_c3_c4_and_travel(drop):
     assert 99 < hypot(lip.X - c3.X, lip.Y - c3.Y) < 117 - 5  # over the outer groove
     assert 260 <= travel(cfg, "C3", (lip.X, lip.Y)) <= 295 and 240 <= travel(cfg, "C4") <= 270  # long, but no piece is dropped near an exit
     # masts, motor of C4 and all of the helix stand well inside the plate
-    on_plate = of(parts, "C4_nema17", "C3_camera_mast", "C4_camera_mast", "helical_", "roller_", "drive_pinion", "C3_stator", "C4_stator", "c3_column")
+    on_plate = of(parts, "C4_nema17", "C3_camera_mast", "C4_camera_mast", "helical_", "roller_", "yoke_", "stringer", "drive_pinion", "C3_stator", "C4_stator", "c3_")
     (x0, x1), (y0, y1) = cfg.frame_x, cfg.frame_y
     assert min(min(b[0] - x0, x1 - b[3], b[1] - y0, y1 - b[4]) for _, b in ((s, (*s.bounding_box().min, *s.bounding_box().max)) for s in on_plate)) >= 15
-    # the motor of C3 hangs within the open stand under it, that of C4 stands on the plate as far out as the stock one, and off the hole
-    (under,), (beside,), hole = of(parts, "C3_nema17"), of(parts, "C4_nema17"), prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top), 60)
-    assert max(hypot(v.X - c3.X, v.Y - c3.Y) for v in under.vertices()) <= 80
-    assert [round(v - cfg.feeder_plate_top, 6) for s in (under, beside) for v in (s.bounding_box().min.Z, s.bounding_box().max.Z)] == [drop - 40, drop, 0, 40]
-    assert hypot(beside.center().X - c4.X, beside.center().Y - c4.Y) == pytest.approx(141.4) and beside.distance_to(hole) >= 5
-    assert an.clearance_between([beside], of(parts, "C3_", "c3_column"))["distance_mm"] >= 15
+    # Motors face down, above the 30.352 mm high input hubs.
+    under, beside = (of(parts, k)[0] for k in ("C3_nema17", "C4_nema17"))
+    hole = prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top-6), 6)
+    assert [round(v - cfg.feeder_plate_top, 6) for s in (under, beside) for v in (s.bounding_box().min.Z, s.bounding_box().max.Z)] == pytest.approx(
+        [drop+34.752, drop+74.752, 34.752, 74.752])
+    assert an.clearance_between([beside], [hole])["distance_mm"] >= 5
+    assert an.clearance_between([beside], of(parts, "C3_nema17", "c3_"))["distance_mm"] >= 15
     # stock, part of it would stand over that hole, and that alone is in its way: it would be clear of C3, of all of the helix and of the edges of the plate
     way = cfg.chute_angle + cfg.c4_exit + STOCK_MOTOR[1]
     x, y = (c + d for c, d in zip((c4.X, c4.Y), polar(STOCK_MOTOR[0], way)))
     stock, turning = solid(Pos(x, y, cfg.feeder_plate_top) * Rot(0, 0, way) * box(-21, 21, -21, 21, 0, 40)), Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location
-    helix = [*of(parts, "helical_nema17", "roller_", "drive_pinion"), *(solid(turning * s) for s in mini.barrel_sweep())]  # all that the barrel can touch
-    (_, _, over), = an.interferences([stock], [solid(hole)])
+    helix = [
+        *of(parts, "helical_nema17", "roller_", "yoke_", "stringer"),
+        solid(turning * cyl(mini.PINION_R, mini.YOKE[1] + 0.8, mini.RING_Z[1], -mini.AXES)),
+        *(solid(turning * s) for s in mini.barrel_sweep()),
+    ]  # all that the barrel can touch
+    (_, _, over), = an.interferences([stock], [solid(prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top), 60))])
     assert over >= 100 * 40  # 1 cm2
-    assert an.clearance_between([stock], [*helix, *of(parts, "C3_", "c3_column")])["distance_mm"] >= 10 and min(x - x0, x1 - x, y - y0, y1 - y) - 30 >= 15
+    assert an.clearance_between([stock], [*helix, *of(parts, "C3_", "c3_")])["distance_mm"] >= 10 and min(x - x0, x1 - x, y - y0, y1 - y) - 30 >= 15
+    for motor, name, radius, space in ((under, "C3", 2, 8), (beside, "C4", 2.0, 35)):
+        assert an.clearance_between([motor], of(parts, name+"_stator"))["distance_mm"] >= radius
+        assert an.clearance_between([motor], helix)["distance_mm"] >= space
+    assert an.clearance_between([under], of(parts, "C4_stator"))["distance_mm"] >= 10
     # and nothing of the helix stands or hangs over the hole
     assert an.interferences(helix, [solid(prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top), 400))]) == []
     assert an.interferences([s for s in others if s.kind != "helical_barrel"], channels) == []
+    assert not an.interferences(helix, of(parts, "c3_"))
+    assert not an.interferences(of(parts, "C3_"), of(parts, "C4_"))
     _cameras_see_their_rotors(cfg, [*parts, *of(solids(cfg, "keepouts"), "keepout_electronics")])
 
 
@@ -101,6 +112,67 @@ def _cameras_see_their_rotors(cfg, parts):
         c = channel_center(cfg, name) + (0, 0, cfg.feeder_plate_top)
         sight = Pos(c.X, c.Y, c.Z + 70) * Cone(85, 7, LENS - 70.5, align=(MID, MID, MIN))
         assert an.interferences([solid(sight)], [s for s in parts if s.kind != f"{name}_camera"]) == [], name
+
+
+def test_bench_fabrication_and_mesh():
+    """Work in print and cut coordinates, including the inverted arm and pinion."""
+    cfg = cfg_of("desktop_2lvl")
+    parts = solids(cfg, "feeder")
+    local = Location((0, 0, -cfg.feeder_plate_top))
+    barrel = mini.tilted_frame(cfg).location.inverse() * local
+    assert mini.contact_ratio() >= 1.65 and mini.AXES == mini.MODULE * (79 + 20) / 2 == 99
+
+    def printed(shape, limit):
+        bounds = shape.bounding_box()
+        assert max(bounds.size.X, bounds.size.Y) <= limit
+        unsupported = sum(f.area for f in shape.faces() if f.normal_at().Z < -cos(radians(45))-1e-8 and f.center().Z > bounds.min.Z+0.1)
+        assert unsupported == 0, (shape.label, unsupported)
+        if limit == 215:
+            assert an.min_wall(shape)[0] >= 2
+
+    def board(shape):
+        thin, short, long = sorted(shape.bounding_box().size)
+        assert thin == pytest.approx(6) and short <= 300 and long <= 400
+
+    printed(barrel * of(parts, "helical_barrel")[0], 220)
+    printed(Rot(180, 0, 0) * barrel * of(parts, "drive_pinion")[0], 220)
+    for panel in of(parts, "yoke_"):
+        board(barrel * panel)
+    for panel in of(parts, "stringer"):
+        board(mini.place(cfg).inverse() * local * panel)
+    for kind in ("c3_web", "c3_rib"):
+        for panel, angle in zip(of(parts, kind), STAND_ANGLES, strict=True):
+            board(Rot(0, 0, -angle-exit_angle(cfg, "C3")) * panel)
+
+    for name in ("C3", "C4"):
+        back = Rot(0, 0, -exit_angle(cfg, name)) * Pos(*(-channel_center(cfg, name))) * local
+        spider, arm = (back * of(parts, name+suffix)[0] for suffix in ("_bracket_spider", "_bracket_motor_arm"))
+        printed(Rot(0, 0, 46) * spider, 215)
+        printed(Rot(180, 0, 0) * Rot(0, 0, 46) * arm, 215)
+        holes = [f.axis_of_rotation.position for f in spider.faces() if f.geom_type == GeomType.CYLINDER and abs(f.radius-1.7) < 1e-6]
+        assert len(holes) == 6
+        for a in (-30.05, -66.14, -166.10, 69.90):
+            x, y = polar(111.7, a)
+            assert sum(hypot(p.X-x, p.Y-y) < 1e-6 for p in holes) == 1
+        idler, pin = (back * of(parts, name+suffix)[0] for suffix in ("_idler_gear", "_input_gear"))
+        axis, shaft = (next(f.axis_of_rotation.position for f in gear.faces() if f.geom_type == GeomType.CYLINDER and abs(f.radius-r) < 1e-6)
+                       for gear, r in ((idler, 11), (pin, 2.5)))
+        assert hypot(axis.X, axis.Y) == pytest.approx(116.22)
+        assert hypot(axis.X-shaft.X, axis.Y-shaft.Y) == pytest.approx(27.78)
+        assert (shaft.X, shaft.Y) == pytest.approx(polar(*MOTOR_SPOTS[name][:2]))
+        a, half = degrees(atan2(axis.Y, axis.X)), degrees(asin(20.28/116.22))
+        assert -69+half < a < -29-half and a == pytest.approx(DRIVES[name][0])
+        for angle in (-66.14, -30.05):
+            x, y = polar(111.7, angle)
+            assert hypot(axis.X-x, axis.Y-y) >= 20.28+3.8+2.0
+        # Complete turning tip cylinders for all three stock gears, including a 0.1 mm clearance witness.
+        stator = back * of(parts, name + "_stator")[0]
+        swept = [
+            solid(tube(99.1, 21.0, 7.9, 16.1)),
+            solid(tube(20.38, 11.0, 7.9, 16.1, axis.X, axis.Y)),
+            solid(Pos(shaft.X, shaft.Y, 0) * (tube(10.6, 2.5, 9.4, 17.6) + tube(7.1, 2.5, 17.0, 30.45))),
+        ]
+        assert not an.interferences(swept, [stator, spider, arm])
 
 
 # Piece flow, sealing & 1x15 beam envelope ----------------------------------------------
@@ -492,7 +564,7 @@ def test_drive_hangs_in_the_core_of_the_drum(cfg):
     tall = max(s.bounding_box().max.Z for s in bins)
     # the neck of the mount reaches down between the bins, its wide head and the motor stay over them, also over one that is lifted out
     assert mount.bounding_box().min.Z < tall < motor.bounding_box().min.Z and an.clearance_between([mount, motor], bins[:2])["distance_mm"] >= 6 - 1e-6  # a round neck: every bin is as far
-    assert an.interferences([solid(cyl(200, tall + 5, under) - cyl(42, 0, under + 1))], [mount]) and an.interferences([solid(cyl(200, tall - 5, tall + 5) - cyl(42, 0, under))], [mount]) == []
+    assert an.interferences([solid(tube(200, 42, tall + 5, under))], [mount]) and an.interferences([solid(tube(200, 42, tall - 5, tall + 5))], [mount]) == []
     assert bearing.bounding_box().min.Z == pytest.approx(mount.bounding_box().min.Z)
     assert min(s.bounding_box().min.Z for s in (*of(parts, "top_journal"), mount)) - top.bounding_box().max.Z >= 5 - 1e-6  # straight up, so any other way is longer
     corridor, = of(solids(cfg, "keepouts"), "keepout_bin_pullout")
@@ -501,7 +573,7 @@ def test_drive_hangs_in_the_core_of_the_drum(cfg):
     assert an.clearance_between([motor, mount], [above])["distance_mm"] >= cfg.feeder_plate_thickness
     assert sum(len(f.inner_wires()) for f in plate.faces().filter_by(Plane.XY)) == 2  # the hole over the chute alone, on both sides
     # the seat holds the bearing all round, and nothing of the mount touches motor or coupler from the side
-    assert an.interferences([solid(cyl(24, under - 101, under - 89) - cyl(23, under - 102, under - 88))], [mount])
+    assert an.interferences([solid(tube(24, 23, under - 101, under - 89))], [mount])
     assert an.interferences([solid(cyl(14.5, under - 87, under - 60.5)), solid(box(-22.5, 22.5, -22.5, 22.5, under - 59.5, under - 1))], [mount]) == []
     # the shaft holds in the upper journal over 20 mm
     shaft = max(s.bounding_box().max.Z for s in of(parts, "shaft_2020"))
@@ -551,6 +623,10 @@ def test_layout_checker_matches_cad(cfg):
     near((*found["c4_exit_arc_mm"]["opening_x"], *found["c4_exit_arc_mm"]["opening_y"]), (hole.min.X, hole.max.X, hole.min.Y, hole.max.Y))
     near([found["c4_exit_arc_mm"]["least_margin"]], [exit_arc(cfg).moved(back * Location((0, 0, deck.center().Z))).distance_to(edge)])
     near([found["mouth"]["area_cm2"]], [(deck.without_holes().area - deck.area) / 100], 0.06)
+    motor = parts["C4_nema17"]
+    bench = found["bench_targets"]
+    near([bench["c4_motor_projection_margin_mm"], bench["c4_motor_vertical_gap_mm"]],
+         [hole.min.X-motor.bounding_box().max.X, parts["C3_stator"].bounding_box().min.Z-motor.bounding_box().max.Z])
     # a ball as wide as a drill rod, straight down between rotor, stator and plate: it just passes, and a little more does not
     ball, (x, y) = found["vertical_ball_under_c4_mm"]["diameter"], found["vertical_ball_under_c4_mm"]["at"]
     px, py = cfg.from_chute(x, y)
@@ -558,7 +634,7 @@ def test_layout_checker_matches_cad(cfg):
     rod = [solid(cyl(ball / 2 + more, cfg.under_plate, cfg.feeder_plate_top + 60, px, py)) for more in (-0.05, 0.25)]
     assert an.interferences(rod[:1], around) == [] and an.interferences(rod[1:], around)
     # what C4 stands on of the hole, as the common area of both outlines
-    c4, wedge = channel_center(cfg, "C4"), exit_arc(cfg, "C4", 102.5, 130, 0, 1)
+    c4, wedge = channel_center(cfg, "C4"), exit_arc(cfg, "C4", 102.5, 130, 0, 1, 20.5)
     under_c4 = (solid(cyl(120, 0, 1, c4.X, c4.Y)) - wedge) & prism(frame.opening(cfg), Plane.XY, 1)
     near([found["c4_mouth_blocked_pct"]], [100 * sum(s.volume for s in under_c4.solids()) / (deck.without_holes().area - deck.area)], 0.06)
     # the beam in the hole, by its free way along X and Y, and in the bin
@@ -607,7 +683,7 @@ def test_layout_checker_matches_cad(cfg):
     near([found["flap_1_mm"]["swing_to_plate"]], [swing.distance_to(Vector(hx, 0, hz)) - long])
     beams, posts = of(parts.values(), "top_beam"), [s for s in of(parts.values(), "post") if s.bounding_box().min.X > 0]
     motor, edge_ = parts["C4_nema17"], cfg.frame_x + cfg.frame_y
-    near(list(found["plate_mm"].values())[3:5], [motor.moved(Location((0, 0, -20))).distance_to(solid(prism(frame.opening(cfg), Plane.XY, 900))), min(edge_[1] - motor.bounding_box().max.X, motor.bounding_box().min.X - edge_[0], edge_[3] - motor.bounding_box().max.Y, motor.bounding_box().min.Y - edge_[2])])
+    near(list(found["plate_mm"].values())[3:5], [motor.distance_to(solid(prism(frame.opening(cfg), Plane.XY, cfg.feeder_plate_top))), min(edge_[1] - motor.bounding_box().max.X, motor.bounding_box().min.X - edge_[0], edge_[3] - motor.bounding_box().max.Y, motor.bounding_box().min.Y - edge_[2])])
     near(list(found["plate_mm"].values())[:3], [deck.outer_wire().distance_to(edge), *(an.clearance_between(some, [parts["chute_body"]])["distance_mm"] for some in (beams, posts))])
     for group, key in ((("C3_camera_mast", "C4_camera_mast"), "masts_to_edge"), (("C3_stator", "C4_stator"), "channels_to_edge")):
         boxes = [parts[k].bounding_box() for k in group]
@@ -635,8 +711,8 @@ def test_layout_checker_matches_cad(cfg):
     for key, distance in found["corner_to_drum_in_plan_mm"].items():
         near([distance], [of(solids(cfg, "keepouts"), f"keepout_{key}")[0].distance_to(swept)])
     assert found["vertical_ball_under_c4_mm"]["diameter"] >= 110
-    whole = [s.bounding_box() for k, s in parts.items() if k.startswith(("helical_", "roller_", "drive_pinion"))]  # with its motor, and its stand on the plate
-    assert len(whole) == 7
+    whole = [s.bounding_box() for k, s in parts.items() if k.startswith(("helical_", "roller_", "yoke_", "stringer", "drive_pinion"))]  # with its motor, and its stand on the plate
+    assert len(whole) == 10
     bay = of(solids(cfg, "keepouts"), "keepout_electronics")[0]
     near([found["deck_clearance_mm"]["electronics_to_plate_edge"], found["deck_clearance_mm"]["electronics_to_helix"]],
          [bay.distance_to(deck.outer_wire()), min(b.min.X for b in whole) - bay.bounding_box().max.X])

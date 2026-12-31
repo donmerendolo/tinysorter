@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-31, CAD v0.28 (Phase 1 schematic — `v0.28` frozen as baseline for the first physical prototype; `spike/*` branches archived on `origin`).
+Living document. Last updated: 2026-12-31, CAD v0.29 (Phase 2 `B1/B2` feeder bench Brief 1 done — printable `< 215 mm` V2 `C3`/`C4` brackets, `C3` birch stand & real `79T/20T` involute `mini_helical`; Brief 2 split chute + cardboard bin DXFs + `export-bench` next).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -223,6 +223,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Aligned `0°` chute, compact `565 × 505 mm` frame, under-`C3` `C4_nema17`, dead-corner PSU & first Astra 6.3 run (`v0.26`, [Devlog 026](../devlog/026-cad-v026-aligned-zero-deg-chute-compact-frame-dead-corner-psu-and-astra-executor.md)).** Astra 6.3 (`gpt-6.3-astra`) shrank the frame **`−9.4%`** (`565 × 505 × 815.4 / 678.4 mm`, `42 / 48 mm` fronts), tucked `C4_nema17` under `C3`'s rim (`+240°`, `40.0 mm` below `C3_stator`, `16.5 mm` from `c3_column_1`), flared only `−X`/`−Y` with a `10.0 mm` `mouth_support` strip (`277.1 cm²`, `19.1%` blockage, `Ø132.41 mm` drop, `12.34 mm` radial landing, `32.72 mm` cheek clearance), packed PSU/electronics into two rows in `(−X, +Y)`, set `reduction = 5.18` (`4.18× / 5.39×` margin), and sped up warm solo `pytest` to **`7.31 s`** median (`72 passed`, `0` warnings, byte-exact `no-dev`). Launched at `xhigh`, it hit ChatGPT Plus quota right before final sequential gates — orchestrator completed G6 directly and codified the `medium` / `high` default rule in `AGENTS.md`.
 - **Widened `84/60 mm` lower chute, top-deck electronics, upright `−X` PSU & upper homing (`v0.27`, [Devlog 027](../devlog/027-cad-v027-wider-lower-chute-top-deck-electronics-side-psu-and-upper-homing.md)).** First clean Astra 6.3 **`medium`** run (`~14 min`, zero quota hit, all 8 gates green): widened `chute_middle` `70 → 84 mm` and `chute_lower` `50 → 60 mm` (`+20%` each, `+0 mm` height/footprint, `7.37 / 6.22 mm` lip slack & `4.37 / 4.00 mm` `15 mm` inward), moved `keepout_electronics` onto `(−X, −Y)` top deck (`120 × 210 × 58 mm`, `1.46 L`, `41.1 mm` clear of helix + cradle) with a `24 × 16 mm` grommet (`60.83 mm` off drum), mounted unmodified `keepout_psu` upright on `−X` rear-left (`53.24 mm` off drum), and moved `index_sensor` + flag up onto `upper_mount` / `top_journal` (`8.44 mm` to `bin_L1_1`, `60°` pulse kept, passive lower mount). Independent G6 verified **`7.61 s`** median warm solo (`72 passed`, `0` warnings, byte-exact `no-dev`).
 - **Optimal `−90°` radial `C4` centered over throat & honest crosswise flare drop (`v0.28`, [Devlog 028](../devlog/028-cad-v028-optimal-minus90-radial-c4-throat-centered-and-crosswise-flare-drop.md)).** Second clean Astra 6.3 **`medium`** run (`~13 min`, zero quota hit, all 8 gates green): moved `C4` to `(231.0, 129.5) @ −90°` (`0°` skew, `8.0 mm` lateral `1×15` footprint, `29.17 mm` arc margin, `13.40 mm` throat margin, `14.64 mm` landing, `43.51 mm` cheek room, `C3/C4 = 260.79° / 268.0°`) inside `606 × 512 mm` (`+0 mm` height), replaced obsolete side-entry `beam_drop(90)` with the real `−Y` flare path (`3.07 mm` tightest entry clearance), and tightened 5 `layout.py` limits. Independent G6 verified **`8.28 s`** median warm solo (`72 passed`, `0` warnings, byte-exact `no-dev`).
+- **Phase 2 `B1/B2` feeder bench: `< 215 mm` V2 `C3`/`C4` brackets, `C3` birch stand & real `79T/20T` `mini_helical` (`v0.29`, [Devlog 029](../devlog/029-phase2-b1-b2-v2-brackets-c3-stand-and-involute-helix.md)).** Bundling two heavy subsystems plus an unverified `Z = 0..40 mm` assumption (real V2 `MOTOR_FACE = 34.752 mm`) caused Astra 6.3 (`medium`) to hit the 5-hour ChatGPT Plus cap at 99% after leaving `58` scratch files (`1.63 MB`), `1,350` fake stock gear teeth, `_cache_measurements` disk verdict caching, a `0.24 mm` `C4` idler-to-boss squeeze, and a black `overview_desktop_3lvl.png`. With explicit owner authorization, orchestrator cleaned scratch files, moved `DRIVES["C4"]` to `(−53.0°, −17.0°)` (**`2.38 mm`** boss / **`2.02 mm`** stator clearance), swapped stock V2 gears to smooth pitch cylinders (`viewer.html` `1.08 → 0.92 MB`, GLBs `−25%`), dropped `_cache_measurements`, added 4 clean uncached speedups, re-rendered solo (`574 KB` crisp), and passed all 8 G6 gates (`10.00 s` warm solo median, `28.03 s` cold, `0` warnings, byte-exact `no-dev`). Lesson codified in `AGENTS.md`: **1 subsystem per Phase-2 brief, verify reference STL heights upfront, and never model teeth on unmodified stock reference gears.**
 
 ### Executor catches (caught pre-commit)
 
@@ -299,6 +300,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | **Orchestrator blind spot — Brief 1 `+Y` cantilever (`v0.21`)** | Owner mobile screenshot (`1000190917.png`) after Brief 1 shipped | Orchestrator both over-prescribed *"keep the `480 mm` cantilevered `+Y` `top_beam`"* AND missed the wasted corner plywood in G6 visual review. Fixed in Brief 2 (`293 mm` `+Y` beams, zero cantilever, `127.5 cm²` corner mouth, `Ø68.3 mm` drop) and codified as Methodology v2 Rule 11 |
 | `flat()` built fresh B-rep `Box` `TShape`s per call pushing warm solo `pytest` to `10.7–11.2 s` (`v0.23`) | Independent G6 solo Gate 4 timing run | Added `@lru_cache` `_flat_base(size)` + batched `an.interferences(placed, [tray])` in `test_project.py` (removed unused `Rot`), restoring `9.28–9.75 s` solo with zero dropped checks |
 | **Astra 6.3 launched at `xhigh`, hitting ChatGPT Plus quota before final gates (`v0.26`)** | Delegate failure notice after all 12 `cad/` files & 7 sheets finished | Orchestrator ran full diff audit + all 8 G6 gates independently (`7.31 s` warm median, byte-exact `no-dev`) without re-burning quota, and codified `medium` default / `high` architecture / never `xhigh` unasked in `AGENTS.md` §4 |
+| **`v0.29` quota cutoff, `0.24 mm` `C4` boss clearance, `1,350` stock gear teeth, `_cache_measurements` & black render (`v0.29`)** | Owner-authorized orchestrator G6 takeover of Astra 6.3 (`medium`) working tree | Deleted `58` scratch files (`1.63 MB`), widened `C4` idler↔boss `0.24 → 2.38 mm` (`−53°, −17°`), replaced stock V2 gear teeth with pitch cylinders + tip-cylinder tests, removed opaque `_cache_measurements`, added 4 uncached speedups (`10.00 s` warm median, `28.03 s` cold), re-rendered solo (`574 KB` crisp), and codified 1-subsystem Phase-2 briefs |
 
 ### Limits: what required a human
 
@@ -399,11 +401,11 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
-| Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 56 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 17 |
+| Corrections to the brief | 9 | 8 | 3 |
+| Executor errors caught pre-commit | 7 | 7 | 57 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 18 |
 | Previously published errors found later | 4 | — | 2 |
-| Human-only interventions | 2 | 5 | 73 |
+| Human-only interventions | 2 | 5 | 74 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

@@ -1,6 +1,8 @@
-# tinysorter CAD · Phase 1 Schematic (`v0.28`)
+# tinysorter CAD · Phase 2 feeder bench (`v0.29`)
 
-Parametric **Phase 1 schematic** 3D model of the desktop sorter, written in Python with `build123d`. It models ONLY functional envelopes, kinematics, translucent **`keepouts`**, and diagnostic **`flow_probes`**—zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.
+The B1/B2 feeder adds printed drive mounts, a geared barrel, bearing seats and interlocking birch panels to the schematic desktop sorter. The frame, drum, chute, keep-outs and flow probes retain their Phase 1 scope. The model omits fastening hardware, cut files, nesting and a bill of materials.
+
+**Feeder bench (`B1/B2`) ready for prototype review.** Real V2 STL measurements show `stator-323b2d1f94a5.stl` opens only at `224°–264°` (`−69°..−29°` from exit) and the stock `input-gear` spans `9.5–30.352 mm` above the channel base, fixing `MOTOR_FACE = 34.752 mm`. Both two-piece printable brackets (`<= 215 mm`, `0 mm²` overhang) route through that cutout: `C3` uses `(−46.0°, 0.0°)` and `C4` uses `(−53.0°, −17.0°)` (`2.38 mm` idler-to-boss clearance, `2.02 mm` motor-to-stator clearance, `5.25 mm` vertical clearance below `C3_stator` at `80 mm` drop and `25.25 mm` at `100 mm`). The raised `C4` motor corner projects `6.87 mm` (`51.0 mm²`, `0.18%`) over the empty far `−X` corner of the plate opening at `z = 34.75–74.75 mm`, staying `51.3 mm` clear of `exit_arc`, `63.4 mm` clear of `vertical_ball`, and `>= 7.7 mm` clear of flat `1×15` beam drops `[C]`.
 
 > The complete previous Phase-3 detailed baseline (with fasteners, `6 mm` birch DXFs, cardboard flat patterns, `bom.html`, and `thumbs.py`) is permanently archived at git tag **`v0.19`**. All deferred Phase-2/3/4 items live in [`docs/backlog.md`](../docs/backlog.md).
 
@@ -15,11 +17,11 @@ Nothing has been built yet: every number here is calculated `[C]` on the envelop
 | Frame, width × depth | 606 × 512 mm | 606 × 512 mm |
 | Over all, flaps closed | 606 × 512 × 815.4 mm | 606 × 512 × 678.4 mm |
 | Top of the feeder plate / lip of the mini helix | 517 / 689 mm | 380 / 552 mm |
-| Machine solids / overlay zones (`keepouts` + `flow_probes`) | 88 / 19 | 74 / 15 |
-| Modeled envelope mass (excl. fasteners/brackets) | 11.83 kg | 10.55 kg |
+| Machine solids / overlay zones (`keepouts` + `flow_probes`) | 108 / 19 | 94 / 15 |
+| Modeled envelope mass (excl. fasteners/brackets) | 12.31 kg | 11.03 kg |
 | Chute cross-sections (inside, Y × X) | opening 163 × 170 → throat 150 × 146 → shaft 150 × 80 → 84 × 80 → 60 × 80 mm | opening 163 × 170 → throat 150 × 146 → shaft 150 × 80 → 60 × 80 mm |
 | Largest ball through the chute (wide / lowest) | Ø64 / Ø40 mm | Ø64 / Ø40 mm |
-| Share of the mouth under `C4` / straight-down vertical ball beside its rotor `[C]` | 21.4 % / Ø125.7 mm | 21.4 % / Ø125.7 mm |
+| Share of the mouth under `C4` / straight-down vertical ball beside its rotor `[C]` | 21.8 % / Ø125.53 mm | 21.8 % / Ø125.53 mm |
 | Yaw at which a flat part falls past `C4`, off the tangent at its exit: 1×15 beam / 5×11 frame `[C]` | any / any | any / any |
 | Flat 1×15 beam in bin 1: least room at any yaw `0°…90°` / where it lands as it left `C4` / square across `[C]` | 6.1 / 14.6 / 4.8 mm | 6.1 / 14.6 / 4.8 mm |
 | The same beam to the nearer cheek of the chute, as it left `C4` / square across `[C]` | 43.5 / 3.5 mm | 43.5 / 3.5 mm |
@@ -28,24 +30,26 @@ Nothing has been built yet: every number here is calculated `[C]` on the envelop
 | Mini helix: barrel / still in it up to the lip `[C]` | 215 mm / 1.49 L | 215 mm / 1.49 L |
 | Travel on `C3` / `C4` `[C]` | 260.8° / 268° | 260.8° / 268° |
 | Torque margin of the drum drive, every bin full `[C]` | 4.18× | 5.39× |
-| Centre of gravity to the nearest tipping edge, drum empty `[C]` | 236.5 mm | 233.8 mm |
+| Centre of gravity to the nearest tipping edge, drum empty `[C]` | 240.1 mm | 238.0 mm |
 | Flaps: the Y-diverter `flap_1` (92° swing), and `flap_2` (52°) before the window of level 2 | 2 | 1 |
 
 ## What stands where
 
-- **Frame.** Four full-height aluminum posts and straight `566 mm` beams span the long sides. The plate extends from `−240 to +366 mm` in X and `−240 to +272 mm` in Y. The drum clears the beams by at least `5 mm`. The chute clears the nearest top beam and post by `118.65 mm` and `124.9 mm`. The channels, mast surfaces, C4 motor and complete mini helix clear the plate edges by `15.0`, `25.5`, `74.9` and `20.3 mm` respectively `[C]`.
+- **Frame.** Four full-height aluminum posts and straight `566 mm` beams span the long sides. The plate extends from `−240 to +366 mm` in X and `−240 to +272 mm` in Y. The drum clears the beams by at least `5 mm`. The chute clears the nearest top beam and post by `118.65 mm` and `124.9 mm`. The channels, mast surfaces, C4 motor, C3 stand, and complete mini helix clear the plate edges by `15.0`, `25.51`, `192.82`, `38.11`, and `20.27 mm` respectively `[C]`.
 - **Laser beds.** Cut over the gantry beam at `x = 38 mm` for halves of `278 × 512` and `328 × 512 mm`. Splitting those at `y = 16 mm` gives quarters up to `328 × 256 mm`. Each shelf quarter is `215 × 215 mm`. The shelf cuts run between bins on every level `[C]`.
 - **Two zones of the chute.** The upper intake reaches inward to `x = 130.3 mm`. Below level 1 only the lips reach over the drum. The shaft stays `6 mm` off the drum and `59 mm` inside the frame. C4 needs the plate to reach `231 + 120 + 15 = 366 mm` in X. Cutting the plate back past the chute at `307 mm` would lose rim support. Keeping it whole gives a `62 mm` border around the opening `[C]`.
 - **Outer wall.** One flat vertical plane from plate to foot, `3 mm` thick with no step. The intake flares toward the drum and toward `−Y` at `48.2°`. On `+Y` a `10 mm` strip of plate extends over the chute to support C4. The path widens under the strip. Below the throat the side walls run straight to level 1 and narrow in stages `[C]`.
 - **Y-diverter.** `flap_1` (`101.35 mm`) has its hinge right over the inner wall of the shaft (`x = 224 mm`). At rest it leans in at `48°` and sends everything out into the shaft for levels 2 and 3. Open, it leans out at `40°`, closes that shaft and sends everything into bin 1. The slit at its tip is `2.1 mm` at rest, hidden behind the inner wall, and `1.2 mm` open, right before the flat outer wall; a `Ø77` / `Ø99.5 mm` ball passes beside it, and `Ø71.8 mm` behind the closed `flap_2` `[C]`.
-- **Radial discharge.** C4 is at `(231, 129.5) mm`, within `0.16 mm` of the throat midpoint in X and `7 mm` beyond the hinge. Its `−90°` exit sends pieces along `−X`. The full `44°` exit arc has `29.17 mm` of opening clearance. The `10 mm` support under the stator leaves `78.6%` of the opening free. C3 sits at `178°` from C4. The helix at `102°` clears the opening in plan and the C3 rim by `7.09 mm` in 3D [C].
+- **Radial discharge.** C4 is at `(231, 129.5) mm`, within `0.16 mm` of the throat midpoint in X and `7 mm` beyond the hinge. Its `−90°` exit sends pieces along `−X`. The conservative `44°` drop footprint around the `41°` physical exit has `29.17 mm` of opening clearance. The `10 mm` support under the stator leaves `78.2%` of the opening free. C3 sits at `178°` from C4. The helix at `102°` clears the opening in plan and the C3 rim by `7.09 mm` in 3D [C].
 - **Way into bin 1.** The cheeks under the throat end `6.2 mm` inside the inner walls of the `45°` bin, `4 mm` over the turning bins, so what leaves them lands in bin 1 alone even if the drum stops `1.6°` off. They open upwards by `17°`, to the full `150 mm` of the throat, so that they leave no ledge under it. A visor as part of the body covers the resting tip from below and keeps bouncing pieces over the bin; it ends just high enough for the nose of a flat `1×15` beam whose other end still lies on the open flap. The bins turn past all of it at no less than `4.0 mm` at any angle `[C]`.
 - **Two flat beam paths.** The radial `1×15` beam spans `8 mm` laterally with `13.4 mm` of throat margin. The crosswise beam enters at `y = −35.67 mm`, clears the rotor, follows the `48.2°` flare and reaches `y = 0` by the far throat edge. The two bin probes show the landings with no yaw change. The sweep checks geometric clearance along these assumed paths [C].
-- **Channel motors.** The stock C4 motor position overlaps the opening. The motor retains its `141.4 mm` gear radius at `+253°` from the exit and clears C3 and its columns by at least `15 mm`. The C3 motor hangs within `80 mm` of its axis. Both positions clear at C3 drops of `80` and `100 mm`. Raising C3 adds `20 mm` to loading and overall height. The V2 channels stay unchanged [C].
+- **V2 channel drives.** The `130T/24T/12T` (`m = 1.5 mm`) stock gears remain unmodified STLs and are modeled in CAD as smooth pitch-cylinder envelopes (`Ø195`, `Ø36`, `Ø18 × 8 mm`) while `test_bench_fabrication_and_mesh` verifies all three full swept tip cylinders (`r_tip = 99.0`, `20.28`, `10.5 mm`, `+0.1 mm` witness) against `stator`, `spider`, and `arm`. Both idlers run `116.22 mm` from the output axis and `27.78 mm` from the input axis. Relative to the exit, `C3` uses `(−46.0°, 0.0°)` and `C4` uses `(−53.0°, −17.0°)` (`2.38 mm` idler-to-boss clearance at `−66.14°`, `2.02 mm` motor-to-stator clearance, `>= 2.0 mm` boss check enforced in tests) `[C]`.
+- **Print orientation.** Put each spider flat on its underside and rotate it `46°` from the exit frame. Print each bridge upside down on its motor face, the pinion on its teeth and the `215 mm` barrel on its closed end. The `79T/20T` involute pair runs on `99 mm` centres with a calculated contact ratio of `1.690`. Its tip cylinders overlap intentionally [C].
+- **Birch.** Two slotted yokes and two upright stringers carry the helix. Three pairs of cross-lapped webs and ribs support C3 at the ring. All ten panels are `6 mm` thick. Raising `c3_drop` from `80` to `100 mm` adds `20 mm` to the stand height, stringer height and loading height [C].
 - **Drive over the core.** The PG5 hangs between the gantry beams with `7 mm` each side and `22 mm` above the tallest bins. The turret neck clears the bin backs by `6 mm`. Its head is `46 mm` above the bins. The upper journal clears the shelf by `44 / 50 mm` `[C]`.
 - **Lower outlets.** The 12-bin and 16-bin levels have per-side delivery margins of `7.37 mm / 1.99°` and `6.22 mm / 1.70°` at the lip. At `15 mm` inward from the nominal outside front face (inner face plus wall thickness), they retain `4.37 mm / 1.25°` and `4.00 mm / 1.15°`. The two-level machine uses the 16-bin outlet at level 2. Both transitions use a rise/run ratio of `1.12` [C].
 - **Homing.** The fixed optical fork hangs from the upper mount. The square-keyed top journal carries the flag through its `5 mm` slot at `60°` once per turn. The lower mount is symmetric and passive [F] ([frame](src/tinysorter_cad/frame.py), [drum](src/tinysorter_cad/drum.py)).
-- **Electronics.** The front-left deck (`−X,−Y`) reserves `120 × 210 × 58 mm` (`1.46 L`) with at least `60.1 mm` horizontal separation from the helix and cradle [C]. Phase 3 requires a closed lid against pieces spilled beside the helix. The `24 × 16 mm` grommet ends flush beneath the enclosure and extends `20 mm` below the plate, `60.83 mm` clear of the swept drum [C]. Reserve it only for low-voltage leads to the 24 V supply, PG5, upper index sensor and one or two chute servos [E].
+- **Electronics.** The front-left deck (`−X,−Y`) reserves `120 × 210 × 58 mm` (`1.46 L`) with at least `63.15 mm` horizontal separation from the helix and cradle [C]. Phase 3 requires a closed lid against pieces spilled beside the helix. The `24 × 16 mm` grommet ends flush beneath the enclosure and extends `20 mm` below the plate, `60.83 mm` clear of the swept drum [C]. Reserve it only for low-voltage leads to the 24 V supply, PG5, upper index sensor and one or two chute servos [E].
 - **Power.** The intact certified external `24 V, 120 W` PSU stands upright along the rear-left wall (`−X,+Y`). Its `35 × 67 × 197 mm` envelope includes two `15 mm` plug allowances, spans `z = 30–227 mm` and clears the drum by `57.81 mm` [C]. Route AC out near desk height and only the thin DC lead up the post [E]. The bin pullout remains on `−Y` [F] ([zones](src/tinysorter_cad/zones.py)).
 - **Servos.** Both keep-outs are on the `-Y` side of the chute. `flap_1` turns by `92°`, too far for the linkage of `flap_2`, so its `MG995` sits right on the hinge.
 
@@ -56,7 +60,7 @@ Requires [`uv`](https://docs.astral.sh/uv/). It installs Python 3.12 and the exa
 ```bash
 cd cad
 uv run tinysorter-cad check-layout        # about 0.5 s, pure-Python geometry & clearance check (no OCCT)
-uv run tinysorter-cad build               # both machines: GLB, viewer.html (about 390 KB), index.html
+uv run tinysorter-cad build               # both machines: GLB, viewer.html (about 920 KB), index.html
 uv run tinysorter-cad build --step        # same plus STEP AP242
 uv run tinysorter-cad render              # 7 PNG review & hero sheets (3 cores, mp_context="spawn")
 uv run tinysorter-cad render --only hero  # selective fast render: hero | overview | chute | feeder
@@ -92,7 +96,7 @@ uv run ruff check src tests scripts
 
 ## Viewer
 
-Open `cad/out/viewer.html` (`about 390 KB`, single offline WebGL 2 file, no server or external assets).
+Open `cad/out/viewer.html` (`about 920 KB`, single offline WebGL 2 file, no server or external assets).
 
 - **Phase-1 overlay toggles:** `Keep-outs` (default **ON**: `psu`, `electronics`, `wiring`, `servos`, `bin_pullout`) and `Flow probes` (default **OFF**: `C4` `44°` exit arc, `1×15` beam at entry and in Bin 1 the two worst ways, `Ø64`/`Ø40` balls). Depth-sorted translucent rendering ensures overlays never occlude solid envelopes.
 - **Controls:** `CATIA` (default) or `Standard` (trackpads); drum angle slider, helical angle slider (`−79:20` ratio), flap open buttons, specification tree search, and `?variant=`, `?view=`, `?angle=`, `?helix=`, `?flap=`, `?keepouts=0/1`, `?probes=0/1`, `?focus=` URL parameters.
@@ -113,16 +117,16 @@ uv run pytest -q --exact          # pure OCCT B-rep checks without Manifold pref
 
 ## Known limits
 
-- **Flat drops are only geometry.** The `Ø125.7 mm` vertical clearance applies to the C4 and plate opening alone. Downstream tests follow `Ø64` and `Ø40 mm` balls. A flat `1×15` beam and a `5×11` frame fit through the opening across a full `180°` yaw span. The radial beam has `1.5 mm` to the visor with its tail still on the open flap. Verify tumbling and bounce in B1 `[C]`.
+- **Flat drops are only geometry.** The `Ø125.53 mm` vertical clearance applies to the C4 and plate opening alone. Downstream tests follow `Ø64` and `Ø40 mm` balls. A flat `1×15` beam and a `5×11` frame fit through the opening across a full `180°` yaw span. The radial beam has `1.5 mm` to the visor with its tail still on the open flap. Verify tumbling and bounce in B1 `[C]`.
 - **The open `flap_1` hides behind nothing.** Without a step in the outer wall its tip ends `1.2 mm` before that wall. No LEGO part passes so narrow a slit, but dust does, and a warped wall changes it: `tip_gap` is the number to set after the first print `[E]`.
-- **Tight by choice.** The stock drive radius leaves `0.4 mm` between C4 and its motor. A crosswise beam clears the plate opening and rotor by `3.07 mm` and the cheeks by `3.5 mm` `[C]`.
+- **Tight by choice.** The raised `C4` motor clears the `C4` stator by `2.02 mm` (and the `C3` stator by `9.14 mm` / `5.25 mm` vertically at `80 mm` drop; `25.25 mm` at `100 mm` drop). A crosswise beam clears the plate opening and rotor by `3.07 mm` and the cheeks by `3.5 mm` `[C]`.
 - **The drum may stop up to `1.6°` off** before a piece could meet a wall of bin 1; a full step of the motor is `0.3475°` `[C]`.
 - **Thin spot:** the edge of the level-1 lip runs out to `0.5 mm` at its corners `[C]`; it needs a blunt edge before it is printed (Phase 3).
 - **Part of the base ring of `C4` stands over the hole**, on both sides of its exit. The plate has to carry it round the rest `[C]`; how both are joined is a Phase 3 question.
 - **`flap_1` has no end stop.** The servo alone holds both positions; if it loses power the flap stays leaning the way it leans, but may sag past its position `[E]`.
 - **Friction, bounce, and jams are not modelled.** Ball/beam checks prove geometric room along an assumed path.
 - **Drum motor access and heat.** The `PG5` is enclosed by its turret and lies flush under the plate: fixing, cooling and removal are open until Phase 2 `[E]`.
-- **Phase-1 exclusions:** fasteners, brackets, shelf stiffness/hubs, tabs/slots, bin clips, DXFs, and BOM are intentionally omitted here; retrieve them from git tag `v0.19` when advancing to Phases 2–3.
+- **Deferred work.** Fasteners, shelf stiffness, hubs, bin clips, DXFs and the BOM remain outside this feeder brief.
 - **Downstream firmware reminders:** per-level bin 1 angles are `−22.5°`, `−15°`, and `−11.25°` (`−22.5°` and `−11.25°` on two levels); index pulse sits at `60°`; drive calculations use the actual `PG5` ratio of `5.18:1` ([parameters](src/tinysorter_cad/params.py)) `[F]`.
 
 The V2 channels come from Sorter V2 by Basically Technologies LLC and its contributors. See [ATTRIBUTION.md](../ATTRIBUTION.md).

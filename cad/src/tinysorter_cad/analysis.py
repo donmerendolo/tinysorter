@@ -355,6 +355,9 @@ def format_clashes(first, second=None, *, tolerance: float = 1e-3, self_mode: bo
     return "\n".join([f"{len(found)} clash(es), mm:", *(f"  {c['a']} <-> {c['b']}  vol {c['volume_mm3']}  center {c['center']}  size {c['size']}" for c in found)])
 
 
+_DIST_PAIR: dict = {}  # in-memory only; never serialized to disk
+
+
 def clearance_between(first, second) -> dict:
     """Exact smallest distance between two sets of solids, and where it is. Pair by pair, nearest boxes first, on the bare solids of the kernel:
     in a compound it does not see that one solid lies inside another, and finds a gap there."""
@@ -369,13 +372,27 @@ def clearance_between(first, second) -> dict:
         if best and (best[0] <= 0 or gaps[i, j] >= best[0]):
             break
         one, other = first_b[i][0], second_b[j][0]
-        ext = BRepExtrema_DistShapeShape(one.wrapped, other.wrapped)
-        if not ext.IsDone() or not ext.NbSolution():
-            raise RuntimeError(f"the kernel found no distance between {one.label} and {other.label}")
-        if best is None or ext.Value() < best[0]:
-            best = ext.Value(), one.label, other.label, ext.PointOnShape1(1), ext.PointOnShape2(1)
+        ma, mb = _trsf_mat34(one), _trsf_mat34(other)
+        rel_bytes = (np.round(ma[:, :3].T @ np.column_stack((mb[:, :3], mb[:, 3] - ma[:, 3])), 7) + 0.0).tobytes()
+        key = (one.wrapped.TShape(), other.wrapped.TShape(), int(one.wrapped.Orientation().value), int(other.wrapped.Orientation().value), rel_bytes)
+        hit = _DIST_PAIR.get(key)
+        if hit is None:
+            ext = BRepExtrema_DistShapeShape(one.wrapped, other.wrapped)
+            if not ext.IsDone() or not ext.NbSolution():
+                raise RuntimeError(f"the kernel found no distance between {one.label} and {other.label}")
+            p, q = ext.PointOnShape1(1), ext.PointOnShape2(1)
+            ra_t, ta = ma[:, :3].T, ma[:, 3]
+            pl = ra_t @ (np.array([p.X(), p.Y(), p.Z()]) - ta)
+            ql = ra_t @ (np.array([q.X(), q.Y(), q.Z()]) - ta)
+            hit = (float(ext.Value()), pl, ql)
+            _DIST_PAIR[key] = hit
+        d, pl, ql = hit
+        if best is None or d < best[0]:
+            pw = ma[:, :3] @ pl + ma[:, 3]
+            qw = ma[:, :3] @ ql + ma[:, 3]
+            best = d, one.label, other.label, pw, qw
     distance, label_a, label_b, p, q = best
-    return {"distance_mm": round(distance, 2), "a": label_a, "b": label_b, "point_a": _short((p.X(), p.Y(), p.Z())), "point_b": _short((q.X(), q.Y(), q.Z()))}
+    return {"distance_mm": round(distance, 2), "a": label_a, "b": label_b, "point_a": _short(p), "point_b": _short(q)}
 
 
 class StaticSet:

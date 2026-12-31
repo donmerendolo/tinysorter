@@ -1,6 +1,6 @@
 # Deferred Backlog · tinysorter (by phase)
 
-Ideas, DFM details, and fabrication items intentionally **kept out of Phase-1 schematic CAD (`v0.28`)** so concept review stays free of cognitive dilution. The complete previous Phase-3 implementation remains permanently recoverable from git tag **`v0.19`**.
+Ideas, DFM details, and fabrication items intentionally **kept out of schematic CAD (`v0.29` Phase 2 `B1/B2` feeder bench + Phase 1 frame/drum/chute)** so concept review stays free of cognitive dilution. The complete previous Phase-3 implementation remains permanently recoverable from git tag **`v0.19`**.
 
 Promote an item from this list into `cad/` **only** after the owner and orchestrator explicitly open its target phase gate.
 
@@ -8,10 +8,10 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
 
 - **`6 mm` birch shelf stiffness & hub clamping:** underneath `r = 58 mm` printed `shelf_hub` flange (integrated on `bottom_journal`), `6 × M5 × 20` bolts, top `shelf_clamp_ring` (see [Research 05](research/05-desktop-compact-feasibility-and-review-findings.md) §5; ~`9×` lower washer bearing stress vs hanging `3 mm` birch).
 - **Isostatic bearing seating & upper homing fork (`v0.27`):** `6204-ZZ` / `6204-2RS` fixed axially at the symmetric passive bottom bearing (`LOWER_MOUNT = (−28, 28, 28)`, zero lower wiring); downward-facing `index_sensor` optical fork hangs from `upper_mount` (`r <= 36 mm`, `8.44 mm` clear of `bin_L1_1`, `53.0 mm` above `shelf`) reading a square-keyed `top_journal` flag (`FLAG_R = 29.5 mm`, `60°` pulse).
-- **`mini_helical` real drive & roller mechanics:** `79T`/`20T` module-2 `20°` involute gear mesh (`contact_ratio = 1.69`), `3 × 608` roller bearings, lift-off cradle loads, flip-to-empty `45°` flight wall.
-- **`C3` stand stiffness & adjustable drop:** T-panel birch stand supporting `80 mm` default drop and `100 mm` **B1** fallback.
+- **`mini_helical` real drive & roller mechanics:** **Shipped in `v0.29`** (`79T`/`20T` module-2 `20°` involute gear mesh, `contact_ratio = 1.690`, `3 × 608` roller bearings, rear `45°` thrust cone, 4-board tabbed `6 mm` birch cradle; lift-off load and flip-to-empty validated physically in **B2**).
+- **`C3` stand stiffness & adjustable drop:** **Shipped in `v0.29`** (`3`-trestle cross-lapped `6 mm` birch `c3_stand` supporting `80 mm` default drop and `100 mm` **B1** fallback).
 - **Core-mounted `PG5` access, mounting & cooling (`v0.21–v0.26`):** `nema17_pg5` sits enclosed in `upper_mount` flush under `feeder_plate`, clearing **`22 mm`** vertically above the Level-1 bins on `v0.26` (`44 / 50 mm` journal-to-`shelf_1` clearance); design bolt access, ventilation slots, and removal without dismantling `C4` `[E]`.
-- **Redesigned compact `< 220 mm` `C3` / `C4` motor brackets (`v0.24–v0.28`):** V2's stock `256 mm` `nema-bracket` exceeds `220 mm` beds and puts `C4_nema17` partly over the chute mouth (`1.1 cm²` at `−46.6°`); design `< 220 mm` brackets keeping V2 `stator` + `rotor` untouched (`C3_nema17` under `C3` at `r = 55 mm`, `C4_nema17` tucked under `C3`'s rim at **`+253°`** / `141.4 mm`, `40.0 mm` below `C3_stator`, `16.5 mm` from `c3_column_1`, checking `0.4 mm` stator↔motor clearance) `[C]/[E]`.
+- **Redesigned compact `< 215 mm` `C3` / `C4` motor brackets:** **Shipped in `v0.29`** (`bracket_spider` + `bracket_motor_arm`, `0 mm²` overhang, routed through V2's real `224°–264°` skirt cutout with `MOTOR_FACE = 34.752 mm`; `C3 = (−46.0°, 0.0°)`, `C4 = (−53.0°, −17.0°)` with `2.38 mm` boss and `2.02 mm` stator clearance, `5.25 / 25.25 mm` below `C3_stator`; fastener hardware and **B1** stiffness check remain open).
 - **Y-diverter `flap_1` direct-drive servo, end-stop & `1.2 mm` open slit (`v0.22–v0.26`):** `92°` swing puts `MG995` directly on the hinge with no mechanical hard stop (and takes L2/L3 drop impacts); `flap_1` is `101.35 mm` on `v0.26`, and with the `0`-step flat vertical back wall, open `flap_1` leaves a straight **`1.20 mm` vertical slit** (blocks LEGO, passes dust; validate `tip_gap` against print warp) `[E]`.
 
 ## Phase 3 · DFM, fasteners & fabrication

@@ -100,7 +100,6 @@ def _pack_roots(roots_list: list[list[Compound]]) -> bytes:
     """Serialize one or more lists of build123d Compound trees via a single BinTools compound of unique TShapes."""
     unique_map: dict = {}
     unique_bases: list[TopoDS_Shape] = []
-    unique_is_print: list[bool] = []
     all_leaves: list[Solid] = []
 
     def pack_node(node):
@@ -122,9 +121,6 @@ def _pack_roots(roots_list: list[list[Compound]]) -> bytes:
             idx = len(unique_bases)
             unique_map[ts] = idx
             unique_bases.append(node.wrapped.Located(TopLoc_Location()).Oriented(TopAbs_Orientation.TopAbs_FORWARD))
-            unique_is_print.append(False)
-        if node.mat.startswith("print"):
-            unique_is_print[idx] = True
         return ("S", node.label, node.kind, node.mat, _trsf_tuple(node.wrapped.Location()), int(node.wrapped.Orientation().value), idx)
 
     trees_meta = [[pack_node(root) for root in roots] for roots in roots_list]
@@ -134,12 +130,12 @@ def _pack_roots(roots_list: list[list[Compound]]) -> bytes:
     comp = TopoDS_Compound()
     builder.MakeCompound(comp)
     unique_data = []
-    for base, is_print in zip(unique_bases, unique_is_print):
+    for base in unique_bases:
         builder.Add(comp, base)
         ts = base.TShape()
         bm = analysis._BASE_MESH.get(ts)
         lp = analysis._LOCAL_PROPS.get(ts)
-        valid = analysis.is_valid(Solid(base)) if is_print else None
+        valid = analysis.is_valid(Solid(base))
         unique_data.append((bm[0], bm[1], lp, valid) if bm is not None else (None, None, lp, valid))
     brep_bytes = BinTools.Write_s(comp, False, False, BinTools_FormatVersion.BinTools_FormatVersion_VERSION_4)
     return pickle.dumps((brep_bytes, unique_data, trees_meta), -1)
@@ -228,12 +224,30 @@ def _find_barrel(roots_list: list[list[Compound]]) -> Solid | None:
 
 @pytest.fixture(scope="session", autouse=True)
 def build_once():
-    geom_tag = _source_digest(p for p in SRC_DIR.glob("*.py") if p.name not in NON_GEOM_SOURCES)
+    geom_tag = _source_digest([Path(__file__), SRC_DIR / "analysis.py", *(p for p in SRC_DIR.glob("*.py") if p.name not in NON_GEOM_SOURCES)])
+    patch = pytest.MonkeyPatch()
     orig_barrel = mini_helical.barrel
+    orig_sweep = mini_helical.barrel_sweep
     orig_parts = assembly._parts
     orig_build_feeder = feeder.build_feeder
 
     bundle_barrel: list[Solid | None] = [None]
+    extra = PRESETS["desktop_2lvl"].with_(c3_drop=100)
+    plays = (0.0, 0.1, 0.4, 5.0)
+    auxiliary = []
+
+    def pack_bundle():
+        # Include the 100 mm test fixture and the actual swept B-reps in the same
+        # TShape table, so their relative overlap measurements can be reused.
+        presets = [list(orig_parts(low)), list(orig_parts(high))]
+        sweeps = [core.group("sweep", [core.part(shape, "probe", "steel") for shape in orig_sweep(play)]) for play in plays]
+        return _pack_roots([*presets, [orig_build_feeder(extra), *sweeps]])
+
+    def get_sweep(play=0.0):
+        if not _USE_BUILD_CACHE or play not in plays:
+            return orig_sweep(play)
+        load_bundle(None)
+        return tuple(core.leaves(auxiliary[1+plays.index(play)]))
 
     def get_barrel():
         if bundle_barrel[0] is not None:
@@ -249,8 +263,9 @@ def build_once():
         if not _USE_BUILD_CACHE:
             roots = [list(orig_parts(low)), list(orig_parts(high))]
         else:
-            blob = _cached_bytes(bundle_path, lambda: _pack_roots([list(orig_parts(low)), list(orig_parts(high))]))
+            blob = _cached_bytes(bundle_path, pack_bundle)
             roots = _unpack_roots(blob)
+            auxiliary.extend(roots[2])
             _load_measures(measures_path, roots)
         bundle_barrel[0] = _find_barrel(roots)
         return tuple(roots[0]), tuple(roots[1])
@@ -274,9 +289,21 @@ def build_once():
             return load_bundle(None)[1]
         return get_tree("parts", cfg)
 
-    mini_helical.barrel = get_barrel
-    assembly._parts = get_parts
-    feeder.build_feeder = lambda cfg: get_tree("feeder", cfg)
+    patch.setattr(mini_helical, "barrel", get_barrel)
+    patch.setattr(assembly, "_parts", get_parts)
+
+    def get_feeder(cfg):
+        if _USE_BUILD_CACHE and cfg == extra:
+            load_bundle(None)
+            return auxiliary[0]
+        if cfg in (low, high):
+            node = next(node for node in get_parts(cfg) if node.label == "feeder")
+            return node.moved(node.location.inverse())
+        return get_tree("feeder", cfg)
+
+    patch.setattr(feeder, "build_feeder", get_feeder)
+    patch.setattr(mini_helical, "barrel_sweep", get_sweep)
     yield
+    patch.undo()
     if _USE_BUILD_CACHE and bundle_barrel[0] is not None:
-        _save_measures(measures_path, load_bundle(None))
+        _save_measures(measures_path, [*load_bundle(None), auxiliary])

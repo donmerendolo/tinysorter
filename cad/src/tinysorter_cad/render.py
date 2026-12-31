@@ -287,7 +287,7 @@ def detail_feeder(path: Path) -> Path:
     cfg: SorterConfig = PRESETS["desktop_2lvl"]
     sorter = build_sorter(cfg, 0.0)
     feeder, plate = list(leaves(sub(sorter, "feeder"))), near(leaves(sub(sorter, "frame")), "feeder_plate")
-    helix = near(feeder, "helical_", "roller_", "drive_pinion")
+    helix = near(feeder, "helical_", "roller_", "yoke_", "stringer", "drive_pinion")
     top = cfg.feeder_plate_top
     here = Location((0, 0, top)) * mini.place(cfg)
     tilted, turn = here * mini.tube_frame(cfg).location, cfg.helical_heading
@@ -316,8 +316,8 @@ def detail_feeder(path: Path) -> Path:
     zc = sum(mini.RING_Z) / 2
     v = View(at(-35, 0, zc), turn, cfg.helical_tilt, 260)
     drive, = shoot(_cut(helix, tilted * box(-300, 300, -300, 300, -60, zc)), [v])
-    callout(drive, v, at(mini.TRACK, 0, zc), f"gear ring over its tips,\n\u00d8{2 * mini.RING:g}", (900, 90))
-    callout(drive, v, at(-mini.AXES, 0, zc), f"drive_pinion, \u00d8{2 * mini.PINION_R:g}", (930, 930))
+    callout(drive, v, at(mini.TRACK, 0, zc), f"79T involute ring,\n\u00d8{2 * mini.RING:g}", (900, 90))
+    callout(drive, v, at(-mini.AXES, 0, zc), f"20T pinion, \u00d8{2 * mini.PINION_R:g}", (930, 930))
     tiles = [("Helix, C3 and C4 over the plate", all_), ("Electronics and feeder from above", above), ("Cut along the barrel, with a \u00d840 ball", long), ("Section through ring and pinion", drive)]
     return sheet("Feeder: mini helix, C3 and C4, the same on both machines  (mm)", tiles, path)
 

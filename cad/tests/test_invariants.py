@@ -66,7 +66,7 @@ def test_keepouts_stay_free(cfg):
     # by their lowest plane and the rotating barrel by its complete swept envelope.
     assert bay.max.Z < cfg.feeder_plate_top + min(cfg.channel_at(k)[2] for k in ("C3", "C4")) + 70
     where = Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location
-    for s in [*of(machine, "roller_cradle"), *(solid(where * b) for b in mini.barrel_sweep())]:
+    for s in [*of(machine, "yoke_", "stringer"), *(solid(where * b) for b in mini.barrel_sweep())]:
         assert s.bounding_box().min.X - bay.max.X >= 40
     assert bay.min.X <= wires.min.X and wires.max.X <= bay.max.X and bay.min.Y <= wires.min.Y and wires.max.Y <= bay.max.Y
 
@@ -115,10 +115,14 @@ def test_helix_turns_free(cfg):
     def sweep(play=0.0):
         return [solid(where * s) for s in mini.barrel_sweep(play)]
 
-    assert an.interferences(sweep(), around) == [], an.format_clashes(sweep(), around)
+    # The tip cylinders overlap by design. Check the indexed tooth solids against
+    # one another and the continuous sweep against everything except that mesh.
+    fixed = [s for s in around if s.kind != "drive_pinion"]
+    assert an.interferences(sweep(), fixed) == [], an.format_clashes(sweep(), fixed)
+    assert an.interferences(of(solids(cfg, "feeder"), "helical_barrel"), of(around, "drive_pinion")) == []
     assert an.interferences(sweep(0.4), [s for s in around if s.kind not in touching]) == []
     assert len(rollers) == 3 and all(an.interferences(sweep(0.1), [r]) for r in rollers)  # it lies on all of them
-    assert an.interferences(sweep(5.0), of(around, "C3", "C4", "c3_column")) == []
+    assert an.interferences(sweep(5.0), of(around, "C3", "C4", "c3_")) == []
     barrel, = of(solids(cfg, "feeder"), "helical_barrel")
     outside = max(s.volume for s in sweep())
     assert barrel.volume < 0.4 * outside  # hollow
@@ -257,8 +261,8 @@ def test_patterns_match_every_group():
 
     assert labels("keepout_servos") == {"keepout_servo_1", "keepout_servo_2"}
     assert len(labels("bins")) == 36 and {s.kind for s in inspect.match_solids(placed, ["LEVEL_1"])} == {"shelf", by_label["bin_L1_1"].kind}
-    assert "helical_barrel" in labels("mini_helical") and "roller_cradle" in labels("mini_[h]elical")
-    assert {"C3_stator", "c3_column_1"} <= labels("c3") and "C4_rotor" in labels("c4") and not labels("c4") & labels("c3")
+    assert "helical_barrel" in labels("mini_helical") and labels("roller_cradle") == {"yoke_front", "yoke_rear", "stringer_1", "stringer_2"} <= labels("mini_[h]elical")
+    assert {"C3_stator", "c3_web_1"} <= labels("c3") and "C4_rotor" in labels("c4") and not labels("c4") & labels("c3")
 
 
 def test_diff_matches_cuts_by_part_and_length():
@@ -372,7 +376,7 @@ def test_viewer_moves_like_the_machine(tmp_path):
             if furthest(matrix, s.location) > 0.1:
                 moved[s.kind] = matrix, s.location
         assert set(moved) == {"helical_barrel", "drive_pinion"}, name
-        for kind, off, angle in (("helical_barrel", 0.0, turn), ("drive_pinion", -mini.AXES, -turn * 79 / 20)):
+        for kind, off, angle in (("helical_barrel", 0.0, turn), ("drive_pinion", -99.0, -turn * 79 / 20)):
             at = frame * Location((off, 0, 0))
             matrix, before = moved[kind]
             assert furthest(matrix, at * Location((0, 0, 0), (0, 0, angle)) * at.inverse() * before) < 0.1, (name, kind)

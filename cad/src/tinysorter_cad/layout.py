@@ -7,9 +7,9 @@ from itertools import combinations
 from math import asin, atan, atan2, cos, degrees, floor, hypot, inf, radians, sin, sqrt
 
 from .params import (
-    BEAM, EXIT, HELIX_AXES, HELIX_BASE, HELIX_BODY, HELIX_CONTACT, HELIX_INNER, HELIX_LEGS, HELIX_LENGTH, HELIX_PINION, HELIX_REAR, HELIX_RING, HELIX_RING_Z,
-    HELIX_ROLLER, HELIX_TRACK, HELIX_WING, HELIX_YOKE, FRAME_5X7, LAMP, LEAN_IN, MAST_POST_RADIUS, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, PANEL, PRESETS, RIM, STATOR,
-    SorterConfig, polar,
+    BEAM, EXIT, WINDOW, HELIX_AXES, HELIX_BODY, HELIX_CONTACT, HELIX_INNER, HELIX_LENGTH, HELIX_PINION, HELIX_REAR, HELIX_RING, HELIX_RING_Z,
+    HELIX_ROLLER, HELIX_TRACK, HELIX_YOKE, FRAME_5X7, LAMP, LEAN_IN, MAST_POST_RADIUS, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, PANEL, PRESETS, RIM, STATOR,
+    MOTOR_FACE, STAND_ANGLES, STAND_RADIUS, SorterConfig, front_profile, polar,
 )
 
 Bounds = tuple[float, float, float, float]  # x0, x1, y0, y1
@@ -75,7 +75,7 @@ def vertical_ball(cfg: SorterConfig) -> tuple[float, tuple[float, float]]:
 def _vertical_ball(plan: tuple) -> tuple[float, tuple[float, float]]:
     mouth, (cx, cy), c4_exit, radius = plan
     edges, (x0, x1, y0, y1) = _edges(mouth), bounds(mouth)
-    ends = [(polar(RIM, a), polar(radius, a)) for a in (c4_exit - EXIT, c4_exit + EXIT)]
+    ends = [(polar(RIM, a), polar(radius, a)) for a in (c4_exit - WINDOW, c4_exit + WINDOW)]
 
     def free(x, y, beat=-inf):  # exact only if that is as much as `beat`
         u, v = x - cx, y - cy
@@ -100,10 +100,16 @@ def _vertical_ball(plan: tuple) -> tuple[float, tuple[float, float]]:
 
 def mouth_blocked(cfg: SorterConfig) -> float:
     """Share of the hole in the plate, in percent, that lies under C4: under its rotor, and under its stator but for the gap at the exit."""
-    (cx, cy), edges, blocked, step = cfg.c4_at, _edges(cfg.mouth), 0.0, 0.5
+    return _mouth_blocked(_plan(cfg))
+
+
+@lru_cache(maxsize=64)
+def _mouth_blocked(plan: tuple) -> float:
+    mouth, (cx, cy), c4_exit, radius = plan
+    edges, blocked, step = _edges(mouth), 0.0, 0.5
     for k in range(round(360 / step)):  # what is in the hole of every thin sector round C4
         turn = (k + 0.5) * step
-        (c, s), near, far = polar(1, turn), 0.0, RIM if abs((turn - cfg.c4_exit + 180) % 360 - 180) < EXIT else cfg.channel_od / 2
+        (c, s), near, far = polar(1, turn), 0.0, RIM if abs((turn - c4_exit + 180) % 360 - 180) < WINDOW else radius
         for nx, ny, d in edges:
             slope, left = nx * c + ny * s, d - nx * cx - ny * cy
             if abs(slope) < 1e-12:
@@ -113,7 +119,7 @@ def mouth_blocked(cfg: SorterConfig) -> float:
             else:
                 near = max(near, left / slope)
         blocked += max(0.0, far * abs(far) - near * near) / 2 * radians(step)
-    return 100 * blocked / area(cfg.mouth)
+    return 100 * blocked / area(mouth)
 
 
 def area(corners: Outline) -> float:
@@ -158,7 +164,7 @@ def _flat_yaw(plan: tuple, size: tuple[float, float, float], room: float) -> tup
     long, wide = size[0] / 2, size[1] / 2
     mouth, (cx, cy), c4_exit, radius = plan
     edges, ends = _edges(mouth), []
-    for a in (c4_exit - EXIT, c4_exit + EXIT):
+    for a in (c4_exit - WINDOW, c4_exit + WINDOW):
         ends.append([(cx + x, cy + y) for x, y in (polar(RIM + (radius - RIM) * k / 4, a) for k in range(5))])
 
     def free(x, y, yaw, beat=-inf):  # exact only if that is more than `beat`
@@ -172,7 +178,7 @@ def _flat_yaw(plan: tuple, size: tuple[float, float, float], room: float) -> tup
 
         least = min(far - nx * x - ny * y - abs(nx * c + ny * s) * long - abs(ny * c - nx * s) * wide for nx, ny, far in edges)
         d, px, py = off(cx, cy)
-        inside = abs((degrees(atan2(py - cy, px - cx)) - c4_exit + 180) % 360 - 180) < EXIT  # there the stator is open
+        inside = abs((degrees(atan2(py - cy, px - cx)) - c4_exit + 180) % 360 - 180) < WINDOW  # there the stator is open
         least = min(least, d - (RIM if inside else radius))
         if least < beat:  # not at a tie: that would win as the later of two spots, unchecked
             return least
@@ -224,9 +230,9 @@ def flat_clearance(plan: tuple, size: tuple[float, float, float], yaw: float, sp
     for (ax, ay), (bx, by) in zip(corners, [*corners[1:], corners[0]]):  # the point of every side that is nearest to the axis of C4
         k = min(1.0, max(0.0, ((cx - ax) * (bx - ax) + (cy - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)))
         x, y = ax + k * (bx - ax) - cx, ay + k * (by - ay) - cy
-        open_ = abs((degrees(atan2(y, x)) - c4_exit + 180) % 360 - 180) < EXIT  # there the ends of the stator are nearer than its wall
+        open_ = abs((degrees(atan2(y, x)) - c4_exit + 180) % 360 - 180) < WINDOW  # there the ends of the stator are nearer than its wall
         least = min(least, hypot(x, y) - (RIM if open_ else radius))
-    for a in (c4_exit - EXIT, c4_exit + EXIT):
+    for a in (c4_exit - WINDOW, c4_exit + WINDOW):
         end = [(cx + x, cy + y) for x, y in (polar(RIM, a), polar(radius, a))]
         low, high = 0.0, 1.0  # what of that end lies in the part
         for nx, ny, far in sides:
@@ -266,6 +272,7 @@ def shaft_ball(cfg: SorterConfig) -> float:
     return cfg.chute_far - cfg.hinge(cfg.levels - 1)[0] - cfg.flap_barrel
 
 
+@lru_cache(maxsize=256)
 def bin_room(cfg: SorterConfig, size: tuple[float, float, float], yaw: float, level: int = 1) -> tuple[float, tuple[float, float]]:
     """Room all round a flat part on the floor of a bin of that level, turned by `yaw` from the middle of the bin, and the spot in the frame of the bin where it has
     the most. Below zero it does not fit."""
@@ -384,14 +391,12 @@ def helix_bounds(cfg: SorterConfig) -> tuple[float, float, float, float, float, 
         return [at(d, z, s * half) for d in unders for z in alongs for s in (-1, 1)]
 
     points = block((HELIX_AXES - out, HELIX_AXES + out), (HELIX_YOKE[0] - NEMA17_LONG, HELIX_YOKE[0]), out)  # the motor
-    points += block((down - HELIX_WING[1], HELIX_WING[0]), HELIX_YOKE, side + HELIX_WING[1])
-    for unders, alongs, half in HELIX_LEGS:
-        leg = block(unders, alongs, half)
-        points += leg + [(x, y, 0.0) for x, y, _ in block(unders[1:], alongs, half)]
-    ends = at(HELIX_LEGS[0][0][1], HELIX_REAR[0])[0], at(HELIX_LEGS[1][0][1], HELIX_YOKE[1])[0]
-    points += [(x, by + s * HELIX_BASE[0], z) for x in ends for s in (-1, 1) for z in (0.0, HELIX_BASE[1])]
+    points += [at(-x, z, y) for x, y in front_profile(down, side) for z in HELIX_YOKE]
+    points += block((-15, 110), HELIX_REAR, 48)
+    ends = at(110, HELIX_REAR[1])[0], at(124, HELIX_YOKE[0])[0]-8
+    points += [(x, by+s*42, 0) for x in ends for s in (-1, 1)]
     round_ = [((HELIX_BODY, 0, 0), (0, HELIX_LENGTH)), ((HELIX_RING, 0, 0), HELIX_RING_Z), ((HELIX_PINION, HELIX_AXES, 0), HELIX_RING_Z),
-              ((HELIX_ROLLER, 0, 0), (HELIX_REAR[1], 0)), *(((HELIX_ROLLER, down, s * side), (HELIX_RING_Z[0] - 7.5, HELIX_RING_Z[0] - 0.5)) for s in (-1, 1))]
+              ((HELIX_ROLLER, 0, 0), (1.1, 8.1)), *(((HELIX_ROLLER, down, s * side), (HELIX_RING_Z[0] - 7.5, HELIX_RING_Z[0] - 0.5)) for s in (-1, 1))]
 
     def turned(v):
         return v[0] * cos(h) - v[1] * sin(h), v[0] * sin(h) + v[1] * cos(h), v[2]
@@ -439,7 +444,17 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
     # flat_clearance measures yaw relative to the tangent. The crosswise beam stays at 90 degrees in chute coordinates.
     cross_gap = min(flat_clearance(_plan(cfg), BEAM, -cfg.c4_exit, cfg.beam_across_entry),
                     across - cfg.throat[0] - reach, cfg.chute_far - across - reach, cfg.half_width(1) - BEAM[0] / 2)
-    blocked, to_motor = mouth_blocked(cfg), gap(motor, [cfg.from_chute(*p) for p in cfg.mouth])
+    blocked = mouth_blocked(cfg)
+    # Distance to the actual hole at the deck, and signed projection beyond its left lip.
+    projected = min(x for x, _ in cfg.mouth) - max(x*cos(radians(cfg.chute_angle))+y*sin(radians(cfg.chute_angle)) for x,y in motor)
+    opening = [cfg.from_chute(*p) for p in cfg.mouth]
+    apart = any(all(nx*x + ny*y > d for x, y in other)
+                for outline, other in ((opening, motor), (motor, opening)) for nx, ny, d in _edges(outline))
+    to_motor = hypot(gap(motor, opening) if apart else 0, MOTOR_FACE)
+    sx, sy, _ = cfg.channel_at("C3")
+    stand = [(sx+x, sy+y) for a in STAND_ANGLES for u, v in ((10, 3), (3, 14))
+             for dx in (-u, u) for dy in (-v, v)
+             for x, y in [polar(hypot(STAND_RADIUS+dx, dy), cfg.c3_bearing-180+a+degrees(atan2(dy, STAND_RADIUS+dx)))]]
     panel_l2 = {yaw: bin_room(cfg, FRAME_5X7, yaw, 2)[0] for yaw in range(0, 91, 5)} if cfg.levels == 3 else {}
 
     def short(values):
@@ -465,7 +480,7 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "lower_bin_delivery": {f"{level}_{k}": value - required[k] for level, gaps in delivery_gaps.items() for k, value in gaps.items()},
         "electronics_on_deck": {"electronics_to_plate_edge": deck_gaps["electronics_to_plate_edge"], "electronics_to_helix": deck_gaps["electronics_to_helix"] - 40},
         "corner_clears_drum": {f"{key}_to_drum": d - (10 if key == "wiring" else 18) for key, d in drum_gaps.items()},
-        "channels_over_plate": {"channels_to_plate_edge": channels - 15, "c4_motor_to_plate_edge": min(margins(bounds(motor), plate)) - 15, "masts_to_plate_edge": masts - 15},
+        "channels_over_plate": {"c3_stand_to_plate_edge": min(margins(bounds(stand), plate))-15, "c3_motor_to_plate_edge": min(margins(bounds(motor_outline(cfg, "C3")), plate))-15, "channels_to_plate_edge": channels - 15, "c4_motor_to_plate_edge": min(margins(bounds(motor), plate)) - 15, "masts_to_plate_edge": masts - 15},
         "helix_over_plate": {"helix_to_plate_edge": min(margins(helix[:4], plate)) - 15},
         "helix_clears_c3": {"barrel_to_c3_rim": rim - 5},
         "travel": {"c3_travel_min": travel["C3"] - 260, "c3_travel_max": 295 - travel["C3"], "c4_travel_min": travel["C4"] - 240, "c4_travel_max": 270 - travel["C4"]},
@@ -479,6 +494,9 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "variant": name, "ok": all(ok.values()), "checks": ok, "slack": {k: v for some in limits.values() for k, v in some.items()},
         "c4_exit_arc_mm": {"x": short(arc[:2]), "y": short(arc[2:]), "opening_x": short(hole[:2]), "opening_y": short(hole[2:]), "margins": short(margins(arc, hole)), "least_margin": round(arc_margin, 2)},
         "c4_mouth_blocked_pct": round(blocked, 1),
+        "bench_targets": {"c4_motor_projection_margin_mm": round(projected, 2), "c4_motor_projection_ok": projected >= 3,
+                          "c4_motor_vertical_gap_mm": round(cfg.c3_drop - MOTOR_FACE - NEMA17_LONG, 3),
+                          "c4_motor_vertical_gap_ok": cfg.c3_drop - MOTOR_FACE - NEMA17_LONG >= 5},
         "vertical_ball_under_c4_mm": {"diameter": round(ball, 2), "at": short(at)},
         "lower_bin_delivery": {level: {k: round(v, 2) for k, v in gaps.items()} for level, gaps in delivery_gaps.items()},
         "deck_clearance_mm": {k: round(v, 2) for k, v in deck_gaps.items()},

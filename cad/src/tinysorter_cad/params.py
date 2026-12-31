@@ -8,7 +8,7 @@ The hinge of `flap_1` stands just outside the drum. Over it the chute reaches in
 The outer wall of the chute is one flat vertical plane from the feeder plate to the lowest ramp: no step. Flap 1 is just as long as fits before it when it
 is open, but for a slit that no LEGO passes.
 
-Phase 1: only what sets an envelope, a movement or the way of a piece is here. This module and `layout.py` never import the CAD kernel.
+Phase 2 adds the feeder bench geometry to the frozen machine layout. This module and `layout.py` never import the CAD kernel.
 
 Heights are derived from the bottom up. Between two levels there has to be room for the largest ball that a level takes
 to roll off its ramp under the shelf above, so every pitch follows from `ramp_deg`, the front rims and the ball.
@@ -17,7 +17,7 @@ The highest point of the machine is the upper rim of the mouth of the helix, abo
 
 from dataclasses import dataclass, replace
 from functools import cached_property
-from math import ceil, cos, degrees, hypot, radians, sin, sqrt, tan
+from math import atan2, ceil, cos, degrees, hypot, radians, sin, sqrt, tan
 
 BIN_COUNTS = (8, 12, 16)  # 45, 30 and 22.5 deg
 FACETS = {8: 2, 12: 1, 16: 1}  # flat pieces of the front wall of a bin
@@ -36,15 +36,26 @@ FRAME_5X7 = (56.0, 40.0, 7.4)  # and a 5 x 7 one, which fits level 2 any way
 
 # The V2 channels, measured once from the public Sorter V2 assembly and STLs
 C3_TO_C4 = 200.5  # between their axes
-EXIT = 22.0  # half the angle over which wall and floor of the stator are open at the exit
+EXIT = 22.0  # half-angle of the conservative drop footprint
+WINDOW = 20.5  # physical exit half-angle
 RIM, STATOR = 102.5, 117.0  # radius of the finned rotor, and of the inside of the wall of the stator: pieces drop between them
 LAMP = (178.0, 208.0)  # both ends of the camera ring, over the base of a channel
-# Radius of the motors from the axes of their channels, bearing from the exit, and how far their sides are turned from it. Both brackets are redesigns for this
-# machine; the stock one is 256 mm long, too big for the printer. It has the motor of every channel outside its stator, 141.4 mm from the axis and at -46.6 deg:
-# for C4 that is partly over the mouth of the chute. So C4 keeps that radius, and with it the stock pinion, idler and output gear, but has its
-# motor between the channels, under the rim of C3. That of C3 hangs between the columns, within 80 mm of the axis, from its underside down
+# Drive offsets in the exit frame. Swing is measured from the outward idler radius.
 STOCK_MOTOR = 141.4, -46.6
-MOTOR_SPOTS = {"C3": (55.0, 180.0, 0.0), "C4": (STOCK_MOTOR[0], 253.0, 253.0)}
+IDLER_RADIUS, INPUT_OFFSET = 116.22, 27.78
+DRIVES = {"C3": (-46.0, 0.0), "C4": (-53.0, -17.0)}
+MOUNTS = (-30.05, -66.14, -166.10, 69.90)
+MOTOR_FACE = 34.752  # stock bracket top relative to the stator base
+
+
+def motor_spot(idler, swing):
+    x = IDLER_RADIUS + INPUT_OFFSET * cos(radians(swing))
+    y = INPUT_OFFSET * sin(radians(swing))
+    bearing = idler + degrees(atan2(y, x))
+    return hypot(x, y), bearing, bearing
+
+
+MOTOR_SPOTS = {name: motor_spot(*drive) for name, drive in DRIVES.items()}
 MASTS, MAST_RADIUS, MAST_POST_RADIUS = {"C3": 180.0, "C4": 120.0}, 127.0, 7.0  # bearing, offset from channel centre and radius of each camera mast
 
 # Barrel of the mini helix: length, bore, outside, and the cylinder round the tips of its gear ring
@@ -52,11 +63,18 @@ HELIX_LENGTH, HELIX_INNER, HELIX_BODY, HELIX_RING = 215.0, 72.0, 74.0, 81.0
 HELIX_RING_Z = (139.2, 147.0)  # where that ring is along the barrel, from the closed end
 
 # Its drive and cradle, also along the barrel: tips of the pinion, 608 rollers, yoke in front with pinion and two rollers, plate behind with the third one
-HELIX_PINION, HELIX_AXES = 22.0, HELIX_RING + 22.0  # and how far the axis of the pinion is under that of the barrel
+HELIX_PINION, HELIX_AXES = 22.0, 2.0 * (79 + 20) / 2  # and how far the axis of the pinion is under that of the barrel
 HELIX_TRACK, HELIX_ROLLER, HELIX_CONTACT = 78.0, 11.0, 55.0  # radii of rolling track and roller, and angle of the latter from the lowest line of the barrel
 HELIX_YOKE, HELIX_REAR = (123.0, 129.0), (-14.0, -8.0)
-HELIX_LEGS = (((-15.0, 110.0), HELIX_REAR, 30.0), ((60.0, HELIX_AXES + 25.0), HELIX_YOKE, 48.0))  # how far under the axis, where along it, and half as wide as what
-HELIX_BASE, HELIX_WING = (40.0, 12.0), (93.0, 12.0)  # half width and height of the base on the plate; lower end of the wing of the yoke, and what it has round the rollers
+STAND_ANGLES = tuple(28.4 + 360 / 14 * k for k in (1, 5, 10))
+STAND_RADIUS = 109.5
+
+
+def front_profile(down, side):
+    """Yoke in barrel coordinates. Narrow feet clear the two channel drives."""
+    return [(12-down, -side-12), (12-down, side+12), (-down-13, side+12), (-93, 48),
+            (-124, 48), (-124, -48), (-93, -48), (-down-13, -side-12)]
+
 
 NEMA17, NEMA17_LONG = 42.0, 40.0  # envelope of the motors of helix and channels
 LOW_FRONT = 6.0  # the walls of a bin are down to the height of its front rim this far inside the reach of a lip
