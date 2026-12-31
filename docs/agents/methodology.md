@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-31, CAD v0.28 (Phase 1 schematic — added `spike/*` worktree workflow, 3-definition footprint Kaizen, and logged discarded non-cuboid 4-post spike).
+Living document. Last updated: 2026-12-31, CAD v0.28 (Phase 1 schematic — `v0.28` frozen as baseline for the first physical prototype; `spike/*` branches archived on `origin`).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -329,6 +329,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Spotting legacy `70/50 mm` chute widths on `Ø430 mm` (`detail_chute` screenshot) and proposing top-deck electronics + upper homing + `−X` side PSU (`v0.27`) | Widened L2/L3 outlets `+20%` at `+0 mm` height/footprint and left the lower half 100% passive with zero wiring |
 | Sketching the unconstrained optimal `C4` pose relative to the chute (`v0.28`) | Eliminated `15°` `1×15` exit skew (`38.6 → 8.0 mm` lateral footprint), `+68%` arc margin, `2.5×` throat margin, and surfaced the `(+X, −Y)` non-cuboid trim opportunity |
 | Rejecting the mathematically optimal non-cuboid 4-post spike on real desk ergonomics, aesthetics & post-build iteration room, and commissioning `spike/*` worktree branches (post-`v0.28`) | Recognized that `−17.25%` post-hull area under an unchanged `606 × 512 mm` overhanging 7-gon deck barely shrinks real desk footprint, looks awkward, and sacrifices mounting real estate needed once the physical machine exists |
+| Locking `v0.28` (`Ø430`, `606 × 512 mm`) as the Phase-1 baseline for the first physical prototype & requesting permanent `origin` archiving of discarded `spike/*` branches (post-`v0.28`) | Prioritized getting a solid physical prototype built first—preserving iteration room over chasing marginal CAD shrinkage—and set repository history policy for exploratory branches |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -391,7 +392,7 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 9. **Shape Up *fat-marker* gate discipline:** intercept Phase-2/3 details before they enter a Phase-1 brief and log them straight into [`docs/backlog.md`](../backlog.md).
 10. **Kaizen / *Soikufu* open-ended executor suggestions & mandatory triage:** every brief closes with an optional **"Process / tooling suggestions (not implemented)"** list open to any friction the executor observed across tools, tests, conventions, cache, viewer, or briefs (never implemented unsolicited mid-brief). At milestone close, orchestrator + owner triage every item explicitly (accept / park in [`docs/backlog.md`](../backlog.md) / reject with a 1-line reason).
 11. **Give the executor real optimization freedom (added after `v0.21` Brief 1):** specify functional goals, hard constraints, and fabrication step-cliffs (`Y <= 400 mm` for 2-half `400 × 300 mm` laser plates, `>= 48°` slopes, `psu_cuts == 0`, `travel >= 170° / 200°`) rather than micromanaging exact coordinates or prescribing structural stubs like the Brief-1 `+Y` cantilever. `v0.21` Brief 2 proved the ROI immediately: `+59%` mouth area (`127.5 cm²`), `Ø68.3 mm` vertical drop, and `5.92 mm` arc margin at `+0 cm²` footprint and `+0 mm` height — complemented by [`docs/tools/layout-explorer.html`](../tools/layout-explorer.html) for interactive human exploration.
-12. **Exploratory `spike/<slug>` worktree branches (added after the discarded post-`v0.28` non-cuboid spike):** run exploratory or competing concept trials in isolated git branches/worktrees (`delegate_task(..., isolation: "worktree")`) rather than mutating `main` directly. Spikes use a **lightweight spike gate**—`check-layout`, `tinysorter-cad diff --against`, fast warm `pytest -q`, local `build` (`viewer.html`), and key `render`/`snap` views—with **zero** version bump (`pyproject.toml`/`uv.lock` untouched), **zero** devlog/ADR/README edits, **zero** `check_nodev.py`, and **zero** push to `main`. After owner review, either **promote** (integrate into `main`, bump `v0.xx`, run all 8 G6 gates, update docs, and push) or **discard** (delete branch/worktree and record a concise learning note in [`docs/design-couplings.md`](../design-couplings.md) or [`docs/backlog.md`](../backlog.md)).
+12. **Exploratory `spike/<slug>` worktree branches (added after the discarded post-`v0.28` non-cuboid spike):** run exploratory or competing concept trials in isolated git branches/worktrees (`delegate_task(..., isolation: "worktree")`) rather than mutating `main` directly. Spikes use a **lightweight spike gate**—`check-layout`, `tinysorter-cad diff --against`, fast warm `pytest -q`, local `build` (`viewer.html`), and key `render`/`snap` views—with **zero** version bump (`pyproject.toml`/`uv.lock` untouched), **zero** devlog/ADR/README edits, **zero** `check_nodev.py`, and **zero** push to `main`. After owner review, either **promote** (integrate into `main`, bump `v0.xx`, run all 8 G6 gates, update docs, and push) or **discard** (push the `spike/<slug>` branch to `origin` so every experiment stays reproducible in the repo, remove only the local worktree, and record a concise learning note in [`docs/design-couplings.md`](../design-couplings.md) or [`docs/backlog.md`](../backlog.md)).
 13. **Three distinct footprint definitions (Astra 6.3 Kaizen, accepted post-`v0.28`):** whenever a chassis is non-rectangular, keep three geometric objects explicitly separate in metrics and tests—(1) convex hull of the outer `20 × 20 mm` post squares (real desk footprint), (2) foot-center polygon (tipping base), and (3) 3D axis-aligned `envelope_mm` (overall air space).
 
 ## Metrics per session
@@ -402,7 +403,7 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 | Executor errors caught pre-commit | 7 | 7 | 56 |
 | Orchestrator G6 catches fixed pre-push | 2 | 3 | 17 |
 | Previously published errors found later | 4 | — | 2 |
-| Human-only interventions | 2 | 5 | 72 |
+| Human-only interventions | 2 | 5 | 73 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

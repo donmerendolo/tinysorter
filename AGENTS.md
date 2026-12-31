@@ -11,7 +11,7 @@ Rules and engineering contracts for AI agents working in this repository.
 
 ## 2. Active phase & non-negotiable CAD rules
 
-- **Active phase:** **`Phase 1 — Schematic Concept & Design Couplings (v0.28)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
+- **Active phase:** **`Phase 1 — Schematic Concept & Design Couplings (v0.28, baseline frozen for first physical prototype; awaiting Phase-2 gate)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
 - **Phase-1 modeling scope:** Model ONLY functional envelopes, kinematics, translucent `keepouts` (`psu`, `electronics`, `wiring`, `servos`, `bin_pullout`), and `flow_probes` (`C4` exit arc, `1×15` beam, `Ø64`/`Ø40` balls). **Zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.** Defer all Phase-2/3 ideas to [`docs/backlog.md`](docs/backlog.md) until an explicit human + orchestrator phase gate.
 
 Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md) (given rules) and [`docs/design-couplings.md`](docs/design-couplings.md) (inherent couplings discovered while designing, revised whenever reframed).
@@ -52,7 +52,7 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 ## 4. Multi-agent workflow
 
 - **Bounded briefs:** Scope milestones to at most 2 briefs (Brief 1 for main work; Brief 2 for owner review tweaks and remaining polish), keeping reads targeted to avoid context compaction.
-- **Exploratory spikes (`spike/<slug>`):** For speculative or competing concepts, launch delegates in an isolated `worktree` (`isolation: "worktree"`) with a lightweight spike gate (`check-layout`, `diff`, warm `pytest -q`, local `viewer.html`, key `render`/`snap` views)—zero version bump, zero docs/devlog edits, zero `check_nodev.py`, zero push to `main`. Promote into `main` (full 8-gate G6 + docs + version bump) only after explicit owner approval; on discard, drop the branch/worktree and log a concise learning note in `docs/design-couplings.md` or `docs/backlog.md`.
+- **Exploratory spikes (`spike/<slug>`):** For speculative or competing concepts, launch delegates in an isolated `worktree` (`isolation: "worktree"`) with a lightweight spike gate (`check-layout`, `diff`, warm `pytest -q`, local `viewer.html`, key `render`/`snap` views)—zero version bump, zero docs/devlog edits, zero `check_nodev.py`, zero push to `main`. Promote into `main` (full 8-gate G6 + docs + version bump) only after explicit owner approval; on discard, push the `spike/<slug>` branch to `origin` as a permanent archive, remove only the local worktree, and log a concise learning note in `docs/design-couplings.md` or `docs/backlog.md`.
 - **Targeted reads:** Read only the files needed for the task; never dump the whole repository upfront.
 - **Living records:** Record milestones, measured numbers, deviations, and audit catches in `docs/devlog/` and update `docs/agents/methodology.md` at every release close. Whenever a session produces new quantitative engineering research, STL/physics audits, or architecture trade-offs, record them in a numbered English report under `docs/research/` (with `[F]`/`[C]`/`[E]`/`[M]` tags and linked from `README.md`), not only in chat or devlogs.
 - **Direct engineering pushback:** Never offer false choices when one option is clearly superior or when a proposed feature has poor cost/complexity ROI — state a clear recommendation upfront and tell the owner directly when an idea is bad or unnecessary.
