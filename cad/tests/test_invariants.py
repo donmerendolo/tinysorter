@@ -226,7 +226,7 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
     listed = said(capsys, "inspect", "--list")
     assert len(listed) == len(solids(cfg, *SUBASSEMBLIES)) and set(listed[0]) == {"subassembly", "label", "kind", "mat"}
     plate, = said(capsys, "inspect", "--bbox", "FEEDER_plate")
-    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [565, 505, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
+    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [606, 512, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
     assert [b["label"] for b in said(capsys, "inspect", "--bbox", "bin_L1_[1]", "keepout_p*")] == ["bin_L1_1", "keepout_psu"]
     body, = said(capsys, "inspect", "--bbox", "chute_body", "--frame", "chute")
     assert body["min"][1] == pytest.approx(cfg.mouth[0][1] - cfg.chute_wall, abs=0.01)

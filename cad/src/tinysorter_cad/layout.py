@@ -84,8 +84,14 @@ def _vertical_ball(plan: tuple) -> tuple[float, tuple[float, float]]:
 
     best, step = (-inf, (0.0, 0.0)), 2.0
     for i in range(int((x1 - x0) / 2) + 1):
+        # No circle can clear the mouth by more than its distance to the bounding rectangle.
+        x = x0 + 2 * i
+        if min(x - x0, x1 - x) < best[0]:
+            continue
         for k in range(int((y1 - y0) / 2) + 1):
-            best = max(best, (free(x0 + 2 * i, y0 + 2 * k, best[0]), (x0 + 2 * i, y0 + 2 * k)))
+            y = y0 + 2 * k
+            if min(y - y0, y1 - y) >= best[0]:
+                best = max(best, (free(x, y, best[0]), (x, y)))
     while step > 1e-3:
         near = max((free(best[1][0] + i * step, best[1][1] + k * step), (best[1][0] + i * step, best[1][1] + k * step)) for i in (-1, 0, 1) for k in (-1, 0, 1))
         best, step = (near, step) if near[0] > best[0] else (best, step / 2)
@@ -430,7 +436,9 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
     drum_gaps = {key: hypot(max(x0, -x1, 0), max(y0, -y1, 0)) - cfg.drum_outer_radius
                  for key, (x0, x1, y0, y1, *_) in cfg.corner_keepouts.items() if key != "electronics"}
     across, _, _, reach = cfg.beam_drop(90)
-    cross_gap = min(across - cfg.throat[0] - reach, cfg.chute_far - across - reach, -hole[2] - BEAM[0] / 2, hole[3] - BEAM[0] / 2)
+    # flat_clearance measures yaw relative to the tangent. The crosswise beam stays at 90 degrees in chute coordinates.
+    cross_gap = min(flat_clearance(_plan(cfg), BEAM, -cfg.c4_exit, cfg.beam_across_entry),
+                    across - cfg.throat[0] - reach, cfg.chute_far - across - reach, cfg.half_width(1) - BEAM[0] / 2)
     blocked, to_motor = mouth_blocked(cfg), gap(motor, [cfg.from_chute(*p) for p in cfg.mouth])
     panel_l2 = {yaw: bin_room(cfg, FRAME_5X7, yaw, 2)[0] for yaw in range(0, 91, 5)} if cfg.levels == 3 else {}
 
@@ -438,12 +446,12 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         return [round(v, 2) for v in values]
 
     limits = {
-        "exit_arc_in_opening": {"exit_arc_margin": arc_margin - 10, "exit_arc_over_throat": min(arc[0] - cfg.throat[0], cfg.throat[2] - arc[1])},
-        "ball_drops_from_c4": {"vertical_ball": ball - 110},
-        "beam_enters_flat": {"beam_entry": min(beam) - 5, "beam_entry_across": cross_gap - 3, "beam_yaw_span": high - low - 150},
+        "exit_arc_in_opening": {"exit_arc_margin": arc_margin - 25, "exit_arc_over_throat": min(arc[0] - cfg.throat[0], cfg.throat[2] - arc[1])},
+        "ball_drops_from_c4": {"vertical_ball": ball - 115},
+        "beam_enters_flat": {"beam_entry": min(beam) - 11, "beam_entry_across": cross_gap - 3, "beam_yaw_span": high - low - 150},
         "panel_enters_flat": {"panel_yaw_span": panel_high - panel_low - 150},
         "beam_lies_flat_in_l1": {"beam_bin_spare": spare - 15, "beam_bin_any_yaw": yaws[worst] - 5} | ({"frame_5x7_l2_any_yaw": min(panel_l2.values()) - 4} if panel_l2 else {}),
-        "beam_lands_in_bin_1": {"beam_landing_along": landing[0] - 10, "beam_landing_across": landing[1] - 3, "beam_to_cheek": to_cheek[0] - 20, "beam_to_cheek_across": to_cheek[1] - 3},
+        "beam_lands_in_bin_1": {"beam_landing_along": landing[0] - 13.5, "beam_landing_across": landing[1] - 3, "beam_to_cheek": to_cheek[0] - 40, "beam_to_cheek_across": to_cheek[1] - 3},
         "c4_leaves_the_mouth_free": {"c4_mouth_blocked": 25 - blocked, "c4_motor_to_mouth": to_motor - 5},
         "mouth_is_steep_and_wide": {"mouth_slope": slope - 48, "mouth_area": hole_area - 170},
         "flap_1_is_steep": {"flap_1_rest_slope": cfg.flap_1_rest - 48, "flap_1_open_slope": cfg.flap_1_open - 38},
@@ -462,7 +470,7 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "helix_clears_c3": {"barrel_to_c3_rim": rim - 5},
         "travel": {"c3_travel_min": travel["C3"] - 260, "c3_travel_max": 295 - travel["C3"], "c4_travel_min": travel["C4"] - 240, "c4_travel_max": 270 - travel["C4"]},
         "whole_mm_cuts": {"whole_mm_cuts": -max(abs(length - round(length)) for _, length in cuts)},
-        "footprint": {"footprint_x": 565 - size[0], "footprint_y": 505 - size[1], "plate_height": (515 if cfg.levels == 3 else 375) - cfg.under_plate},
+        "footprint": {"footprint_x": 606 - size[0], "footprint_y": 512 - size[1], "plate_height": (515 if cfg.levels == 3 else 375) - cfg.under_plate},
     }
     # rounded down, so that whatever is under its limit shows; what the last bit of a float is short by does not count
     limits = {k: {name_: floor(v * 100 + 1e-6) / 100 for name_, v in some.items()} for k, some in limits.items()}

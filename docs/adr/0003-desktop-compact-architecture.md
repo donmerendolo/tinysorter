@@ -128,6 +128,15 @@ Executed by **Astra 6.3 (`gpt-6.3-astra`, `reasoningEffort: medium`)** with `+0 
 3. **Upright `−X` rear-left PSU:** unmodified certified `24 V 120 W` PSU (`35 × 67 × 197 mm` incl. plugs, `psu_cuts == 0`) mounts upright on the `−X` frame wall (`z = 30–227 mm`, `5.0 mm` off `post_2`, **`53.24 mm`** off drum vs `29.76 mm`), routing AC out at desk level and only one thin `24 V` DC lead up the `−X` post.
 4. **Upper homing sensor & passive lower half:** `index_sensor` hangs downward from `upper_mount` inside `r <= 36 mm` (`8.44 mm` clear of `bin_L1_1`, `53.0 mm` above `shelf`), reading a square-keyed `top_journal` finger (`FLAG_R = 29.5 mm`, **`60°`** index pulse unchanged). `LOWER_MOUNT` shrinks symmetrically to `(−28, 28, 28)` — leaving zero wiring on the lower bearing housing.
 
+## v0.28 optimal `−90°` radial `C4` & throat-centered discharge addendum (2026-12-31)
+
+Executed by **Astra 6.3 (`gpt-6.3-astra`, `reasoningEffort: medium`)** at `+0 mm` height (`815.4 / 678.4 mm`, `under_plate = 511 / 374 mm`):
+
+1. **Throat-centered `−90°` radial `C4`:** `c4_at = (231.0, 129.5)`, `c4_exit = −90.0°` (`0.16 mm` from throat midpoint, `7 mm` past `hinge_1`, **`0°` exit skew** cutting `1×15` lateral footprint `38.6 → 8.0 mm`). Keeping `mouth_support = 10.0 mm` yields `21.4%` blockage, `Ø125.66 mm` vertical drop, **`29.17 mm`** exit-arc margin (`+68%`), **`13.40 mm`** throat margin (`2.5×`), **`14.64 mm`** radial landing, and **`43.51 mm`** cheek clearance.
+2. **Minimal frame growth & re-optimized top deck:** `c3_bearing = 178°`, `helical_heading = 102°`, `MOTOR_SPOTS["C4"] = (141.4, 253.0, 253.0)` (`40.0 mm` below `C3_stator`, `16.5 mm` from `c3_column_1`) keep **`C3 / C4` travel at `260.79° / 268.0°`**, `barrel_to_c3_rim = 7.09 mm`, `electronics_to_helix = 60.14 mm`, and `psu_to_drum = 57.81 mm` inside **`606 × 512 mm`** (`+41 × +7 mm`; `566 / 472 mm` beams, `278 / 328 × 512 mm` halves, **`<= 328 × 256 mm`** hobby quarters).
+3. **Honest crosswise `−Y` flare drop:** `beam_drop(90)` now follows the real path entering beside `C4`'s rotor at `y = −35.67 mm` (`3.07 mm` tightest clearance), sliding down the `48.2°` `−Y` flare into the throat, and passing full OCCT sweep verification into Bin 1.
+4. **Next geometric opportunity:** `plate_border = 62.0 mm` and `chute_to_frame_x = 59.0 mm` leave a large empty `(+X, −Y)` corner — a candidate for a non-cuboid `v0.29` frame trim with zero extra posts and straight `90°` cuts.
+
 ## Conditions to move to `Accepted`
 
 1. CAD `v0.18` generates, checks, and renders both `desktop_2lvl` and `desktop_3lvl` presets cleanly (`bom.py` re-audited with realistic unit/pack pricing).

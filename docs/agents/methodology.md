@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-31, CAD v0.27 (Phase 1 schematic — widened `84/60 mm` lower chute, top-deck `(−X, −Y)` electronics, upright `−X` side PSU, upper homing sensor & first clean Astra 6.3 `medium` run).
+Living document. Last updated: 2026-12-31, CAD v0.28 (Phase 1 schematic — optimal `−90°` radial `C4` centered over throat, honest crosswise `−Y` flare drop & second clean Astra 6.3 `medium` run).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -222,6 +222,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **Radial `+Y` `C4`, asymmetric `600 × 525 mm` frame with `+Y` bay, raised fronts & drop-cone payload (`v0.25`, [Devlog 025](../devlog/025-cad-v025-radial-c4-asymmetric-frame-raised-fronts-and-drop-cone-payload.md)).** Elongating only `+Y` (`frame_y = (−240, 285)`) moved PSU/electronics/wiring onto `+Y` (`245.0 / 241.6 mm` tipping), moving `C4` to `+Y` (`−78°`, `chute_angle = −4°`) turned `1×15` ejection nose-first radial (`4.76 → 10.51 mm` landing, `~1.4 → 21.94 mm` cheek clearance, `20.7%` blockage, `258°` `C4` travel), raising `front_height` to `50/50/50` / `54/54 mm` reclaimed dead bin air inside the `220 mm` `chute_lower` ceiling (`215.5 mm`), `bins.py:payload()` became a 3D drop-zone cone (`0.68 / 0.48 / 0.36 L` & `0.73 / 0.39 L`), and Kaizen `#2` (`beam_to_cheek_mm`) landed in `check-layout` (`72 passed`, **`9.08 s`** median warm solo, `0` warnings, byte-exact `no-dev`).
 - **Aligned `0°` chute, compact `565 × 505 mm` frame, under-`C3` `C4_nema17`, dead-corner PSU & first Astra 6.3 run (`v0.26`, [Devlog 026](../devlog/026-cad-v026-aligned-zero-deg-chute-compact-frame-dead-corner-psu-and-astra-executor.md)).** Astra 6.3 (`gpt-6.3-astra`) shrank the frame **`−9.4%`** (`565 × 505 × 815.4 / 678.4 mm`, `42 / 48 mm` fronts), tucked `C4_nema17` under `C3`'s rim (`+240°`, `40.0 mm` below `C3_stator`, `16.5 mm` from `c3_column_1`), flared only `−X`/`−Y` with a `10.0 mm` `mouth_support` strip (`277.1 cm²`, `19.1%` blockage, `Ø132.41 mm` drop, `12.34 mm` radial landing, `32.72 mm` cheek clearance), packed PSU/electronics into two rows in `(−X, +Y)`, set `reduction = 5.18` (`4.18× / 5.39×` margin), and sped up warm solo `pytest` to **`7.31 s`** median (`72 passed`, `0` warnings, byte-exact `no-dev`). Launched at `xhigh`, it hit ChatGPT Plus quota right before final sequential gates — orchestrator completed G6 directly and codified the `medium` / `high` default rule in `AGENTS.md`.
 - **Widened `84/60 mm` lower chute, top-deck electronics, upright `−X` PSU & upper homing (`v0.27`, [Devlog 027](../devlog/027-cad-v027-wider-lower-chute-top-deck-electronics-side-psu-and-upper-homing.md)).** First clean Astra 6.3 **`medium`** run (`~14 min`, zero quota hit, all 8 gates green): widened `chute_middle` `70 → 84 mm` and `chute_lower` `50 → 60 mm` (`+20%` each, `+0 mm` height/footprint, `7.37 / 6.22 mm` lip slack & `4.37 / 4.00 mm` `15 mm` inward), moved `keepout_electronics` onto `(−X, −Y)` top deck (`120 × 210 × 58 mm`, `1.46 L`, `41.1 mm` clear of helix + cradle) with a `24 × 16 mm` grommet (`60.83 mm` off drum), mounted unmodified `keepout_psu` upright on `−X` rear-left (`53.24 mm` off drum), and moved `index_sensor` + flag up onto `upper_mount` / `top_journal` (`8.44 mm` to `bin_L1_1`, `60°` pulse kept, passive lower mount). Independent G6 verified **`7.61 s`** median warm solo (`72 passed`, `0` warnings, byte-exact `no-dev`).
+- **Optimal `−90°` radial `C4` centered over throat & honest crosswise flare drop (`v0.28`, [Devlog 028](../devlog/028-cad-v028-optimal-minus90-radial-c4-throat-centered-and-crosswise-flare-drop.md)).** Second clean Astra 6.3 **`medium`** run (`~13 min`, zero quota hit, all 8 gates green): moved `C4` to `(231.0, 129.5) @ −90°` (`0°` skew, `8.0 mm` lateral `1×15` footprint, `29.17 mm` arc margin, `13.40 mm` throat margin, `14.64 mm` landing, `43.51 mm` cheek room, `C3/C4 = 260.79° / 268.0°`) inside `606 × 512 mm` (`+0 mm` height), replaced obsolete side-entry `beam_drop(90)` with the real `−Y` flare path (`3.07 mm` tightest entry clearance), and tightened 5 `layout.py` limits. Independent G6 verified **`8.28 s`** median warm solo (`72 passed`, `0` warnings, byte-exact `no-dev`).
 
 ### Executor catches (caught pre-commit)
 
@@ -275,6 +276,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | `landing` probe lift (`12 mm`) hit new margin headroom; discrete `5°` `bin_room` check left gaps (`v0.26` Astra 6.3) | Parity & worst-angle review | Raised lift `12 → 16 mm`, added continuous sub-degree `bin_room` arc-travel proof and `beam_entry_across` check |
 | Tilted-face AABB expansion slowed `clearance_to_faces` (`v0.26` Astra 6.3) | Warm `pytest` profiling | Added exact `Bnd_OBB` prefilter expanded by `search / 2` + `@cached_property` (`9.08 → 7.31 s` median) |
 | Legacy `L2 → L3` transition at `hinge(2)[1] - TONGUE - 1` pinched widened `84 mm` Level-2 lip (`v0.27` Astra 6.3 · `medium`) | Delivery-width & CAD vertex check | Moved transition down to `lip(2)[1] - lip_edge - 1.5` keeping full `84 mm` lip at `48.2°` (`207.5 mm` lower half) |
+| Initial `v0.28` edits pushed warm `pytest` over `10 s` (`v0.28` Astra 6.3 · `medium`) | Solo warm benchmark | Batched cheek rays, reused column probe, added bounding-rect pruning in `_vertical_ball` and `chute_angle == 0` fast path (`8.28 s` median, zero checks weakened) |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -325,6 +327,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Proposing placing electronics along the elongated `+Y` wall beside `C4` (`v0.25`) | Replaced symmetric `Y` waste with an asymmetric `600 × 525 mm` envelope (`−40 mm` shorter in `X`, `+31 mm` tipping margin) |
 | Locking sorting target to **shapes only (`part_ref`)**, picking `Ø430 mm`, giving Astra 6.3 open freedom, and catching `xhigh` effort (`v0.26`) | Eliminated color/family noise, unlocked the `565 × 505 mm` aligned-`0°` redesign, and set sustainable ChatGPT Plus effort defaults |
 | Spotting legacy `70/50 mm` chute widths on `Ø430 mm` (`detail_chute` screenshot) and proposing top-deck electronics + upper homing + `−X` side PSU (`v0.27`) | Widened L2/L3 outlets `+20%` at `+0 mm` height/footprint and left the lower half 100% passive with zero wiring |
+| Sketching the unconstrained optimal `C4` pose relative to the chute (`v0.28`) | Eliminated `15°` `1×15` exit skew (`38.6 → 8.0 mm` lateral footprint), `+68%` arc margin, `2.5×` throat margin, and surfaced the `(+X, −Y)` non-cuboid trim opportunity |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -393,10 +396,10 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 55 |
+| Executor errors caught pre-commit | 7 | 7 | 56 |
 | Orchestrator G6 catches fixed pre-push | 2 | 3 | 17 |
 | Previously published errors found later | 4 | — | 2 |
-| Human-only interventions | 2 | 5 | 70 |
+| Human-only interventions | 2 | 5 | 71 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

@@ -44,7 +44,7 @@ LAMP = (178.0, 208.0)  # both ends of the camera ring, over the base of a channe
 # for C4 that is partly over the mouth of the chute. So C4 keeps that radius, and with it the stock pinion, idler and output gear, but has its
 # motor between the channels, under the rim of C3. That of C3 hangs between the columns, within 80 mm of the axis, from its underside down
 STOCK_MOTOR = 141.4, -46.6
-MOTOR_SPOTS = {"C3": (55.0, 180.0, 0.0), "C4": (STOCK_MOTOR[0], 240.0, 240.0)}
+MOTOR_SPOTS = {"C3": (55.0, 180.0, 0.0), "C4": (STOCK_MOTOR[0], 253.0, 253.0)}
 MASTS, MAST_RADIUS, MAST_POST_RADIUS = {"C3": 180.0, "C4": 120.0}, 127.0, 7.0  # bearing, offset from channel centre and radius of each camera mast
 
 # Barrel of the mini helix: length, bore, outside, and the cylinder round the tips of its gear ring
@@ -109,8 +109,8 @@ class SorterConfig:
     # Frame
     ext: float = 20.0
     feet: float = 10.0  # air left under the frame for feet, which are not modelled
-    frame_x: tuple[float, float] = (-240.0, 325.0)  # both outer faces along X
-    frame_y: tuple[float, float] = (-240.0, 265.0)  # C4 sets both positive edges, the drum sets the other two
+    frame_x: tuple[float, float] = (-240.0, 366.0)  # both outer faces along X
+    frame_y: tuple[float, float] = (-240.0, 272.0)  # C4 and C3 set the positive edges, the drum sets the other two
     gantry: float = 38.0  # x of the centre lines of the pair that carries motor and upper bearing; the feeder plate can be cut in two over one of them
     feeder_plate_thickness: float = 6.0
 
@@ -140,13 +140,13 @@ class SorterConfig:
     channel_od: float = 240.0
     channel_height: float = 69.0
     c3_drop: float = 80.0  # underside of C3 over the feeder plate: 100 if long beams hang on the rim
-    c4_at: tuple[float, float] = (189.5, 129.5)  # axis of C4 beside the mouth at +Y, in the frame of the chute
-    c4_exit: float = -75.0  # clockwise, so a long piece leaves nose first towards the axis of the drum
-    c3_bearing: float = 180.0  # from C4 to C3, in the machine
+    c4_at: tuple[float, float] = (231.0, 129.5)  # axis of C4 beside the mouth at +Y, in the frame of the chute
+    c4_exit: float = -90.0  # clockwise, so a long piece leaves nose first towards the axis of the drum
+    c3_bearing: float = 178.0  # from C4 to C3, in the machine
 
     # Mini helical, in the frame of C3 turned to `heading`: tilt, height of the lip over the plate, its radius from the axis of C3
     # and its offset beside that axis. Found by a search for the most room between C3, C4, their lamps, the mouth of the chute and the edges of the plate
-    helical_heading: float = 109.0
+    helical_heading: float = 102.0
     helical_tilt: float = 30.0
     helical_lip_z: float = 172.0  # at the 80 mm drop; it goes up with C3
     helical_lip_radius: float = 101.5
@@ -367,14 +367,17 @@ class SorterConfig:
         """The two worst ways into bin 1 for a flat 1 x 15 beam, turned from the middle of the bin: along the tangent at the exit of C4, and square across."""
         return self.c4_exit - 90, 90.0
 
+    @property
+    def beam_across_entry(self) -> tuple[float, float]:
+        """Centre the crosswise beam between the -Y opening edge and the rotor, inside the stator exit."""
+        cx, cy = self.c4_at
+        return cx, (self.mouth[0][1] + cy - RIM) / 2
+
     def beam_drop(self, turn: float) -> tuple[float, float, float, float]:
-        """Of a flat beam, in the frame of the chute, that is never turned on its way to bin 1: x of its middle where it falls beside C4, and where it has slid just
-        over the lip and falls into the bin; its y all the way; and how far its corners reach out from its middle in X. The one that lies square across, as if it
-        had tumbled, falls down the middle of the chute, just clear of the stator with its nearer end."""
-        (long, wide, _), a, (cx, cy) = BEAM, radians(turn), self.c4_at
+        """Entry X, landing X, Y after the flare and half-span in X. Neither beam turns during descent."""
+        (long, wide, _), a = BEAM, radians(turn)
         out = (long * abs(cos(a)) + wide * abs(sin(a))) / 2
-        aside = cx + sqrt((self.channel_od / 2 + 0.5) ** 2 - max(0.0, abs(cy) - long / 2) ** 2) + wide / 2
-        x, y = self.beam_entry if turn == self.beam_turns[0] else (aside, 0.0)
+        x, y = self.beam_entry if turn == self.beam_turns[0] else (self.beam_across_entry[0], 0.0)
         return x, self.lip(1)[0] - out - 1.0, y, out
 
     @property

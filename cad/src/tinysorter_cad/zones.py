@@ -90,7 +90,7 @@ def beam_at(cfg: SorterConfig, x: float, z: float, turn: float = 0.0, y: float =
 
 def beam_drop(cfg: SorterConfig, turn: float, step: float = 8.0) -> list[Vector]:
     """Middle of the underside of a flat 1 x 15 beam, in the frame of the chute, on its way from beside the rotor of C4 to the floor of bin 1. It is never turned:
-    straight down on the open flap 1, inwards down that and the ramp with its outermost corner, over the lip, and straight down into the bin. `turn` is one of
+    down through the mouth (along the -Y flare if crosswise) onto open flap 1, inwards down that and the ramp with its outermost corner, over the lip, and straight down into the bin. `turn` is one of
     `cfg.beam_turns`."""
     a, r, (hx, hz), (x, over, y, out) = radians(cfg.flap_1_open), cfg.flap_barrel, cfg.hinge(1), cfg.beam_drop(turn)
 
@@ -98,7 +98,15 @@ def beam_drop(cfg: SorterConfig, turn: float, step: float = 8.0) -> list[Vector]
         return max(hz + r / cos(a) + (at + out - hx) * tan(a), cfg.ramp_z(1, at + out)) + PLAY
 
     slide = [Vector(at, y, lies(at)) for at in (x, hx - out - r * sin(a), over) if at <= x]  # it may come down on the ramp already
-    return _resample([Vector(x, y, cfg.feeder_plate_top + 20), *slide, Vector(over, y, cfg.level_z(1) + cfg.cardboard + PLAY)], step)
+    entry_y = cfg.beam_across_entry[1] if turn == 90 else y
+    approach = [Vector(x, entry_y, cfg.feeder_plate_top + 20)]
+    if turn == 90:
+        # Clear the rotor with the top face, follow the flare, then centre below the throat.
+        start = cfg.feeder_plate_top - BEAM[2] - PLAY
+        throat = cfg.throat[1]
+        approach.extend([Vector(x, entry_y, start), Vector(x, entry_y + (start - throat) / cfg.funnel, throat),
+                         Vector(x, y, cfg.throat[3])])
+    return _resample([*approach, *slide, Vector(over, y, cfg.level_z(1) + cfg.cardboard + PLAY)], step)
 
 
 def build_probes(cfg: SorterConfig) -> Compound:
