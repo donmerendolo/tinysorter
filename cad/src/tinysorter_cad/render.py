@@ -225,7 +225,7 @@ def overview(name: str, path: Path) -> Path:
                                        (side, views[2], f"keepout_servo_{cfg.levels - 1}", (0, 0, 10), (190, 60)), (iso, views[0], "keepout_bin_pullout", (pull.X / 2, 20 - pull.Y / 2, 0), (190, 110)),
                                        (side, views[2], "keepout_psu", (0, -10, -88), (190, 950))):
         callout(image, v, tuple(boxes[label].center() + Vector(*shift)), label, at)
-    tiles = [("Isometric, flap 1 open, with the keep-outs", iso), ("Front (from +Y): electronics bay before the drum, chute left", front), ("Side (from +X): chute before the drum, electronics bay right", side), ("Top", top)]
+    tiles = [("Isometric, flap 1 open, with the keep-outs", iso), ("Front from +Y, electronics at right and chute at left", front), ("Side from +X, chute in front of drum", side), ("Top", top)]
     return sheet(f"tinysorter {name}: {cfg.levels} levels, {cfg.bin_count} bins  (mm)", tiles, path)
 
 
@@ -260,11 +260,11 @@ def detail_chute(name: str, path: Path) -> Path:
     tiles.append(("One smooth body, with the space of the fixed servos", outside))
 
     top, low = cfg.feeder_plate_top, cfg.level_z(1) + cfg.front_height(1) + 20
-    v = View((sum(bounds(cfg.mouth)[:2]) / 2, 0, 0), 90, 89.9, 215)
+    near_, far, low_y, high_y = bounds(cfg.mouth)
+    v = View(((near_ + far) / 2, (low_y + high_y) / 2, 0), 90, 89.9, 230)
     plan, = shoot([*near(solids, "feeder_plate", "C4_stator", "C4_rotor", "flap_panel_1"), *near(solids, "probe_c4", "probe_beam_1x15_entry")], [v])
-    near_, far, _, half = bounds(cfg.mouth)
-    dimension(plan, v, (near_, half, top), (far, half, top), f"{far - near_:.0f}", (0, 45))
-    dimension(plan, v, (far, -half, top), (far, half, top), f"{2 * half:.0f}", (-65, 0))
+    dimension(plan, v, (near_, high_y, top), (far, high_y, top), f"{far - near_:.1f}", (0, 45))
+    dimension(plan, v, (far, low_y, top), (far, high_y, top), f"{high_y - low_y:.1f}", (-65, 0))
     ball, (bx, by) = vertical_ball(cfg)
     draw, edge = ImageDraw.Draw(plan), [v.pixel((*p, top)) for p in cfg.mouth]
     draw.line([*edge, edge[0]], fill=INK, width=3)
@@ -303,7 +303,7 @@ def detail_feeder(path: Path) -> Path:
     callout(all_, v1, tuple(c4 + Vector(0, 119, 40)), "C4, on the plate", (850, 930))
     callout(all_, v1, tuple(c3 + Vector(0, 119, 30)), f"C3, {cfg.c3_drop:.0f} higher", (1040, 180))
     dimension(above, v2, tuple(c3), tuple(c4), f"{(Vector(c3.X, c3.Y) - Vector(c4.X, c4.Y)).length:.1f}")
-    callout(above, v2, (*cfg.from_chute(cfg.chute_far - 30, -40), top), f"C4 drops into the chute,\nturned by {cfg.chute_angle:g}\u00b0", (250, 130))
+    callout(above, v2, (*cfg.from_chute(cfg.chute_far - 30, -40), top), "C4 drops into the\naligned chute", (250, 130))
 
     half = here * box(-600, 300, cfg.helical_lip_side, 400, -10, 420)  # cut along the barrel
     v = View(at(0, 0, mini.LENGTH / 2), turn - 90, 0, 330)

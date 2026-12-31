@@ -1527,7 +1527,7 @@ wheels = [
 
 [[package]]
 name = "tinysorter-cad"
-version = "0.25.0"
+version = "0.26.0"
 source = { editable = "." }
 dependencies = [
     { name = "build123d" },

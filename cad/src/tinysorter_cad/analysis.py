@@ -544,11 +544,20 @@ def clearance_to_faces(solids, target_face_boxes, search: float = 40.0) -> float
     comp_a, comp_b = TopoDS_Compound(), TopoDS_Compound()
     builder.MakeCompound(comp_a)
     builder.MakeCompound(comp_b)
-    near_t = {}
+    # A tilted lip or cheek can span much of a bin's axis-aligned box. Boxes expanded by half the search distance
+    # in every local direction must meet if the faces are close enough. Keep the OCCT distance on all remaining faces.
+    near_t, targets = {}, {}
     for s, box_s in boxed:
         some = [(f, fb) for f, fb in target_face_boxes if not _apart(fb, box_s, search)]
         for g, box_g in _boxes(s.faces()) if some else ():
-            touched = [f for f, fb in some if not _apart(fb, box_g, search)]
+            close = [f for f, fb in some if not _apart(fb, box_g, search)]
+            if not close:
+                continue
+            expanded = _tight(g, search / 2)
+            for f in close:
+                if id(f) not in targets:
+                    targets[id(f)] = _tight(f, search / 2)
+            touched = [f for f in close if not expanded.IsOut(targets[id(f)])]
             if touched:
                 builder.Add(comp_a, g.wrapped)
                 near_t.update((id(f), f) for f in touched)

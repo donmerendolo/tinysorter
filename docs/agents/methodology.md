@@ -1,6 +1,6 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-29, CAD v0.25 (Phase 1 schematic — radial +Y C4, asymmetric 600×525 mm frame with +Y electronics bay, raised 50/54 mm fronts, honest drop-cone payload & beam-to-cheek metric).
+Living document. Last updated: 2026-12-31, CAD v0.26 (Phase 1 schematic — aligned `0°` chute, compact `565×505 mm` frame, under-`C3` `C4_nema17`, asymmetric `277.1 cm²` mouth, dead-corner PSU/electronics & first Astra 6.3 executor run).
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 
@@ -12,7 +12,7 @@ Ground rule: a claim does not hold because it sounds convincing. It has to survi
 |---|---|---|---|
 | Owner | Human | Pitches ideas, sets scope, exports CAD, buys, prints, builds and tests | Delegate safety or spending decisions |
 | Orchestrator | Orchestrator (Neon) | Turns ideas into bounded briefs, audits outputs and publishes *(plus authorized direct translation handoff at end of Session 2)* | Publish unaudited work or silently swap delegate models |
-| Executor | Claude Opus 5.6 | Reads files, calculates, drafts and commits locally | Publish, modify reference material or spawn sub-agents |
+| Executor | Claude Opus 5.6 (`v0.1–v0.25`); Astra 6.3 / `gpt-6.3-astra` (`v0.26+`, default `medium` effort) | Reads files, calculates, drafts and commits locally | Publish, modify reference material or spawn sub-agents |
 
 Separating orchestrator and executor is deliberate: the agent checking the work is not the one who produced it.
 
@@ -220,6 +220,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 - **`6 × 60°` Level 1, vertical single-step back wall & honest `1×15` verification (`v0.23`, [Devlog 023](../devlog/023-cad-v023-6bin-l1-vertical-back-chute-and-1x15-proof.md)).** After owner visual audit caught `v0.22`'s favorable-only radial `1×15` probe (while `C4` exits tangentially at `68.5°–89.5°` into a `0 mm²` dead zone inside `8 × 45°` bins), switched Level 1 to **`6 × 60°`** (`3` facets, `34 / 22` total bins, `0.558 / 0.632 L` payload), widened `chute_entry` to `145 mm` (`80 mm` `flap_1`, `48°/40°`, `92°` swing), and straightened the outer back wall to **vertical (`0°`) with one clean `12.72 mm` step** (`+10 / +9 mm` height to `768 / 651 mm`, `500 × 395 mm` kept, `129 × 145 mm` / `186.7 cm²` mouth, `Ø79.13 mm` vertical ball, `212°` `C4` travel). Flat `1×15` now fits Bin 1 at **every `0°–90°` angle (`8.11 mm` least room)**, drops continuously without turning (`3.97 / 6.1 mm` exit tangent / crosswise), and widens L1 cheek slack to **`1.62°`**. All 8 gates + `check_nodev.py` byte-exact passed (`71 passed in 9.28–9.75 s` warm solo post-fix, `0` warnings).
 - **Spacious `620 × 480 mm` / `Ø430 mm` drum, `8 × 45°` L1, `0`-step flat vertical back wall & V2 motor fix (`v0.24`, [Devlog 024](../devlog/024-cad-v024-spacious-620x480-430mm-drum-8x45-l1-and-flat-back-chute.md)).** Expanding to `620 × 480 mm` / `Ø430 mm` restored `8 × 45°` L1 (`36 / 24` bins, `6.05 mm` min room, `5×7` in L2), flattened the outer wall to `0°` (`0 mm` step), pulled `C4` off the mouth (`22.8%` blockage, `Ø121.3 mm` drop, `180° / 180°` yaw spans, `290° / 245°` travel), and replaced stale `v0.8` `MOTOR_SPOTS` after STL slicing exposed V2's `−46.6°` skirt cutout (`72 passed`, `7.83 s` median warm solo, `0` warnings).
 - **Radial `+Y` `C4`, asymmetric `600 × 525 mm` frame with `+Y` bay, raised fronts & drop-cone payload (`v0.25`, [Devlog 025](../devlog/025-cad-v025-radial-c4-asymmetric-frame-raised-fronts-and-drop-cone-payload.md)).** Elongating only `+Y` (`frame_y = (−240, 285)`) moved PSU/electronics/wiring onto `+Y` (`245.0 / 241.6 mm` tipping), moving `C4` to `+Y` (`−78°`, `chute_angle = −4°`) turned `1×15` ejection nose-first radial (`4.76 → 10.51 mm` landing, `~1.4 → 21.94 mm` cheek clearance, `20.7%` blockage, `258°` `C4` travel), raising `front_height` to `50/50/50` / `54/54 mm` reclaimed dead bin air inside the `220 mm` `chute_lower` ceiling (`215.5 mm`), `bins.py:payload()` became a 3D drop-zone cone (`0.68 / 0.48 / 0.36 L` & `0.73 / 0.39 L`), and Kaizen `#2` (`beam_to_cheek_mm`) landed in `check-layout` (`72 passed`, **`9.08 s`** median warm solo, `0` warnings, byte-exact `no-dev`).
+- **Aligned `0°` chute, compact `565 × 505 mm` frame, under-`C3` `C4_nema17`, dead-corner PSU & first Astra 6.3 run (`v0.26`, [Devlog 026](../devlog/026-cad-v026-aligned-zero-deg-chute-compact-frame-dead-corner-psu-and-astra-executor.md)).** Astra 6.3 (`gpt-6.3-astra`) shrank the frame **`−9.4%`** (`565 × 505 × 815.4 / 678.4 mm`, `42 / 48 mm` fronts), tucked `C4_nema17` under `C3`'s rim (`+240°`, `40.0 mm` below `C3_stator`, `16.5 mm` from `c3_column_1`), flared only `−X`/`−Y` with a `10.0 mm` `mouth_support` strip (`277.1 cm²`, `19.1%` blockage, `Ø132.41 mm` drop, `12.34 mm` radial landing, `32.72 mm` cheek clearance), packed PSU/electronics into two rows in `(−X, +Y)`, set `reduction = 5.18` (`4.18× / 5.39×` margin), and sped up warm solo `pytest` to **`7.31 s`** median (`72 passed`, `0` warnings, byte-exact `no-dev`). Launched at `xhigh`, it hit ChatGPT Plus quota right before final sequential gates — orchestrator completed G6 directly and codified the `medium` / `high` default rule in `AGENTS.md`.
 
 ### Executor catches (caught pre-commit)
 
@@ -269,6 +270,9 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Two `check-layout` distances assumed positive `chute_angle` (`v0.25` Brief 1) | Negative `chute_angle = −4°` verification | Made `plate_edges` / `chute_to_frame_x` sign-safe for both `+` and `−` `chute_angle` |
 | `helical_heading = 120°` put helix cradle over chute mouth (`v0.25` Brief 1) | Pose sweep & hole-clearance test | Shifted `helical_heading` to `108°` (`8.2 mm` clear) and added explicit hole-clearance assertion |
 | `0.09 mm` sliver edge at Level-1 lip funnel transition (`v0.25` Brief 1) | B-rep cleanliness check | Started funnel narrowing `1 mm` lower (`lip(1)[1] - lip_edge - 1.5`) |
+| `masts_to_edge` checked mast centerline instead of outer surface (`v0.26` Astra 6.3) | Layout/CAD parity audit | Exported `MAST_POST_RADIUS = 7.0` and deducted it in `check-layout` (`18.51 mm`) |
+| `landing` probe lift (`12 mm`) hit new margin headroom; discrete `5°` `bin_room` check left gaps (`v0.26` Astra 6.3) | Parity & worst-angle review | Raised lift `12 → 16 mm`, added continuous sub-degree `bin_room` arc-travel proof and `beam_entry_across` check |
+| Tilted-face AABB expansion slowed `clearance_to_faces` (`v0.26` Astra 6.3) | Warm `pytest` profiling | Added exact `Bnd_OBB` prefilter expanded by `search / 2` + `@cached_property` (`9.08 → 7.31 s` median) |
 
 ### Orchestrator G6 audit catches (Session 3)
 
@@ -290,6 +294,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Unquoted `--view -90,0 --section 100,300,0,200,0,480` failed on Windows PowerShell (`pwsh` joins comma literals as space-separated args `"-90 0"`) (`v0.20` Brief 2) | G6 CLI smoke test in `pwsh` | Accepted both comma and whitespace separators in `cli._numbers()`, normalized `view` display label, added unit test, and quoted examples in `cad/README.md` |
 | **Orchestrator blind spot — Brief 1 `+Y` cantilever (`v0.21`)** | Owner mobile screenshot (`1000190917.png`) after Brief 1 shipped | Orchestrator both over-prescribed *"keep the `480 mm` cantilevered `+Y` `top_beam`"* AND missed the wasted corner plywood in G6 visual review. Fixed in Brief 2 (`293 mm` `+Y` beams, zero cantilever, `127.5 cm²` corner mouth, `Ø68.3 mm` drop) and codified as Methodology v2 Rule 11 |
 | `flat()` built fresh B-rep `Box` `TShape`s per call pushing warm solo `pytest` to `10.7–11.2 s` (`v0.23`) | Independent G6 solo Gate 4 timing run | Added `@lru_cache` `_flat_base(size)` + batched `an.interferences(placed, [tray])` in `test_project.py` (removed unused `Rot`), restoring `9.28–9.75 s` solo with zero dropped checks |
+| **Astra 6.3 launched at `xhigh`, hitting ChatGPT Plus quota before final gates (`v0.26`)** | Delegate failure notice after all 12 `cad/` files & 7 sheets finished | Orchestrator ran full diff audit + all 8 G6 gates independently (`7.31 s` warm median, byte-exact `no-dev`) without re-burning quota, and codified `medium` default / `high` architecture / never `xhigh` unasked in `AGENTS.md` §4 |
 
 ### Limits: what required a human
 
@@ -316,6 +321,7 @@ Rather than trusting a script exit code or a pretty render alone, every CAD chan
 | Questioning whether `6 × 60°` neglected intermediate parts, challenging artificial `C4` motor spots, and authorizing spacious `620 × 480 mm` / `Ø430 mm` scaling (`v0.24`) | Triggered the V2 drive STL audit that caught stale `v0.8` placeholders and ended `0–1.6 mm` packaging contention |
 | Spotting wasted space above low bin fronts & proposing radial `+Y` `C4` ejection (`v0.25`) | Turned `1×15` beam entry from sideways (`4.76 mm`, `~1.4 mm` cheek gap) into nose-first radial (`10.51 mm`, `21.94 mm` cheek gap) and reclaimed `+59–63%` flat usable fill |
 | Proposing placing electronics along the elongated `+Y` wall beside `C4` (`v0.25`) | Replaced symmetric `Y` waste with an asymmetric `600 × 525 mm` envelope (`−40 mm` shorter in `X`, `+31 mm` tipping margin) |
+| Locking sorting target to **shapes only (`part_ref`)**, picking `Ø430 mm`, giving Astra 6.3 open freedom, and catching `xhigh` effort (`v0.26`) | Eliminated color/family noise, unlocked the `565 × 505 mm` aligned-`0°` redesign, and set sustainable ChatGPT Plus effort defaults |
 
 ### Retrospective: where Opus `v0.12` spent 104 minutes (and what the tests caught vs missed)
 
@@ -384,10 +390,10 @@ Owner reflections after closing `v0.19` revealed a deeper failure mode than slow
 | Metric | Session 1 | Session 2 | Session 3 |
 |---|---:|---:|---:|
 | Corrections to the brief | 9 | 8 | 2 |
-| Executor errors caught pre-commit | 7 | 7 | 51 |
-| Orchestrator G6 catches fixed pre-push | 2 | 3 | 16 |
+| Executor errors caught pre-commit | 7 | 7 | 54 |
+| Orchestrator G6 catches fixed pre-push | 2 | 3 | 17 |
 | Previously published errors found later | 4 | — | 2 |
-| Human-only interventions | 2 | 5 | 64 |
+| Human-only interventions | 2 | 5 | 68 |
 | Claims verified on a physical prototype | 0 | 0 | 0 |
 
 The bottom row matters most. While it reads zero, the entire design remains a hypothesis.

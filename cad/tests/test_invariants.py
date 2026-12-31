@@ -186,6 +186,10 @@ def test_clash_details_and_clearance_between():
     corner = an.clearance_between([a], [away])
     assert corner["distance_mm"] == 5.0 and corner["point_a"][:2] == [10, 10] and corner["point_b"][:2] == [13, 14]
     assert all(an.clearance_between([a], [s])["distance_mm"] == 0 for s in (flush, clash, inner))  # `inner` lies inside, away from every face
+    # Axis-aligned boxes overlap. The oriented prefilter must retain the faces just inside the search distance.
+    tilt = Location((0, 0, 0), (0, 0, 37))
+    parallel = box(13.9, 24, 0, 10, 0, 10).moved(tilt)
+    assert an.clearance_to_faces([a.moved(tilt)], an._boxes(parallel.faces()), 3.95) == pytest.approx(3.9)
     assert a.parent is tree and flush.parent is tree
     for empty in (([], [a]), ([a], [])):
         with pytest.raises(ValueError):
@@ -211,10 +215,11 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
     listed = said(capsys, "inspect", "--list")
     assert len(listed) == len(solids(cfg, *SUBASSEMBLIES)) and set(listed[0]) == {"subassembly", "label", "kind", "mat"}
     plate, = said(capsys, "inspect", "--bbox", "FEEDER_plate")
-    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [600, 525, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
+    assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [565, 505, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
     assert [b["label"] for b in said(capsys, "inspect", "--bbox", "bin_L1_[1]", "keepout_p*")] == ["bin_L1_1", "keepout_psu"]
     body, = said(capsys, "inspect", "--bbox", "chute_body", "--frame", "chute")
-    assert body["min"][1] == -body["max"][1]  # in its own frame it is symmetric
+    assert body["min"][1] == pytest.approx(cfg.mouth[0][1] - cfg.chute_wall, abs=0.01)
+    assert body["max"][1] == cfg.half_width(1) + cfg.chute_wall
     gap = said(capsys, "inspect", "--clearance", "keepout_psu", "drum", "--frame", "chute")
     assert gap["a"] == "keepout_psu" and gap["distance_mm"] >= 18
     assert gap["distance_mm"] == pytest.approx(hypot(*(p - q for p, q in zip(gap["point_a"], gap["point_b"]))), abs=0.03)

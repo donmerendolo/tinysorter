@@ -3,7 +3,9 @@
 In plan its inner face stands on x = `chute_near`. Everything is drawn in the frame of the chute, which the machine turns by `chute_angle`, as
 intersections of outlines seen from the side (x, z) and from the drum (y, z). Flap 1 parts the chute like an upside-down Y: under the throat it leans
 in over the bins of level 1, and everything slides out into the shaft behind them, or it leans out and closes that shaft. The outer wall is one
-flat vertical plane from the feeder plate to the lowest ramp; the open flap 1 ends just before it. In Y the chute is straight down to level 1 and narrows below it, step by step. With every flap at rest, everything drops to the lowest level. How the body is divided for the printer, hung up and driven is left to Phase 3.
+flat vertical plane from the feeder plate to the lowest ramp; the open flap 1 ends just before it. In Y the intake flares on the side away from C4.
+From the throat down it is straight to level 1 and narrows below it, step by step. With every flap at rest, everything drops to the lowest level.
+How the body is divided for the printer, hung up and driven is left to Phase 3.
 ponytail: nothing closes a flap whose servo loses power while it is open; add return springs if that has to be fail-safe.
 """
 
@@ -24,10 +26,13 @@ def _side(points, half: float = 300.0) -> Solid:
     return prism(points, Plane.XZ, half, both=True)
 
 
-def _front(profile, grow: float) -> Solid:
-    """Prism through the chute, symmetrical about its middle, from (z, half width) from the top down."""
-    points = [(y + grow, z) for z, y in profile]
-    return prism([*points, *((-y, z) for y, z in points[::-1])], Plane.YZ, 400)
+def _front(cfg: SorterConfig, top: float, grow: float) -> Solid:
+    """Prism through the chute. Above the throat only the -Y wall flares, at the same slope as the inner wall."""
+    (z0, half), *steps = cfg.widths
+    points = [(y + grow, z) for z, y in steps]
+    side = half + grow
+    return prism([(side, top), *points, *((-y, z) for y, z in reversed(points)), (-side, z0),
+                  (-side - (top - z0) / cfg.funnel, top)], Plane.YZ, 400)
 
 
 def _y_cyl(radius, x, z, half) -> Solid:
@@ -104,8 +109,7 @@ def chute_body(cfg: SorterConfig) -> Solid:
     away, over = end - 10, top + 1
     hollow = [(away, cfg.ramp_z(last, away)), inside_foot, (wide, over), (x0 - (over - z0) / k, over), (x0, z0), (root, z0),
               (root, hood_low(cfg, root)), (away, hood_low(cfg, away))]
-    (_, wide), *steps = cfg.widths
-    outside, inside = _front([(top, wide), *steps], t), _front([(over, wide), *steps], 0)
+    outside, inside = _front(cfg, top, t), _front(cfg, over, 0)
     body = (_side(edge) & outside) - _beyond_bin(cfg, t)
     body -= (_side(hollow) & inside) - _beyond_bin(cfg, 0)
     return part(body.fuse(*(_sill(cfg, level) & outside for level in range(1, last))).clean(), "chute_body", "print_wall")
