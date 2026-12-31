@@ -7,13 +7,13 @@ no load but torque. The lower bearing is fixed and carries all the weight; in th
 from build123d import Axis, Compound, Location, Plane, RevoluteJoint, RigidJoint, Solid
 
 from .core import bar, box, cyl, group, part, prism, tube
-from .drum import FLAG_LOW, FLAG_R, coupling_z
+from .drum import FLAG_R, coupling_z
 from .params import SorterConfig
 
 # Upper mount: radius of its neck in the core of the drum, half its size along X and Y under the gantry beams, how far under the plate that head starts,
 # clear of a lifted bin, half the pocket of the motor, the floor under the motor, and the radius of the hole in it for the coupler
 NECK, HEAD, HEAD_LOW, POCKET, FLOOR, COUPLER_HOLE = 36.0, (48.0, 36.0), 36.0, 23.0, 6.0, 15.0
-LOWER_MOUNT = (-28.0, 50.0, 28.0)  # ends of the lower mount along X and half its width
+LOWER_MOUNT = (-28.0, 28.0, 28.0)  # ends of the lower mount along X and half its width
 
 
 def opening(cfg: SorterConfig) -> list[tuple[float, float]]:
@@ -43,9 +43,9 @@ def bearing_6204(cfg: SorterConfig, z: float) -> Solid:
 
 
 def index_sensor(cfg: SorterConfig) -> Solid:
-    """Slotted optical switch on the lower mount. The flag under the lowest shelf passes through its 5 mm slot once a turn."""
-    r, low = FLAG_R, cfg.level_z(cfg.levels) - cfg.deck_ply - FLAG_LOW
-    body = box(r - 8, r + 8, -3.2, 3.2, cfg.bottom_bearing_z, low + 6) - box(r - 2.5, r + 2.5, -4, 4, low - 2, low + 7)
+    """Downward-facing optical fork on the upper mount with a 5 mm slot."""
+    r, z = FLAG_R, cfg.top_bearing_z
+    body = box(r - 5.5, r + 5.5, -3.2, 3.2, z - 19, z) - box(r - 2.5, r + 2.5, -4, 4, z - 20, z - 7)
     return part(body, "index_sensor", "sensor")
 
 

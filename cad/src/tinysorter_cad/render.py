@@ -220,12 +220,12 @@ def overview(name: str, path: Path) -> Path:
     dimension(top, v, (x0, y1, 0), (x1, y1, 0), f"{x1 - x0:.0f}", (0, 45))
     dimension(top, v, (x0, y0, 0), (x0, y1, 0), f"{y1 - y0:.0f}", (60, 0))
     boxes = {z_.label: z_.bounding_box() for z_ in leaves(sub(sorter, "keepouts"))}
-    wires, pull = (boxes[k].size for k in ("keepout_wiring", "keepout_bin_pullout"))
-    for image, v, label, shift, at in ((iso, views[0], "keepout_electronics", (0, 0, 0), (1030, 830)), (iso, views[0], "keepout_wiring", (0, 0, wires.Z / 2 - 20), (1030, 130)),
+    pull = boxes["keepout_bin_pullout"].size
+    for image, v, label, shift, at in ((top, views[3], "keepout_electronics", (0, 0, 0), (1050, 120)), (top, views[3], "keepout_wiring", (0, 0, 0), (820, 50)),
                                        (side, views[2], f"keepout_servo_{cfg.levels - 1}", (0, 0, 10), (190, 60)), (iso, views[0], "keepout_bin_pullout", (pull.X / 2, 20 - pull.Y / 2, 0), (190, 110)),
-                                       (side, views[2], "keepout_psu", (0, -10, -88), (190, 950))):
+                                       (iso, views[0], "keepout_psu", (0, 0, 0), (1060, 530))):
         callout(image, v, tuple(boxes[label].center() + Vector(*shift)), label, at)
-    tiles = [("Isometric, flap 1 open, with the keep-outs", iso), ("Front from +Y, electronics at right and chute at left", front), ("Side from +X, chute in front of drum", side), ("Top", top)]
+    tiles = [("Flap 1 open, upright PSU on the -X wall", iso), ("Front from +Y, top-deck electronics at right", front), ("Side from +X, chute in front of drum", side), ("Top, electronics and 24 x 16 mm grommet", top)]
     return sheet(f"tinysorter {name}: {cfg.levels} levels, {cfg.bin_count} bins  (mm)", tiles, path)
 
 
@@ -246,7 +246,7 @@ def detail_chute(name: str, path: Path) -> Path:
         z = cfg.level_z(level) + cfg.front_height(level)
         callout(image, v, (cfg.lip(level)[0], 0, cfg.lip(level)[1]), f"{cfg.rim_clearance:g} over the rim", (300, round(v.pixel((0, 0, z))[1]) - 90))
         dimension(image, v, (cfg.drum_outer_radius, 0, 20), (cfg.chute_near, 0, 20), f"{cfg.chute_drum_clearance:g} to the drum", (0, 40))
-        tiles.append((f"Level {level}: \u00d8{size:.0f} ball, " + ("every flap at rest" if last else f"flap {level} open"), image))
+        tiles.append((f"Level {level}, {2 * cfg.half_width(level):g} mm wide: \u00d8{size:.0f} ball, " + ("every flap at rest" if last else f"flap {level} open"), image))
 
     sorter = build_sorter(cfg, cfg.index_deg(1))
     solids = list(leaves(sorter, back))
@@ -297,7 +297,7 @@ def detail_feeder(path: Path) -> Path:
 
     x, y = sum(cfg.frame_x) / 2, sum(cfg.frame_y) / 2
     v1, v2 = named("Isometric", (x, y, top + 120), 700), named("Top", (x, y, top), 600)
-    all_, above = shoot([*feeder, *plate, *near(leaves(sorter), "keepout_wiring")], [v1, v2])
+    all_, above = shoot([*feeder, *plate, *near(leaves(sorter), "keepout_wiring", "keepout_electronics")], [v1, v2])
     c3, c4 = (channel_center(cfg, n) + Vector(0, 0, top) for n in ("C3", "C4"))
     callout(all_, v1, at(mini.INNER, 0, mini.LENGTH), "mini_helical: fill here", (250, 90))
     callout(all_, v1, tuple(c4 + Vector(0, 119, 40)), "C4, on the plate", (850, 930))
@@ -318,7 +318,7 @@ def detail_feeder(path: Path) -> Path:
     drive, = shoot(_cut(helix, tilted * box(-300, 300, -300, 300, -60, zc)), [v])
     callout(drive, v, at(mini.TRACK, 0, zc), f"gear ring over its tips,\n\u00d8{2 * mini.RING:g}", (900, 90))
     callout(drive, v, at(-mini.AXES, 0, zc), f"drive_pinion, \u00d8{2 * mini.PINION_R:g}", (930, 930))
-    tiles = [("Helix, C3 and C4 over the plate", all_), ("From above", above), ("Cut along the barrel, with a \u00d840 ball", long), ("Section through ring and pinion", drive)]
+    tiles = [("Helix, C3 and C4 over the plate", all_), ("Electronics and feeder from above", above), ("Cut along the barrel, with a \u00d840 ball", long), ("Section through ring and pinion", drive)]
     return sheet("Feeder: mini helix, C3 and C4, the same on both machines  (mm)", tiles, path)
 
 

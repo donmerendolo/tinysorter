@@ -44,19 +44,30 @@ def test_keepouts_stay_free(cfg):
     """No solid of the machine stands in reserved space. The one crossing is declared: cables pass the feeder plate, where Phase 3 cuts a slot."""
     zones, machine = solids(cfg, "keepouts"), solids(cfg)
     assert {s.kind for s in zones} == {"keepout_psu", "keepout_electronics", "keepout_wiring", "keepout_bin_pullout", *(f"keepout_servo_{i}" for i in range(1, cfg.levels))}
-    crossing = [("keepout_wiring", "feeder_plate", pytest.approx(44 * 20 * cfg.feeder_plate_thickness))]
+    crossing = [("keepout_wiring", "feeder_plate", pytest.approx(24 * 16 * cfg.feeder_plate_thickness))]
     assert an.interferences(zones, machine) == crossing, an.format_clashes(zones, machine)
     assert an.self_interferences(zones) == [], an.format_clashes(zones, self_mode=True)
     for level in range(1, cfg.levels):
         posed = solids(cfg, "chute", flap=level)
         assert an.interferences(zones, posed) == [], an.format_clashes(zones, posed)
     # 18 mm off the drum for what carries 24 V, and 10 mm for cables
-    tall = cfg.feeder_plate_top + 300
+    tall = cfg.under_plate
     assert an.interferences(of(zones, "keepout_psu", "keepout_electronics"), [solid(cyl(cfg.drum_outer_radius + 18, 0, tall))]) == []
     assert an.interferences(of(zones, "keepout_wiring"), [solid(cyl(cfg.drum_outer_radius + 10, 0, tall))]) == []
-    # the cables run on from the bay without a gap, and come out over the plate
+    # The grommet ends flush against the underside of the electronics.
     bay, wires = (of(zones, k)[0].bounding_box() for k in ("keepout_electronics", "keepout_wiring"))
-    assert wires.min.Z == pytest.approx(bay.max.Z) and wires.max.Z > cfg.feeder_plate_top + 20
+    assert bay.min.Z == pytest.approx(cfg.feeder_plate_top) and wires.max.Z == pytest.approx(bay.min.Z)
+    assert cfg.frame_x[0] <= bay.min.X < bay.max.X <= 0 and cfg.frame_y[0] <= bay.min.Y < bay.max.Y <= 0
+    assert bay.min.Z - max(s.bounding_box().max.Z for s in solids(cfg, "drum")) >= 80
+    electronics, = of(zones, "keepout_electronics")
+    plate, = of(machine, "feeder_plate")
+    assert electronics.distance_to(plate) == pytest.approx(0)
+    # All feeder solids are covered by the machine check above. Bound both viewing cones
+    # by their lowest plane and the rotating barrel by its complete swept envelope.
+    assert bay.max.Z < cfg.feeder_plate_top + min(cfg.channel_at(k)[2] for k in ("C3", "C4")) + 70
+    where = Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location
+    for s in [*of(machine, "roller_cradle"), *(solid(where * b) for b in mini.barrel_sweep())]:
+        assert s.bounding_box().min.X - bay.max.X >= 40
     assert bay.min.X <= wires.min.X and wires.max.X <= bay.max.X and bay.min.Y <= wires.min.Y and wires.max.Y <= bay.max.Y
 
 

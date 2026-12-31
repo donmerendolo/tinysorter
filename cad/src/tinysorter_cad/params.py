@@ -27,7 +27,7 @@ HEIGHTS = {2: ((98.0, 48.0), (85.0, 48.0)), 3: ((92.0, 42.0), (78.0, 42.0), (78.
 
 # Azimuth and elevation of the camera, in degrees, for the viewer and every render.
 # 90 deg looks from +Y (electronics at right, chute at left), 0 deg from +X (chute side).
-# Isometric (52, 22) shows the chute front-left, the electronics at right, C4 over the chute, and the mini helix rising behind.
+# Isometric (52, 22) shows the chute front-left, the PSU at right, C4 over the chute, and the mini helix rising behind.
 VIEW_ANGLES = {"Isometric": (52, 22), "Front": (90, 0), "Back": (-90, 0), "Side": (0, 0), "Top": (90, 89.9)}
 
 BEAM = (119.2, 8.0, 7.4)  # a 1 x 15 Technic beam
@@ -84,8 +84,8 @@ class SorterConfig:
     chute_angle: float = 0.0  # square to the frame, on the +X side
     chute_drum_clearance: float = 6.0
     chute_wall: float = 3.0
-    chute_lower: float = 50.0  # inside, over the 22.5 deg bins
-    chute_middle: float = 70.0  # inside, over the 30 deg bins
+    chute_lower: float = 60.0  # inside, over the 22.5 deg bins
+    chute_middle: float = 84.0  # inside, over the 30 deg bins
     chute_entry: float = 150.0  # width in Y from the throat to the ramp of level 1
     chute_depth: float = 80.0  # the longer flap reaches further inward at rest, leaving room for radial beam entry with C4 closer to the axis
     funnel: float = 1.12  # fall by run of all that widens or narrows, 48.2 deg: steep enough for LEGO
@@ -267,8 +267,9 @@ class SorterConfig:
         low = self.lip(1)[1] - self.lip_edge - 1.5  # just under the lip of level 1; from there on it narrows over the end of the next flap
         out = [(self.throat[1], w(1)), (low, w(1)), (low - self.funnel * (w(1) - w(2)), w(2))]
         if last == 3:
-            z = self.hinge(2)[1]
-            out += [(z - TONGUE - 1, w(2)), (z - TONGUE - 13, w(3))]
+            # Keep the whole middle lip at delivery width before narrowing to the lowest shaft.
+            z = self.lip(2)[1] - self.lip_edge - 1.5
+            out += [(z, w(2)), (z - self.funnel * (w(2) - w(3)), w(3))]
         return [*out, (0.0, w(last))]
 
     @property
@@ -395,16 +396,14 @@ class SorterConfig:
 
     @property
     def corner_keepouts(self) -> dict[str, tuple[float, ...]]:
-        """Bounds in X, Y, Z of both rows in the -X,+Y corner. The upright PSU has 15 mm extra at either end for plugs.
-        The electronics reserve includes the SKR Pico, converter, PCA9685, switch and USB-C. USB-A passes between the top beams."""
-        x, y = self.frame_x[0], self.frame_y[1]
-        top, plug = 295.0, 15.0
-        px, py, pz = x + 5, y - 52, 145.0  # PSU left edge, rear edge and centre height
-        ex, wx, wy = x + 25, x + 45, y - 43
+        """Upright PSU at the rear left, electronics on the front left deck and a low-voltage grommet directly underneath."""
+        x, (front, rear), top = self.frame_x[0], self.frame_y, self.feeder_plate_top
+        py = rear - self.ext - 5
+        wx, wy = x + self.ext + 5, front + self.ext + 5
         return {
-            "psu": (px, px + 67, py - 35, py, pz - 167 / 2 - plug, pz + 167 / 2 + plug),
-            "electronics": (ex, ex + 120, y - 45, y, 32.0, top),
-            "wiring": (wx, wx + 44, wy, wy + 20, top, self.feeder_plate_top + 60),
+            "psu": (x, x + 35, py - 67, py, 30, 30 + 167 + 2 * 15),
+            "electronics": (x + 1, x + 121, front + 5, front + 215, top, top + 58),
+            "wiring": (wx, wx + 24, wy, wy + 16, self.under_plate - 20, top),
         }
 
     # Straight cuts of 2020 ------------------------------------------------------

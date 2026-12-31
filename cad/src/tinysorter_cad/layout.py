@@ -4,7 +4,7 @@ plate, are all cuts whole? `test_layout_checker_matches_cad` holds these numbers
 from collections import Counter
 from functools import lru_cache
 from itertools import combinations
-from math import atan, atan2, cos, degrees, floor, hypot, inf, radians, sin, sqrt
+from math import asin, atan, atan2, cos, degrees, floor, hypot, inf, radians, sin, sqrt
 
 from .params import (
     BEAM, EXIT, HELIX_AXES, HELIX_BASE, HELIX_BODY, HELIX_CONTACT, HELIX_INNER, HELIX_LEGS, HELIX_LENGTH, HELIX_PINION, HELIX_REAR, HELIX_RING, HELIX_RING_Z,
@@ -297,6 +297,19 @@ def beam_bin_spare(cfg: SorterConfig) -> float:
     return cfg.front_wall(1, BEAM[1] / 2) - cfg.bin_back_radius - cfg.cardboard - BEAM[0]
 
 
+def delivery(cfg: SorterConfig, level: int) -> dict[str, float]:
+    """Side margin and exact angular error to first contact with either inner wall.
+    Both lower bins have one flat front facet. Use the nominal outer face, just inside the actual outer corners.
+    """
+    a, y = radians(180 / cfg.bin_counts[level - 1]), cfg.half_width(level)
+    inset = cfg.bin_gap / 2 + cfg.cardboard
+    result = {}
+    for station, x in (("lip", cfg.lip(level)[0]), ("inward", cfg.front_wall(level, 0) + cfg.cardboard - 15)):
+        result[f"{station}_mm"] = (x * sin(a) - inset) / cos(a) - y
+        result[f"{station}_deg"] = degrees(a - atan2(y, x) - asin(inset / hypot(x, y)))
+    return result
+
+
 def cheek_slack(cfg: SorterConfig) -> float:
     """How many degrees the drum may stop off before what slides down a cheek of the chute could meet a wall of bin 1."""
     a, out = radians(180 / cfg.bin_counts[0]), []
@@ -409,8 +422,13 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         (x, y, _), (u, v) = cfg.channel_at(name_), polar(MAST_RADIUS, MASTS[name_])
         channels = min(channels, *margins((x - r, x + r, y - r, y + r), plate))
         masts = min(masts, min(margins((x + u, x + u, y + v, y + v), plate)) - MAST_POST_RADIUS)
+    bay = cfg.corner_keepouts["electronics"]
+    # Conservative separation along X from the complete helix, including its cradle.
+    deck_gaps = {"electronics_to_plate_edge": min(margins(bay[:4], plate)), "electronics_to_helix": helix[0] - bay[1]}
+    delivery_gaps = {f"L{i}": delivery(cfg, i) for i in range(2, cfg.levels + 1)}
+    required = {"lip_mm": 6, "lip_deg": 1.6, "inward_mm": 3.5, "inward_deg": 1}
     drum_gaps = {key: hypot(max(x0, -x1, 0), max(y0, -y1, 0)) - cfg.drum_outer_radius
-                 for key, (x0, x1, y0, y1, *_) in cfg.corner_keepouts.items()}
+                 for key, (x0, x1, y0, y1, *_) in cfg.corner_keepouts.items() if key != "electronics"}
     across, _, _, reach = cfg.beam_drop(90)
     cross_gap = min(across - cfg.throat[0] - reach, cfg.chute_far - across - reach, -hole[2] - BEAM[0] / 2, hole[3] - BEAM[0] / 2)
     blocked, to_motor = mouth_blocked(cfg), gap(motor, [cfg.from_chute(*p) for p in cfg.mouth])
@@ -436,6 +454,8 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "flap_1_swings_under_plate": {"flap_1_swing": sweep - 1},
         "plate_holds_the_mouth": {"plate_border": border - 20, "mouth_to_top_beam": to_beam - 15, "mouth_to_post": to_post - 20},
         "chute_in_frame": {"chute_to_frame_x": cfg.frame_x[1] - max(x for x, _ in outer_face(cfg))},
+        "lower_bin_delivery": {f"{level}_{k}": value - required[k] for level, gaps in delivery_gaps.items() for k, value in gaps.items()},
+        "electronics_on_deck": {"electronics_to_plate_edge": deck_gaps["electronics_to_plate_edge"], "electronics_to_helix": deck_gaps["electronics_to_helix"] - 40},
         "corner_clears_drum": {f"{key}_to_drum": d - (10 if key == "wiring" else 18) for key, d in drum_gaps.items()},
         "channels_over_plate": {"channels_to_plate_edge": channels - 15, "c4_motor_to_plate_edge": min(margins(bounds(motor), plate)) - 15, "masts_to_plate_edge": masts - 15},
         "helix_over_plate": {"helix_to_plate_edge": min(margins(helix[:4], plate)) - 15},
@@ -452,6 +472,8 @@ def check(name: str, cfg: SorterConfig | None = None) -> dict:
         "c4_exit_arc_mm": {"x": short(arc[:2]), "y": short(arc[2:]), "opening_x": short(hole[:2]), "opening_y": short(hole[2:]), "margins": short(margins(arc, hole)), "least_margin": round(arc_margin, 2)},
         "c4_mouth_blocked_pct": round(blocked, 1),
         "vertical_ball_under_c4_mm": {"diameter": round(ball, 2), "at": short(at)},
+        "lower_bin_delivery": {level: {k: round(v, 2) for k, v in gaps.items()} for level, gaps in delivery_gaps.items()},
+        "deck_clearance_mm": {k: round(v, 2) for k, v in deck_gaps.items()},
         "corner_to_drum_in_plan_mm": {key: round(d, 2) for key, d in drum_gaps.items()},
         "beam_1x15_mm": {"entry_margin_x": round(beam[0], 2), "entry_margin_y": round(beam[1], 2), "throat_margin": round(beam[2], 2),
                          "entry_margin_across": round(cross_gap, 2), "bin_l1_spare": round(spare, 2),

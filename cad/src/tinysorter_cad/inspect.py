@@ -9,7 +9,7 @@ from .assembly import MACHINE_SUBASSEMBLIES, SUBASSEMBLIES, build_sorter, sub
 from .core import leaves
 from .params import PRESETS
 
-DECLARED = {frozenset(("keepout_wiring", "feeder_plate"))}  # cables pass the plate, where Phase 3 cuts a slot
+DECLARED = {frozenset(("keepout_wiring", "feeder_plate"))}  # low-voltage grommet through the plate
 
 
 def placed(preset: str, angle: float = 0.0, flap: int | None = None, frame: str = "world") -> list:

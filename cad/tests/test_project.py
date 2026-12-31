@@ -5,7 +5,7 @@ import sys
 import time
 from functools import lru_cache
 from itertools import product
-from math import acos, cos, degrees, hypot, radians, tan
+from math import acos, asin, atan2, cos, degrees, hypot, radians, tan
 
 import pytest
 from build123d import Cone, Edge, GeomType, Location, Plane, Pos, Rot, Vector, Wire
@@ -39,9 +39,14 @@ def test_zero_rotating_wires_and_continuous_360(cfg):
     still = [s for s in solids(cfg, "frame", "shaft_and_drive", "chute", "keepouts") if s.bounding_box().min.Z < cfg.under_plate]
     hits = an.StaticSet(still).check_rotation(drum, range(0, 360, 15))
     assert hits == [], f"first at {hits[0][0]} deg, " + an.format_clashes([s.moved(Location((0, 0, 0), (0, 0, hits[0][0]))) for s in drum], still)
-    b = of(solids(cfg, "shaft_and_drive"), "index_sensor")[0].bounding_box()
-    slot = box(b.min.X, b.max.X, b.min.Y, b.max.Y, b.max.Z - 1, b.max.Z)
-    assert [hit[0] for hit in an.StaticSet([solid(slot)]).check_rotation(of(drum, "bottom_journal"), range(0, 360, 15))] == [60]
+    sensor, mount = (of(still, k)[0] for k in ("index_sensor", "upper_mount"))
+    b = sensor.bounding_box()
+    assert b.min.Z >= cfg.level_z(1) + 5 and hypot(b.max.X, b.max.Y) <= frame.NECK
+    assert sensor.distance_to(mount) == pytest.approx(0)
+    assert an.clearance_between([sensor], of(drum, "bin_45"))["distance_mm"] >= 6
+    slot = box(b.center().X - 2.5, b.center().X + 2.5, b.min.Y, b.max.Y, b.min.Z, b.min.Z + 1)
+    assert not an.interferences([sensor], [solid(slot)])
+    assert [hit[0] for hit in an.StaticSet([solid(slot)]).check_rotation(of(drum, "top_journal"), range(0, 360, 15))] == [60]
 
 
 # V2 channels ---------------------------------------------------------------------------
@@ -85,7 +90,7 @@ def test_untouched_v2_channels_c3_c4_and_travel(drop):
     # and nothing of the helix stands or hangs over the hole
     assert an.interferences(helix, [solid(prism(frame.opening(cfg), Plane.XY.offset(cfg.feeder_plate_top), 400))]) == []
     assert an.interferences([s for s in others if s.kind != "helical_barrel"], channels) == []
-    _cameras_see_their_rotors(cfg, parts)
+    _cameras_see_their_rotors(cfg, [*parts, *of(solids(cfg, "keepouts"), "keepout_electronics")])
 
 
 def _cameras_see_their_rotors(cfg, parts):
@@ -421,6 +426,7 @@ def test_desktop_footprint_and_fabrication_envelopes(cfg):
     assert b.size.X <= 565 and b.size.Y <= 505 and b.max.Z <= high and b.min.Z == pytest.approx(cfg.feet)
     assert cfg.feeder_plate_top + mini.lip(cfg).Z <= (695 if cfg.levels == 3 else 555)
     assert cfg.drum_outer_radius == 215 and cfg.chute_angle == 0
+    assert cfg.under_plate == {3: 511, 2: 374}[cfg.levels]
     inside = [s for s in zone if s.kind != "keepout_bin_pullout"]  # what is reserved does not widen the machine
     assert all(s.bounding_box().min.X >= cfg.frame_x[0] - 1e-6 and s.bounding_box().max.X <= cfg.frame_x[1] and s.bounding_box().max.Y <= cfg.frame_y[1] + 1e-6 and s.bounding_box().min.Y >= cfg.frame_y[0] for s in inside)
     assert len(bars) == 4 + 4 + 5 + 1
@@ -436,10 +442,12 @@ def test_desktop_footprint_and_fabrication_envelopes(cfg):
         assert len(parts) == 2 * rows and all(max(size) <= bed[0] and sorted(size)[1] <= bed[1] for size in parts), parts
     assert cfg.drum_outer_radius <= 300  # a quarter of a shelf, cut between bins of all three levels, fits the small one too
     psu, = of(zone, "keepout_psu")
-    assert [round(v, 3) for v in psu.bounding_box().size] == [67, 35, 167 + 2 * 15]
+    assert [round(v, 3) for v in psu.bounding_box().size] == [35, 67, 167 + 2 * 15]
     bay, wires = (of(zone, k)[0].bounding_box() for k in ("keepout_electronics", "keepout_wiring"))
-    assert tuple(bay.size) == pytest.approx((120, 45, 263))
-    assert (wires.size.X, wires.size.Y, wires.max.Z - cfg.feeder_plate_top) == pytest.approx((44, 20, 60))
+    assert psu.bounding_box().min.Z == pytest.approx(30) and psu.bounding_box().min.X == pytest.approx(cfg.frame_x[0])
+    assert psu.distance_to(of(solids(cfg, "frame"), "post")[1]) >= 5
+    assert bay.size.Z <= 60 and bay.size.X * bay.size.Y * bay.size.Z >= 1.42e6
+    assert (wires.size.X, wires.size.Y, cfg.under_plate - wires.min.Z) == pytest.approx((24, 16, 20))
     assert an.psu_cuts(sorter) == 0
 
 
@@ -513,7 +521,7 @@ def test_systemic_budget_motors_servos_torque_tipping(cfg):
     square = min(255 - c.Y, c.Y + 230, 315 - c.X, c.X + 230)  # a foot in every corner
     assert tips["edge_margin_mm"] == pytest.approx(square, abs=0.06) and square >= 210
     assert an.tipping(cfg, an.MassProps(1.0, (310.0, 257.0, 0.0)), 1.0)["edge_margin_mm"] < 0 < an.tipping(cfg, an.MassProps(1.0, (310.0, 253.0, 0.0)), 1.0)["edge_margin_mm"]
-    _cameras_see_their_rotors(cfg, parts)
+    _cameras_see_their_rotors(cfg, [*parts, *of(solids(cfg, "keepouts"), "keepout_electronics")])
 
 
 def test_layout_checker_matches_cad(cfg):
@@ -598,12 +606,34 @@ def test_layout_checker_matches_cad(cfg):
     for group, key in ((("C3_camera_mast", "C4_camera_mast"), "masts_to_edge"), (("C3_stator", "C4_stator"), "channels_to_edge")):
         boxes = [parts[k].bounding_box() for k in group]
         near([found["plate_mm"][key]], [min(min(b.min.X - edge_[0], edge_[1] - b.max.X, b.min.Y - edge_[2], edge_[3] - b.max.Y) for b in boxes)])
-    swept = cyl(cfg.drum_outer_radius, 0, cfg.feeder_plate_top + 60)
+    swept = cyl(cfg.drum_outer_radius, 0, cfg.under_plate)
+    lip_vertices = turned["chute_body"].vertices()
+    assert set(found["corner_to_drum_in_plan_mm"]) == {"psu", "wiring"}
+    for level in range(2, cfg.levels + 1):
+        # Recover the inner side line from the CAD floor, independent of the nominal wedge angle.
+        tray = bin_solid(cfg, level)
+        floor = max((f for f in tray.faces().filter_by(Plane.XY) if abs(f.center().Z - cfg.cardboard) < 1e-6), key=lambda f: f.area)
+        left, right = sorted((v.X, v.Y) for v in floor.vertices() if v.Y > 0)
+        slope = (right[1] - left[1]) / (right[0] - left[0])
+        intercept = left[1] - slope * left[0]
+        assert tray.bounding_box().max.X >= right[0] + cfg.cardboard  # nominal wall is conservative
+        y = cfg.half_width(level)
+        assert 2 * y == (60 if level == cfg.levels else 84)
+        lip_x, lip_z = cfg.lip(level)
+        for side in (-y, y):
+            assert any(hypot(v.X - lip_x, v.Y - side, v.Z - lip_z) < 1e-6 for v in lip_vertices)
+        gaps = found["lower_bin_delivery"][f"L{level}"]
+        for station, x in (("lip", cfg.lip(level)[0]), ("inward", right[0] + cfg.cardboard - 15)):
+            angle = atan2(slope, 1) + asin(intercept / hypot(1, slope) / hypot(x, y)) - atan2(y, x)
+            near([gaps[f"{station}_mm"], gaps[f"{station}_deg"]], [slope * x + intercept - y, degrees(angle)])
     for key, distance in found["corner_to_drum_in_plan_mm"].items():
         near([distance], [of(solids(cfg, "keepouts"), f"keepout_{key}")[0].distance_to(swept)])
     assert found["vertical_ball_under_c4_mm"]["diameter"] >= 110
     whole = [s.bounding_box() for k, s in parts.items() if k.startswith(("helical_", "roller_", "drive_pinion"))]  # with its motor, and its stand on the plate
     assert len(whole) == 7
+    bay = of(solids(cfg, "keepouts"), "keepout_electronics")[0]
+    near([found["deck_clearance_mm"]["electronics_to_plate_edge"], found["deck_clearance_mm"]["electronics_to_helix"]],
+         [bay.distance_to(deck.outer_wire()), min(b.min.X for b in whole) - bay.bounding_box().max.X])
     h, z = found["mini_helical_mm"], cfg.feeder_plate_top
     near((*h["x"], *h["y"], *h["z_over_plate"]), [f(getattr(getattr(b, end), axis) for b in whole) - (z if axis == "Z" else 0) for axis in "XYZ" for end, f in (("min", min), ("max", max))], 0.05)
     lip = mini.lip(cfg)
@@ -627,8 +657,10 @@ def test_slack_is_negative_where_a_check_fails():
     good = layout.check("desktop_3lvl")
     worse = {"c4_exit": (-92.0, {"travel": "c4_travel_max", "beam_enters_flat": "beam_entry"}), "chute_angle": (20.0, {"travel": "c4_travel_min"}), "chute_depth": (72.0, {"shaft_lets_balls_pass": "shaft_ball"}),
              "tip_cover": (4.0, {"flap_1_seals": "flap_1_rest_slit"}), "feet": (10.5, {"whole_mm_cuts": "whole_mm_cuts"}),
-             "frame_x": ((-245.0, 290.0), {"chute_in_frame": "chute_to_frame_x", "plate_holds_the_mouth": "plate_border", "channels_over_plate": "channels_to_plate_edge"}),
-             "frame_y": ((-220.0, 250.0), {"helix_over_plate": "helix_to_plate_edge", "corner_clears_drum": "electronics_to_drum"}),
+             "frame_x": ((-150.0, 290.0), {"electronics_on_deck": "electronics_to_helix", "corner_clears_drum": "wiring_to_drum", "chute_in_frame": "chute_to_frame_x", "plate_holds_the_mouth": "plate_border", "channels_over_plate": "channels_to_plate_edge"}),
+             "frame_y": ((-220.0, 190.0), {"helix_over_plate": "helix_to_plate_edge", "corner_clears_drum": "psu_to_drum"}),
+             "chute_middle": (90, {"lower_bin_delivery": "L2_lip_mm"}),
+             "chute_lower": (64, {"lower_bin_delivery": "L3_inward_deg"}),
              "c4_at": ((203.0, 122.0), {"c4_leaves_the_mouth_free": "c4_mouth_blocked", "beam_enters_flat": "beam_entry_across"}),
              "mouth_support": (15.0, {"beam_enters_flat": "beam_entry_across"}), "cheek_spare": (3.0, {"bin_1_is_easy_to_hit": "cheek_angle"})}
     for field, (value, expected) in worse.items():

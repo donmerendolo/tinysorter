@@ -13,7 +13,7 @@ SLEEVE = 28.0  # how far the upper journal reaches down from its bearing: 20 mm 
 JOURNAL_PLAY = 0.05  # on the radius, in the bore of a bearing
 SHOULDER = 13.0  # radius: touches only the inner ring of the lower bearing
 FLANGE = (40.0, 6.0)  # radius and thickness of the flange of the lower journal under the lowest shelf
-FLAG_R, FLAG_WIDE, FLAG_LOW = 38.0, 8.0, 21.0  # middle radius of the index flag, its width, and its lower end under the lowest shelf
+FLAG_R, FLAG_WIDE = 29.5, 8.0  # index finger centre radius and tangential width
 FLAG_AT = -60.0  # its direction with the drum at 0 deg
 
 
@@ -23,10 +23,9 @@ def _socket(z0: float, z1: float) -> Solid:
 
 
 def bottom_journal(cfg: SorterConfig) -> Solid:
-    """Carries the drum on the inner ring of the lower bearing, and the flag of the index sensor."""
+    """Carries the drum on the inner ring of the lower bearing."""
     zb, seat, top = cfg.bottom_bearing_z, cfg.bottom_bearing_z + cfg.bearing_width, cfg.level_z(cfg.levels) - cfg.deck_ply
     body = cyl(cfg.bearing_id / 2 - JOURNAL_PLAY, zb + 0.5, seat + 1) + cyl(SHOULDER, seat, seat + 2) + cyl(COLLAR, seat + 1.5, top) + cyl(FLANGE[0], top - FLANGE[1], top)
-    body += Rot(0, 0, FLAG_AT) * box(FLAG_R - 1.5, FLAG_R + 1.5, -FLAG_WIDE / 2, FLAG_WIDE / 2, top - FLAG_LOW, top - 1)
     return part(body - _socket(cfg.shaft_z[0], top + 1), "bottom_journal", "print")
 
 
@@ -40,6 +39,11 @@ def top_journal(cfg: SorterConfig) -> Solid:
     zt, end = cfg.top_bearing_z, cfg.shaft_z[1]
     body = cyl(COLLAR, zt - SLEEVE, zt - 3.6) + cyl(cfg.bearing_id / 2 - JOURNAL_PLAY, zt - 4, zt + cfg.bearing_width - 0.2)
     body += cyl(4, zt, coupling_z(cfg))
+    # The arm runs below the fork. Only the upright finger enters the optical slot.
+    half = FLAG_WIDE / 2
+    flag = box(COLLAR - 1, FLAG_R + 1.5, -half, half, zt - 27, zt - 22)
+    flag += box(FLAG_R - 1.5, FLAG_R + 1.5, -half, half, zt - 23, zt - 9)
+    body += Rot(0, 0, FLAG_AT) * flag
     return part(body - _socket(zt - SLEEVE - 5, end), "top_journal", "print")
 
 

@@ -1,4 +1,4 @@
-# tinysorter CAD · Phase 1 Schematic (`v0.26`)
+# tinysorter CAD · Phase 1 Schematic (`v0.27`)
 
 Parametric **Phase 1 schematic** 3D model of the desktop sorter, written in Python with `build123d`. It models ONLY functional envelopes, kinematics, translucent **`keepouts`**, and diagnostic **`flow_probes`**—zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.
 
@@ -16,8 +16,8 @@ Nothing has been built yet: every number here is calculated `[C]` on the envelop
 | Over all, flaps closed | 565 × 505 × 815.4 mm | 565 × 505 × 678.4 mm |
 | Top of the feeder plate / lip of the mini helix | 517 / 689 mm | 380 / 552 mm |
 | Machine solids / overlay zones (`keepouts` + `flow_probes`) | 88 / 19 | 74 / 15 |
-| Modeled envelope mass (excl. fasteners/brackets) | 11.62 kg | 10.36 kg |
-| Chute cross-sections (inside, Y × X) | opening 163 × 170 → throat 150 × 146 → shaft 150 × 80 → 70 × 80 → 50 × 80 mm | opening 163 × 170 → throat 150 × 146 → shaft 150 × 80 → 50 × 80 mm |
+| Modeled envelope mass (excl. fasteners/brackets) | 11.64 kg | 10.36 kg |
+| Chute cross-sections (inside, Y × X) | opening 163 × 170 → throat 150 × 146 → shaft 150 × 80 → 84 × 80 → 60 × 80 mm | opening 163 × 170 → throat 150 × 146 → shaft 150 × 80 → 60 × 80 mm |
 | Largest ball through the chute (wide / lowest) | Ø64 / Ø40 mm | Ø64 / Ø40 mm |
 | Share of the mouth under `C4` / straight-down vertical ball beside its rotor `[C]` | 19.1 % / Ø132.4 mm | 19.1 % / Ø132.4 mm |
 | Yaw at which a flat part falls past `C4`, off the tangent at its exit: 1×15 beam / 5×11 frame `[C]` | any / any | any / any |
@@ -43,7 +43,10 @@ Nothing has been built yet: every number here is calculated `[C]` on the envelop
 - **The worst way for a beam.** A flat `1×15` beam that keeps the angle at which it left `C4` (`15°` off radial), or lies square across as if it had tumbled, gets over the lip to the floor of bin 1 without touching a cheek or a wall: `probe_beam_1x15_bin1` and `probe_beam_1x15_bin1_across` show where it ends. Once there it fits at every yaw `[C]`.
 - **Motors of the channels.** At the stock bearing of `−46.6°` from the exit, the C4 motor would overlap the opening by `1.1 cm²`. It keeps its `141.4 mm` gear radius at `+240°` from the exit, under C3 and `16.5 mm` from the nearest column. The C3 motor hangs within `80 mm` of its axis. Both positions clear at C3 drops of `80` and `100 mm`. Raising C3 adds `20 mm` to loading and overall height. The V2 channels stay unchanged `[C]`.
 - **Drive over the core.** The PG5 hangs between the gantry beams with `7 mm` each side and `22 mm` above the tallest bins. The turret neck clears the bin backs by `6 mm`. Its head is `46 mm` above the bins. The upper journal clears the shelf by `44 / 50 mm` `[C]`.
-- **Electronics.** The `−X,+Y` corner holds the intact PSU with plugs (`67 × 35 × 197 mm`) and electronics (`120 × 45 × 263 mm`) in two rows, `7 mm` apart. The `44 × 20 mm` wiring corridor rises `60 mm` above the plate. In plan these three zones clear the swept drum by `29.76`, `24.64` and `53.49 mm` respectively. The bin pullout remains on `−Y` `[C]`.
+- **Lower outlets.** The 12-bin and 16-bin levels have per-side delivery margins of `7.37 mm / 1.99°` and `6.22 mm / 1.70°` at the lip. At `15 mm` inward from the nominal outside front face (inner face plus wall thickness), they retain `4.37 mm / 1.25°` and `4.00 mm / 1.15°`. The two-level machine uses the 16-bin outlet at level 2. Both transitions use a rise/run ratio of `1.12` [C].
+- **Homing.** The fixed optical fork hangs from the upper mount. The square-keyed top journal carries the flag through its `5 mm` slot at `60°` once per turn. The lower mount is symmetric and passive [F] ([frame](src/tinysorter_cad/frame.py), [drum](src/tinysorter_cad/drum.py)).
+- **Electronics.** The front-left deck (`−X,−Y`) reserves `120 × 210 × 58 mm` (`1.46 L`) with at least `41.1 mm` horizontal separation from the helix and cradle [C]. Phase 3 requires a closed lid against pieces spilled beside the helix. The `24 × 16 mm` grommet ends flush beneath the enclosure and extends `20 mm` below the plate, `60.83 mm` clear of the swept drum [C]. Reserve it only for low-voltage leads to the 24 V supply, PG5, upper index sensor and one or two chute servos [E].
+- **Power.** The intact certified external `24 V, 120 W` PSU stands upright along the rear-left wall (`−X,+Y`). Its `35 × 67 × 197 mm` envelope includes two `15 mm` plug allowances, spans `z = 30–227 mm` and clears the drum by `53.24 mm` [C]. Route AC out near desk height and only the thin DC lead up the post [E]. The bin pullout remains on `−Y` [F] ([zones](src/tinysorter_cad/zones.py)).
 - **Servos.** Both keep-outs are on the `-Y` side of the chute. `flap_1` turns by `92°`, too far for the linkage of `flap_2`, so its `MG995` sits right on the hinge.
 
 ## Quick start
