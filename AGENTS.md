@@ -29,7 +29,7 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
 - **Two-tier test suite (`v0.20+`):**
   - `cad/tests/test_invariants.py` — project-agnostic geometric/kinematic invariants (overlaps, keep-out respect, sweeps, clearances, negative guardrails, export/viewer checks).
   - `cad/tests/test_project.py` — project-specific checks covering `tinysorter`'s given rules and testable consequences of [`docs/design-couplings.md`](docs/design-couplings.md) (no forced 1:1 coupling-to-test mapping).
-- **Speed budget:** Keep the median of 3 solo warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) runs under **`10 s`** **`pytest`-reported execution time** (currently `10.00 s` median, excluding cold Python/`build123d` process startup overhead) with **`0` warnings** (`DeprecationWarning` is fatal).
+- **Test speed philosophy:** Keep feedback fast without turning an arbitrary second ceiling into a Goodhart target. Measure 3 solo warm default `uv --directory cad run pytest -q` (`-n 0 -m 'not release' --strict-markers`) runs with **`0` warnings** (`DeprecationWarning` is fatal) against the previous release baseline. Treat an unexpected jump (`> +2 s` vs the prior release or any single test `> 1.5 s`) as a signal to run `--durations=10` **once** and remove obvious waste (duplicate setup, unnecessary booleans, over-detailed stock reference envelopes). Never burn repeated profiling loops or add opaque disk verdict caches to chase an arbitrary second mark — report `--durations=10` openly when real Phase-2/3 geometry explains the delta.
 - **Build cache (`cad/tests/conftest.py`):** Preserve the compact `BinTools` shared-`TShape` SHA-256 build cache keyed on geometry source files (bypassed by `--no-build-cache` or `--cache-clear`). Never disk-cache `analysis.py` verdicts without keying on `analysis.py`.
 - **Fast checkers (`cad/src/tinysorter_cad/analysis.py`):** Preserve the fast-prefilter + exact-OCCT-confirmation architecture:
   - `manifold3d` dev-only interference prefilter confirmed by OCCT `common_volume` (must work when `an._m3d = None`).
@@ -38,16 +38,8 @@ Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003
   - `BRepExtrema_DistShapeShape` on raw `TopoDS_Compound`s in `clearance_to_faces` (never `build123d.Compound(children=...)`, which steals `anytree` parents).
   - `BRepLProp_SLProps` in `min_wall`.
   - Never relax tolerances, drop geometric checks, or weaken negative guardrail tests.
-- **Release gate:** Before closing any CAD milestone, run:
-  1. `uv --directory cad run tinysorter-cad check-layout` (pure Python/math, `< 0.5 s`, no OCCT; includes per-check `slack`)
-  2. `uv --directory cad run ruff check src tests scripts` (dev linter, `0` errors)
-  3. `uv --directory cad run pytest -q --cache-clear` (cold)
-  4. `uv --directory cad run pytest -q` (warm default, target `<= 10 s`)
-  5. `uv --directory cad run pytest -q -m ""` (full release incl. exports and `snap`)
-  6. `uv --directory cad run pytest -q --exact -k "overlap or keepout or rotates or swings or turns or slides or ball or seals or interference_engine or self_check or clash_details"` (pure OCCT)
-  7. `uv --directory cad run tinysorter-cad report`
-  8. `uv --directory cad run python scripts/check_nodev.py` (fresh `build123d`-only venv byte-exact parity)
-- **Executor feedback CLI tools & lint:** Use `tinysorter-cad inspect` (`--list`, `--bbox`, repeatable `--clearance`, `--clashes`, group-name matching), `tinysorter-cad snap` (lightweight auto-framed PNGs with legend strip and group-name matching, dev group), `tinysorter-cad diff` (JSON comparison of `check-layout` or `report`, matching `cuts_2020` by `(part, mm)`), and `uv --directory cad run ruff check src tests scripts`. Both `check-layout` and `diff` must stay pure Python stdlib with zero `build123d`, `nanocct`, or `numpy` imports.
+- **Release gate:** Before closing any CAD milestone, run the one-command sequential gate runner **`uv --directory cad run python scripts/gate.py`** (runs `check-layout`, `ruff`, `build`, solo `render` with `>= 100 KB` PNG black-frame guard, cold `pytest`, 3× solo warm `pytest` with advisory `--durations=10`, full release `-m ""`, pure OCCT `--exact`, `report` + `inspect --clashes` on both presets, and `scripts/check_nodev.py` in safe non-concurrent order).
+- **Executor feedback CLI tools, scratch dir & lint:** Use `tinysorter-cad check-layout [--set field=value]`, `tinysorter-cad inspect` (`--list`, `--bbox`, repeatable `--clearance`, `--clashes`, `--dfm [--rot rx,ry,rz]`, group-name matching), `tinysorter-cad snap` (lightweight auto-framed PNGs with legend strip and group-name matching, dev group), `tinysorter-cad diff` (JSON comparison of `check-layout` or `report`, matching `cuts_2020` by `(part, mm)`), and `uv --directory cad run ruff check src tests scripts`. Both `check-layout` and `diff` must stay pure Python stdlib with zero `build123d`, `nanocct`, or `numpy` imports. Put any throwaway scripts or logs strictly under gitignored **`cad/.scratch/`** (never in `cad/` root).
 
 ## 4. Multi-agent workflow
 

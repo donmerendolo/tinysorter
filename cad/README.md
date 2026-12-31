@@ -77,10 +77,12 @@ uv run tinysorter-cad inspect --bbox chute_body --frame chute      # boxes in mm
 uv run tinysorter-cad inspect --clearance keepout_psu drum         # exact distance, closest pair and points
 uv run tinysorter-cad inspect --clearance post drum --clearance post chute       # several pairs, one load of the kernel: a list
 uv run tinysorter-cad inspect --clashes                            # machine vs. itself and keep-outs; the declared crossing is marked
+uv run tinysorter-cad inspect --dfm C4_bracket_motor_arm --rot '180,0,46'  # size, solids, faces, valid, >45 deg overhang, min_wall
 
 uv run tinysorter-cad snap flap_1 keepout_servos --context chute_body --flap 1    # out/snap.png, about 30-60 kB
 uv run tinysorter-cad snap chute --frame chute --view '-90,0' --section '100,300,0,200,0,480' --out cut.png
 
+uv run tinysorter-cad check-layout --set c3_drop=100               # pure-Python what-if override (repeatable, no OCCT)
 uv run tinysorter-cad check-layout > before.json                   # then edit params.py, and see what moved:
 uv run tinysorter-cad diff --against before.json                   # or: diff BEFORE.json AFTER.json [--json], also for `report`
 
@@ -104,7 +106,8 @@ Open `cad/out/viewer.html` (`about 920 KB`, single offline WebGL 2 file, no serv
 ## Tests (two-tier suite)
 
 ```bash
-uv run pytest -q                  # warm default (~9 s): invariants + project checks
+uv run python scripts/gate.py     # one-command sequential G6 gate runner (stops on first failure, summary table)
+uv run pytest -q                  # warm default: invariants + project checks (see AGENTS.md test speed philosophy)
 uv run pytest -q -m ""            # full release incl. GLB/viewer exports, snap & Node.js motion check
 uv run pytest -q --cache-clear    # cold rebuild from scratch
 uv run pytest -q --exact          # pure OCCT B-rep checks without Manifold prefilter

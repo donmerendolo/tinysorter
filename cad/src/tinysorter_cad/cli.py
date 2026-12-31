@@ -44,7 +44,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="tinysorter-cad", description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).parents[2] / "out", help="output folder (default: cad/out)")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("check-layout", help="print the layout of both machines as JSON, from the parameters alone, in a blink; fails if a check does")
+    check_cmd = commands.add_parser("check-layout", help="print the layout of both machines as JSON, from the parameters alone, in a blink; fails if a check does")
+    check_cmd.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE", help="override a SorterConfig field before checking (repeatable, e.g. --set c3_drop=100 --set frame_x=-240,366)")
     build = commands.add_parser("build", help="write the viewer, index.html and one GLB for each machine")
     build.add_argument("--step", action="store_true", help="also write STEP AP242 (slower)")
     render = commands.add_parser("render", help="write the PNG review sheets; needs the packages of the dev group")
@@ -58,11 +59,14 @@ def _parser() -> argparse.ArgumentParser:
     pose.add_argument("--frame", choices=("world", "chute"), default="world", help="chute: turned back, so that the chute points along +x")
     matching = "A PATTERN is a glob for a whole label, kind or group (bin_L1_[1], level_1, c3), or any part of one (servo), in any case."
     inspect = commands.add_parser("inspect", parents=[pose], help="answer a question about the placed solids, as JSON in mm", description=matching)
+    inspect._negative_number_matcher = re.compile(r"-[\d.]")  # "--rot -180,0,46" is a value. Private; without it "--rot=-180,0,46" still works
     what = inspect.add_mutually_exclusive_group(required=True)
     what.add_argument("--list", action="store_true", help="every solid")
     what.add_argument("--bbox", nargs="+", metavar="PATTERN", help="the boxes of these solids")
     what.add_argument("--clearance", action="append", nargs=2, metavar=("PAT_A", "PAT_B"), help="exact distance between two sets of solids, and where it is; may be repeated, for a list")
     what.add_argument("--clashes", action="store_true", help="what overlaps in the machine, and what stands in a keep-out")
+    what.add_argument("--dfm", nargs="+", metavar="PATTERN", help="DFM metrics (size, solids, faces, valid, overhang >45 deg, min_wall) for matching solids")
+    inspect.add_argument("--rot", type=lambda text: _numbers(text, 3), default=(0.0, 0.0, 0.0), metavar="RX,RY,RZ", help="Euler XYZ rotation in degrees applied before --dfm (e.g. '180,0,46')")
     snap = commands.add_parser("snap", parents=[pose], help="draw the solids that match as one small PNG; needs the packages of the dev group", description=matching)
     snap._negative_number_matcher = re.compile(r"-[\d.]")  # "--view -30,20" is a value. Private; without it "--view=-30,20" still works
     snap.add_argument("patterns", nargs="+", metavar="PATTERN")
@@ -88,8 +92,12 @@ def main(argv: list[str] | None = None) -> None:
     # Imported late: neither --help nor check-layout nor diff waits for the CAD kernel
     written = []
     if args.command == "check-layout":
-        from .layout import check
-        found = [check(name) for name in PRESETS]
+        from .layout import check, parse_overrides
+        try:
+            overrides = parse_overrides(args.set)
+            found = [check(name, cfg.with_(**overrides) if overrides else None) for name, cfg in PRESETS.items()]
+        except ValueError as error:
+            raise SystemExit(f"tinysorter-cad check-layout: {error}") from None
         print(json.dumps(found, indent=2))
         if not all(f["ok"] for f in found):
             raise SystemExit(1)

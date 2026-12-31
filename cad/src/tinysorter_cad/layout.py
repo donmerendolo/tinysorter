@@ -2,9 +2,11 @@
 plate, are all cuts whole? `test_layout_checker_matches_cad` holds these numbers against the solids."""
 
 from collections import Counter
+from dataclasses import fields
 from functools import lru_cache
 from itertools import combinations
 from math import asin, atan, atan2, cos, degrees, floor, hypot, inf, radians, sin, sqrt
+import re
 
 from .params import (
     BEAM, EXIT, WINDOW, HELIX_AXES, HELIX_BODY, HELIX_CONTACT, HELIX_INNER, HELIX_LENGTH, HELIX_PINION, HELIX_REAR, HELIX_RING, HELIX_RING_Z,
@@ -14,6 +16,39 @@ from .params import (
 
 Bounds = tuple[float, float, float, float]  # x0, x1, y0, y1
 Outline = list[tuple[float, float]]  # corners of a convex shape, counter-clockwise
+
+
+def parse_overrides(items: list[str]) -> dict:
+    """Parse repeatable `field=value` strings into typed SorterConfig keyword overrides (pure stdlib)."""
+    defaults = {f.name: getattr(SorterConfig(), f.name) for f in fields(SorterConfig)}
+    overrides: dict = {}
+    for item in items:
+        if "=" not in item:
+            raise ValueError(f"expected FIELD=VALUE, got {item!r}")
+        field, raw = (part.strip() for part in item.split("=", 1))
+        if field not in defaults:
+            raise ValueError(f"unknown SorterConfig field {field!r}")
+        sample = defaults[field]
+        if isinstance(sample, bool):
+            low = raw.lower()
+            if low not in ("true", "false", "1", "0"):
+                raise ValueError(f"expected boolean for {field!r}, got {raw!r}")
+            overrides[field] = low in ("true", "1")
+        elif isinstance(sample, float):
+            overrides[field] = float(raw)
+        elif isinstance(sample, int):
+            overrides[field] = int(raw)
+        elif isinstance(sample, tuple):
+            text = raw.strip("()[] ")
+            parts = [p for p in re.split(r"[,\s]+", text) if p]
+            caster = int if (sample and isinstance(sample[0], int)) else float
+            vals = tuple(caster(p) for p in parts)
+            if field in ("frame_x", "frame_y", "c4_at") and len(vals) != 2:
+                raise ValueError(f"{field!r} expects exactly 2 values, got {len(vals)}")
+            overrides[field] = vals
+        else:
+            raise ValueError(f"unsupported field type for {field!r}: {type(sample).__name__}")
+    return overrides
 
 
 def bounds(corners: Outline) -> Bounds:

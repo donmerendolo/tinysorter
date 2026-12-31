@@ -38,13 +38,14 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
 - **Shipped in `v0.24`:** pure-Python `flat_yaw` spot self-check (`v0.23` `#4`), full-group `helix_bounds` incl. motor & cradle (`v0.23` `#5`), `c4_mouth_blocked_pct` in `check-layout`, median-of-3 warm pytest budget & release `version`-bump policy in `AGENTS.md` (`v0.24` `#3`/`#4`).
 - **Shipped in `v0.25`:** pure-Python `beam_to_cheek_mm` / `beam_to_cheek_across_mm` in `check-layout` (`v0.24` `#2`, verified in `test_layout_checker_matches_cad`), plus `LOW_FRONT`/`HOOD_OUT`/`LEAN_IN`/`cheek_low`/`cheek_face` moved into `params.py` (partial `v0.22` `#3`).
 - **Multi-view / multi-pose `snap`** (`v0.21` Brief 1 `#3b`, `v0.23` Brief 1 `#6`): contact-sheet / closed-and-open side-by-side output in `tinysorter-cad snap` — parked until needed.
-- **Maintained pure-Python layout optimizer (`tinysorter-cad search`)** (`v0.21` Brief 1 `#4` / Brief 2 `#1`, `v0.23` Brief 1 `#2`, `v0.25` Brief 1 `#3`): reusable search over chute, `C4`, `C3`, and helix poses replacing throwaway scripts (**Accepted** — queued for next tooling pass).
+- **Shipped in `v0.29` Kaizen pass:** `inspect --dfm [--rot rx,ry,rz]` (print/mesh/wall/overhang check in 1 JSON call), pure-Python `check-layout --set field=value` (`v0.22 #1` / `v0.23 #3`), one-command sequential `cad/scripts/gate.py` (promoted from `v0.24 #1` after concurrent VTK render + warm-timing pollution in `v0.29`), gitignored `cad/.scratch/`, and the **test speed philosophy** in `AGENTS.md` replacing the brittle hard `10 s` ceiling.
+- **Maintained pure-Python layout optimizer (`tinysorter-cad search`)** (`v0.21` Brief 1 `#4` / Brief 2 `#1`, `v0.23` Brief 1 `#2`, `v0.25` Brief 1 `#3`): **Parked** while the `v0.28` layout is frozen for Phase-2 prototyping (low ROI until a future layout redesign).
 - **Chute thinnest-wall watch line in `report`** (`v0.21` Brief 2 `#4`): parked for Phase 3 (`min_wall >= 1.1 mm`; `0.5 mm` / `0.825 mm` / `0.87 mm` spots already logged above).
-- **Pending from `v0.22` Brief 1:** `check-layout --set field=value` (`#1`, echoed in `v0.23` `#3` — **Accepted**), sort `slack` / `--tightest N` (`#2`), move remaining `SLEEVE`/`HEAD_LOW` constants into `params.py` (`#3`), `snap --flap 0` (`#4`) *(all four **Accepted** for next tooling pass)*.
+- **Pending from `v0.22` Brief 1:** sort `slack` / `--tightest N` (`#2`), move remaining `SLEEVE`/`HEAD_LOW` constants into `params.py` (`#3`), `snap --flap 0` (`#4`) *(all three **Accepted** for next tooling pass)*.
 - **Triaged from `v0.23` Brief 1:**
-  - **Relative speed budget (`#1`):** **Superseded / refined in `v0.24`** — hard `<= 10 s` cap kept, evaluated as median of 3 solo warm runs.
+  - **Relative speed budget (`#1`):** **Superseded in `v0.29` Kaizen pass** — replaced hard second ceiling with the delta-based **test speed philosophy** in `AGENTS.md` §3 (`--durations=10` once on `> +2 s` jump or `> 1.5 s` test; no opaque verdict caches or profiling spirals).
 - **Triaged from `v0.24` Brief 1:**
-  - **Gate runner command (`#1`):** **Parked** (manual parallel/solo command chain is simple enough for now; revisit if release cycles grow).
+  - **Gate runner command (`#1`):** **Shipped in `v0.29` Kaizen pass** (`cad/scripts/gate.py`).
   - **Beam-to-cheek clearance in `check-layout` (`#2`):** **Shipped in `v0.25`**.
   - **Warm budget as median of 3–5 solo runs (`#3`):** **Accepted** (updated in `AGENTS.md` §3).
   - **Allow 1-line `version` bump in `pyproject.toml` in release briefs (`#4`):** **Accepted** (updated in `AGENTS.md` §2).

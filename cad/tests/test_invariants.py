@@ -247,6 +247,11 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
         with pytest.raises(SystemExit) as stop:
             cli.main(["inspect", *wrong])
         assert "no solid matches 'no_such_part'" in str(stop.value) or "no flap 3" in str(stop.value)
+    for rot in ("180,0,46", "-180,0,46"):
+        info, = said(capsys, "inspect", "--dfm", "C4_bracket_motor_arm", "--rot", rot)
+        assert max(info["size_mm"][:2]) <= 215 and info["solids"] == 1 and info["faces"] > 0
+        assert info["valid"] is True and info["overhang_mm2"] == 0.0
+        assert info["min_wall_mm"] >= 2.0 and len(info["min_wall_at"]) == 3
 
 
 def test_patterns_match_every_group():

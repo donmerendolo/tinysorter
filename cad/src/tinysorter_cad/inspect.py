@@ -1,10 +1,11 @@
 """Questions about the placed solids, answered as plain data: what is there, where it is, how far apart, and what clashes."""
 
 from fnmatch import fnmatchcase
+from math import cos, isfinite, radians
 
-from build123d import Location
+from build123d import Location, Rot
 
-from .analysis import _short, clash_details, clearance_between
+from .analysis import _short, clash_details, clearance_between, is_valid, min_wall
 from .assembly import MACHINE_SUBASSEMBLIES, SUBASSEMBLIES, build_sorter, sub
 from .core import leaves
 from .params import PRESETS
@@ -68,6 +69,33 @@ def clashes(solids) -> dict:
     return {"unexpected": sum(not c["declared"] for c in found), "clashes": found}
 
 
+def dfm(solids, rot: tuple[float, float, float] = (0.0, 0.0, 0.0)) -> list[dict]:
+    turn = Rot(*rot) if any(rot) else None
+    out = []
+    for s in solids:
+        oriented = turn * s if turn is not None else s
+        b = oriented.bounding_box()
+        overhang = sum(
+            f.area for f in oriented.faces()
+            if f.normal_at().Z < -cos(radians(45)) - 1e-8 and f.center().Z > b.min.Z + 0.1
+        )
+        wall, at = min_wall(oriented)
+        out.append({
+            "label": s.label,
+            "kind": s.kind,
+            "subassembly": s.subassembly,
+            "mat": s.mat,
+            "size_mm": _short(b.size),
+            "solids": len(oriented.solids()),
+            "faces": len(oriented.faces()),
+            "valid": bool(is_valid(oriented)),
+            "overhang_mm2": round(overhang, 2),
+            "min_wall_mm": round(wall, 3) if isfinite(wall) else None,
+            "min_wall_at": list(at) if isfinite(wall) else None,
+        })
+    return out
+
+
 def answer(args):
     """What the command line asked for."""
     solids = placed(args.preset, args.angle, args.flap, args.frame)
@@ -78,4 +106,6 @@ def answer(args):
     if args.clearance:
         found = [clearance_between(*(match_solids(solids, [p]) for p in pair)) for pair in args.clearance]
         return found if len(found) > 1 else found[0]
+    if args.dfm:
+        return dfm(match_solids(solids, args.dfm), args.rot)
     return clashes(solids)

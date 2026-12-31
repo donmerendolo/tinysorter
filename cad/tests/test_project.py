@@ -627,29 +627,34 @@ def test_layout_checker_matches_cad(cfg):
     bench = found["bench_targets"]
     near([bench["c4_motor_projection_margin_mm"], bench["c4_motor_vertical_gap_mm"]],
          [hole.min.X-motor.bounding_box().max.X, parts["C3_stator"].bounding_box().min.Z-motor.bounding_box().max.Z])
-    # a ball as wide as a drill rod, straight down between rotor, stator and plate: it just passes, and a little more does not
-    ball, (x, y) = found["vertical_ball_under_c4_mm"]["diameter"], found["vertical_ball_under_c4_mm"]["at"]
-    px, py = cfg.from_chute(x, y)
-    around = [parts[k] for k in ("feeder_plate", "C4_stator", "C4_rotor")]
-    rod = [solid(cyl(ball / 2 + more, cfg.under_plate, cfg.feeder_plate_top + 60, px, py)) for more in (-0.05, 0.25)]
-    assert an.interferences(rod[:1], around) == [] and an.interferences(rod[1:], around)
-    # what C4 stands on of the hole, as the common area of both outlines
-    c4, wedge = channel_center(cfg, "C4"), exit_arc(cfg, "C4", 102.5, 130, 0, 1, 20.5)
-    under_c4 = (solid(cyl(120, 0, 1, c4.X, c4.Y)) - wedge) & prism(frame.opening(cfg), Plane.XY, 1)
-    near([found["c4_mouth_blocked_pct"]], [100 * sum(s.volume for s in under_c4.solids()) / (deck.without_holes().area - deck.area)], 0.06)
-    # the beam in the hole, by its free way along X and Y, and in the bin
-    entry, = of(solids(cfg, "flow_probes"), "probe_beam_1x15_entry")
-    entry = entry.moved(back)
-    for i, free in enumerate((found["beam_1x15_mm"]["entry_margin_x"], found["beam_1x15_mm"]["entry_margin_y"])):
-        for more, touches in ((-0.05, False), (0.1, True)):  # one way or the other
-            shifted = [entry.moved(Location(tuple(way * (free + more) * (k == i) for k in range(3)))) for way in (-1, 1)]
-            assert bool(an.interferences(shifted, [turned["feeder_plate"]])) == touches, (i, more)
-    throat = solid(box(cfg.throat[0], cfg.throat[2], -cfg.half_width(1), cfg.half_width(1), 0, 800)).faces().filter_by(Plane.XY, reverse=True)
-    near([found["beam_1x15_mm"]["throat_margin"]], [min(v.distance_to(f) for v in entry.vertices() for f in throat)])
-    across = flat(cfg, BEAM, *cfg.beam_across_entry, cfg.under_plate, 90)
-    centred = flat(cfg, BEAM, cfg.beam_drop(90)[0], 0, cfg.throat[3], 90)
-    gaps = [across.distance_to(parts[k].moved(back)) for k in ("feeder_plate", "C4_rotor", "C4_stator")]
-    near([found["beam_1x15_mm"]["entry_margin_across"]], [min(*gaps, *(centred.distance_to(f) for f in throat))])
+    other = cfg_of(next(n for n in NAMES if n != name))
+    assert (cfg.mouth, cfg.c4_at, cfg.c4_exit, cfg.c3_bearing, cfg.helical_heading, cfg.c3_drop) == (
+        other.mouth, other.c4_at, other.c4_exit, other.c3_bearing, other.helical_heading, other.c3_drop
+    )
+    if name == "desktop_3lvl":
+        # a ball as wide as a drill rod, straight down between rotor, stator and plate: it just passes, and a little more does not
+        ball, (x, y) = found["vertical_ball_under_c4_mm"]["diameter"], found["vertical_ball_under_c4_mm"]["at"]
+        px, py = cfg.from_chute(x, y)
+        around = [parts[k] for k in ("feeder_plate", "C4_stator", "C4_rotor")]
+        rod = [solid(cyl(ball / 2 + more, cfg.under_plate, cfg.feeder_plate_top + 60, px, py)) for more in (-0.05, 0.25)]
+        assert an.interferences(rod[:1], around) == [] and an.interferences(rod[1:], around)
+        # what C4 stands on of the hole, as the common area of both outlines
+        c4, wedge = channel_center(cfg, "C4"), exit_arc(cfg, "C4", 102.5, 130, 0, 1, 20.5)
+        under_c4 = (solid(cyl(120, 0, 1, c4.X, c4.Y)) - wedge) & prism(frame.opening(cfg), Plane.XY, 1)
+        near([found["c4_mouth_blocked_pct"]], [100 * sum(s.volume for s in under_c4.solids()) / (deck.without_holes().area - deck.area)], 0.06)
+        # the beam in the hole, by its free way along X and Y, and in the bin
+        entry, = of(solids(cfg, "flow_probes"), "probe_beam_1x15_entry")
+        entry = entry.moved(back)
+        for i, free in enumerate((found["beam_1x15_mm"]["entry_margin_x"], found["beam_1x15_mm"]["entry_margin_y"])):
+            for more, touches in ((-0.05, False), (0.1, True)):  # one way or the other
+                shifted = [entry.moved(Location(tuple(way * (free + more) * (k == i) for k in range(3)))) for way in (-1, 1)]
+                assert bool(an.interferences(shifted, [turned["feeder_plate"]])) == touches, (i, more)
+        throat = solid(box(cfg.throat[0], cfg.throat[2], -cfg.half_width(1), cfg.half_width(1), 0, 800)).faces().filter_by(Plane.XY, reverse=True)
+        near([found["beam_1x15_mm"]["throat_margin"]], [min(v.distance_to(f) for v in entry.vertices() for f in throat)])
+        across = flat(cfg, BEAM, *cfg.beam_across_entry, cfg.under_plate, 90)
+        centred = flat(cfg, BEAM, cfg.beam_drop(90)[0], 0, cfg.throat[3], 90)
+        gaps = [across.distance_to(parts[k].moved(back)) for k in ("feeder_plate", "C4_rotor", "C4_stator")]
+        near([found["beam_1x15_mm"]["entry_margin_across"]], [min(*gaps, *(centred.distance_to(f) for f in throat))])
     near([found["beam_1x15_mm"]["bin_l1_spare"]], [an.beam_spare(cfg)])
     parted = {pose: of(in_chute(cfg, "chute", flap=pose), "flap_panel_1")[0] for pose in (None, 1)}
     (x0, z0, x1, z1), (hx, hz), w = cfg.throat, cfg.hinge(1), cfg.half_width(1)
@@ -720,8 +725,9 @@ def test_layout_checker_matches_cad(cfg):
     near((*h["x"], *h["y"], *h["z_over_plate"]), [f(getattr(getattr(b, end), axis) for b in whole) - (z if axis == "Z" else 0) for axis in "XYZ" for end, f in (("min", min), ("max", max))], 0.05)
     lip = mini.lip(cfg)
     near(found["travel_deg"].values(), (travel(cfg, "C3", (lip.X, lip.Y)), travel(cfg, "C4")))
-    turning = [solid(Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location * s) for s in mini.barrel_sweep()]
-    near([found["barrel_to_c3_rim_mm"]], [an.clearance_between(turning, [parts["C3_stator"]])["distance_mm"]])
+    if name == "desktop_3lvl":
+        turning = [solid(Location((0, 0, cfg.feeder_plate_top)) * mini.tilted_frame(cfg).location * s) for s in mini.barrel_sweep()]
+        near([found["barrel_to_c3_rim_mm"]], [an.clearance_between(turning, [parts["C3_stator"]])["distance_mm"]])
     cuts = {}
     for s in parts.values():
         if s.mat == "extrusion":
@@ -754,10 +760,29 @@ def test_slack_is_negative_where_a_check_fails():
 
 
 def test_layout_checker_needs_no_kernel():
-    """Half a second, and neither build123d nor the kernel is imported."""
-    code = ("import sys; from tinysorter_cad.cli import main; main(['check-layout']); "
-            "sys.exit(bool({'build123d', 'nanocct', 'numpy'} & set(sys.modules)))")
+    """Half a second, and neither build123d nor the kernel is imported (including --set overrides)."""
+    code = (
+        "import io, json, sys\n"
+        "from contextlib import redirect_stdout\n"
+        "from tinysorter_cad.cli import main\n"
+        "buf = io.StringIO()\n"
+        "with redirect_stdout(buf):\n"
+        "    main(['check-layout'])\n"
+        "base = json.loads(buf.getvalue())\n"
+        "buf = io.StringIO()\n"
+        "with redirect_stdout(buf):\n"
+        "    main(['check-layout', '--set', 'c3_drop=100'])\n"
+        "raised = json.loads(buf.getvalue())\n"
+        "assert raised[0]['bench_targets']['c4_motor_vertical_gap_mm'] == 25.248\n"
+        "assert round(raised[0]['envelope_mm'][2] - base[0]['envelope_mm'][2], 2) == 20.0\n"
+        "try:\n"
+        "    main(['check-layout', '--set', 'no_such_field=1'])\n"
+        "    sys.exit(2)\n"
+        "except SystemExit as e:\n"
+        "    assert 'no_such_field' in str(e)\n"
+        "sys.exit(bool({'build123d', 'nanocct', 'numpy'} & set(sys.modules)))\n"
+    )
     start = time.perf_counter()
-    done = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False)
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False, encoding="utf-8")
     assert done.returncode == 0, done.stderr
     assert time.perf_counter() - start < 2  # 0.1 s on its own; loose, for a busy machine
