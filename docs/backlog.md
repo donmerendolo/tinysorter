@@ -56,3 +56,5 @@ Promote an item from this list into `cad/` **only** after the owner and orchestr
   - **Chute-relative drum-sweep test angles + auto worst-phase sampling (`#4`):** **Accepted** (queued — prevents missed cheek-bend dips like `19°`).
   - **Pitching `1×15` beam probe (`#5`):** **Parked** (Phase 4 / **B1** — flat path is the strict geometric upper bound; verify real tipping physically).
   - **Settle real drop-zone center in B1 trial (`#6`):** **Accepted (Phase 4 · B1/B3)** — shifts Level-1 drop-cone payload by `~15%`.
+- **Triaged from post-`v0.28` non-cuboid spike (Astra 6.3 · `medium`):**
+  - **Post-square convex hull as permanent desk-footprint definition (separate from foot-center tipping polygon and 3D `envelope_mm`):** **Accepted** (codified in `docs/agents/methodology.md` Rule 13; implement in `cad/` whenever a non-rectangular chassis is promoted).
