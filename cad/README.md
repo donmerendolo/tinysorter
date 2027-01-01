@@ -1,6 +1,6 @@
-# tinysorter CAD · Phase 2 feeder and chute bench (`v0.30`)
+# tinysorter CAD · Phase 2 bench fabrication (`v0.31.0`)
 
-The B1/B2 feeder adds printed drive mounts, a geared barrel, bearing seats and interlocking birch panels to the schematic desktop sorter. The chute adds bonded printed sections, pivot shafts, travel stops and a slotted servo mount. The frame, drum, keep-outs and flow probes retain their Phase 1 scope. The model omits fastening hardware, cut files, nesting and a bill of materials.
+The B1/B2 feeder adds printed drive mounts, a geared barrel, bearing seats and interlocking birch panels to the schematic desktop sorter. The chute adds bonded printed sections, pivot shafts, travel stops and a slotted servo mount. The frame, drum, keep-outs and flow probes retain their Phase 1 scope. The model omits fastening hardware, full-machine fabrication files and a bill of materials.
 
 **Feeder bench (`B1/B2`) ready for prototype review.** Real V2 STL measurements show `stator-323b2d1f94a5.stl` opens only at `224°–264°` (`−69°..−29°` from exit) and the stock `input-gear` spans `9.5–30.352 mm` above the channel base, fixing `MOTOR_FACE = 34.752 mm`. Both two-piece printable brackets (`<= 215 mm`, `0 mm²` overhang) route through that cutout: `C3` uses `(−46.0°, 0.0°)` and `C4` uses `(−53.0°, −17.0°)` (`2.38 mm` idler-to-boss clearance, `2.02 mm` motor-to-stator clearance, `5.25 mm` vertical clearance below `C3_stator` at `80 mm` drop and `25.25 mm` at `100 mm`). The raised `C4` motor corner projects `6.87 mm` (`51.0 mm²`, `0.18%`) over the empty far `−X` corner of the plate opening at `z = 34.75–74.75 mm`, staying `51.3 mm` clear of `exit_arc`, `63.4 mm` clear of `vertical_ball`, and `>= 7.7 mm` clear of flat `1×15` beam drops `[C]`.
 
@@ -52,6 +52,31 @@ Nothing has been built yet: every number here is calculated `[C]` on the envelop
 - **Electronics.** The front-left deck (`−X,−Y`) reserves `120 × 210 × 58 mm` (`1.46 L`) with at least `63.15 mm` horizontal separation from the helix and cradle [C]. Phase 3 requires a closed lid against pieces spilled beside the helix. The `24 × 16 mm` grommet ends flush beneath the enclosure and extends `20 mm` below the plate, `60.83 mm` clear of the swept drum [C]. Reserve it only for low-voltage leads to the 24 V supply, PG5, upper index sensor and one or two chute servos [E].
 - **Power.** The intact certified external `24 V, 120 W` PSU stands upright along the rear-left wall (`−X,+Y`). Its `35 × 67 × 197 mm` envelope includes two `15 mm` plug allowances, spans `z = 30–227 mm` and clears the drum by `57.81 mm` [C]. Route AC out near desk height and only the thin DC lead up the post [E]. The bin pullout remains on `−Y` [F] ([zones](src/tinysorter_cad/zones.py)).
 - **Servos.** Both keep-outs are on the `-Y` side of the chute. `flap_1` turns by `92°`, too far for the linkage of `flap_2`, so its `MG995` sits right on the hinge.
+
+## B1/B2/B3 fabrication pack
+
+Run from the repository root. The [exporter](src/tinysorter_cad/bench.py) writes to `cad/out/bench/<preset>/`. Use the global `--out PATH` before the command to change the output root. Follow the generated `manifest.txt` for one preset at a time. Re-exporting replaces listed files and leaves unrelated files alone.
+
+```bash
+uv --directory cad run tinysorter-cad export-bench
+uv --directory cad run tinysorter-cad export-bench --preset desktop_2lvl
+```
+
+| For one machine | Default `desktop_3lvl` | `desktop_2lvl` |
+|---|---|---|
+| STL, print each file once in mm | 6 feeder + 20 chute | 6 feeder + 16 chute |
+| 6 mm birch, one of each DXF | 3 sheets including coupon | 3 sheets including coupon |
+| 3 mm corrugated cardboard, one bin per DXF copy | 8 × 45°, 12 × 30°, 16 × 22.5° | 8 × 45°, 16 × 22.5° |
+| Back / front heights, top tier first (mm) | 92 / 42, 78 / 42, 78 / 42 | 98 / 48, 85 / 48 |
+
+Keep the exported print orientations. Check brim and machine margins separately on a 220 × 220 mm bed. DXFs use millimetres and fit 400 × 300 mm. Geometry is nominal. Apply measured kerf compensation once in CAM, outside outlines and inside holes. Leave fold axes unchanged. Cut holes before outside contours.
+
+1. Cut `calibration_6mm.dxf` first. The two 50 × 30 mm coupons each have a 6 × 15 mm slot and Ø8 and Ø3.4 mm holes. Measure stock thickness, check the cross-lap and try the actual shafts and screws. Adjust CAM and repeat on scrap before cutting panels.
+2. Pair the three narrow webs in `c3_stand.dxf` with the three wider ribs, slots facing each other. Seat the crosses under the C3 stator ring. Fit each channel's own spider and inverted motor arm at its exit cutout. Check free gear rotation.
+3. Fit both stringers from `roller_cradle.dxf` into the two yokes with the straight feet on the deck. The front yoke carries the motor and two track bearings, the rear carries the thrust bearing. Fit the pinion, seat the closed barrel end on the rear bearing and check mesh by hand.
+4. For cardboard, score blue `FOLD` first and through-cut red `CUT` only. Fold the sides upright, turn the four tabs inward and glue against the end walls. Seat the end walls between the sides and close the two 45° bin front facets at the centre. Check one sample per tier against the shelf and lip before making multiples. The [net](src/tinysorter_cad/bins.py) uses the outside floor and rim dimensions. Flute crush, bend allowance, tab thickness and glue buildup need a physical trial.
+
+Supply unmodified V2 C3/C4 channels and stock gears separately. Their CAD envelopes are excluded, as are cameras, rings, masts, three NEMA 17 motors, two 6806 bearings, five 608 bearings, steel pivots, servos, couplings, ties, adhesive and fasteners. Deck, frame, drum, electronics and power hardware remain outside the pack. See the chute steps below for shaft and servo fit.
 
 ## Chute bench assembly
 
@@ -149,7 +174,7 @@ uv run pytest -q --exact          # pure OCCT B-rep checks without Manifold pref
 - **Power loss.** Hard stops limit travel. There is no spring return to the default route. Test sag and stop loads before cycling the servo [E].
 - **Friction, bounce, and jams are not modelled.** Ball/beam checks prove geometric room along an assumed path.
 - **Drum motor access and heat.** The `PG5` is enclosed by its turret and lies flush under the plate: fixing, cooling and removal are open until Phase 2 `[E]`.
-- **Deferred work.** Fasteners, shelf stiffness, hubs, bin clips, DXFs and the BOM remain outside this chute brief.
+- **Deferred work.** Fasteners, shelf stiffness, hubs, bin clips, frame and drum DXFs and the BOM remain deferred.
 - **Downstream firmware reminders:** per-level bin 1 angles are `−22.5°`, `−15°`, and `−11.25°` (`−22.5°` and `−11.25°` on two levels); index pulse sits at `60°`; drive calculations use the actual `PG5` ratio of `5.18:1` ([parameters](src/tinysorter_cad/params.py)) `[F]`.
 
 The V2 channels come from Sorter V2 by Basically Technologies LLC and its contributors. See [ATTRIBUTION.md](../ATTRIBUTION.md).

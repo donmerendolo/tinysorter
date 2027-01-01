@@ -848,3 +848,77 @@ def test_layout_checker_needs_no_kernel():
     done = subprocess.run([sys.executable, "-c", code], capture_output=True, check=False, encoding="utf-8")
     assert done.returncode == 0, done.stderr
     assert time.perf_counter() - start < 2  # 0.1 s on its own; loose, for a busy machine
+
+@pytest.mark.parametrize("name", NAMES)
+def test_bin_nets(name):
+    from tinysorter_cad.bins import bin_pattern
+
+    cfg = cfg_of(name)
+    for level, count in enumerate(cfg.bin_counts, 1):
+        floor = [Vector(*p) for p in cfg.bin_floor(count)]
+        face, folds = bin_pattern(cfg, level)
+        assert face.is_valid and not face.inner_wires()
+        assert face.bounding_box().size.X <= 400 and face.bounding_box().size.Y <= 300
+        assert len(folds) == len(floor) + 4
+        high, low = cfg.wall_height(level), cfg.front_height(level)
+        for p, q in zip(floor, floor[1:] + floor[:1]):
+            along = (q - p).normalized()
+            out = Vector(along.Y, -along.X)
+            side = abs(along.X) > 0.5
+            def trim(v):
+                return 0 if side else 0.2 + (cfg.cardboard if abs(v.Y) > 1e-6 else 0)
+            start, end = p + along * trim(p), q - along * trim(q)
+            assert any((e @ 0 - start).length < 1e-6 and (e @ 1 - end).length < 1e-6 for e in folds)
+            # Fold the rim back through 90 degrees. Both ends and the changes of slope must match the solid.
+            points = [start, end]
+            if side:
+                points.extend(p + along * ((x - p.X) / along.X) for x in (low_from(cfg, level), low_from(cfg, level) - high + low))
+            for v in points:
+                height = min(high, max(low, low + low_from(cfg, level) - v.X))
+                assert face.outer_wire().distance_to(v + out * height) < 1e-5
+                assert bin_solid(cfg, level).distance_to(v + Vector(0, 0, height)) < 1e-5
+
+
+@pytest.mark.release
+@pytest.mark.parametrize("name", NAMES)
+def test_bench_files(name, tmp_path):
+    import struct
+    from collections import Counter
+
+    import ezdxf
+    from ezdxf import bbox
+
+    from tinysorter_cad.bench import export_bench
+
+    cfg = cfg_of(name)
+    paths = export_bench(tmp_path, name)
+    expected = {s.label for s in solids(cfg, "chute", "feeder") if s.mat.startswith("print")}
+    assert {p.stem for p in paths if p.suffix == ".stl"} == expected
+    assert len(expected) == (26 if cfg.levels == 3 else 22)
+    assert len(paths) == len(expected) + 4 + cfg.levels
+    for path in paths:
+        if path.suffix == ".stl":
+            data = path.read_bytes()
+            assert len(data) == 84 + 50 * struct.unpack_from("<I", data, 80)[0] > 84
+            edges = Counter()
+            for row in struct.iter_unpack("<12fH", data[84:]):
+                vertices = [row[i:i+3] for i in (3, 6, 9)]
+                assert len(set(vertices)) == 3
+                edges.update(zip(vertices, vertices[1:] + vertices[:1]))
+            assert all(n == edges[b, a] == 1 for (a, b), n in edges.items()), path
+            for axis in zip(*(a for a, _ in edges)):
+                assert -1e-5 <= min(axis) <= 0.04 and max(axis) <= 220
+        elif path.suffix == ".dxf":
+            doc = ezdxf.readfile(path)
+            model = doc.modelspace()
+            assert doc.units == 4 and not doc.audit().has_errors
+            limits = bbox.extents(model)
+            assert limits.extmin.isclose((0, 0, 0), abs_tol=1e-5)
+            assert limits.extmax.x <= 400 and limits.extmax.y <= 300 and abs(limits.extmax.z) < 1e-5
+            layers = Counter(e.dxf.layer for e in model)
+            assert layers["CUT"] and set(layers) <= {"CUT", "FOLD"}
+            if path.stem.startswith("bin_"):
+                assert layers["FOLD"] == (9 if "45deg" in path.stem else 8)
+            else:
+                assert not layers["FOLD"]
+                assert len(model.query("CIRCLE")) == {"roller_cradle": 8, "calibration_6mm": 4, "c3_stand": 0}[path.stem]

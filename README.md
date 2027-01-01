@@ -6,7 +6,7 @@
   <img src="docs/images/tinysorter-v029.png" alt="tinysorter v0.29 Phase 2 B1/B2 feeder bench + Phase 1 schematic CAD — desktop 3-level (36-bin, default) inverted-drum LEGO sorter with 606x512 mm frame, Ø430 mm drum, printable <215 mm 2-piece V2 C3/C4 brackets through real 224-264 deg cutout (MOTOR_FACE 34.752 mm, C4 -53/-17 deg with 2.38 mm boss clearance), 3-trestle 6 mm birch C3 stand, and real 79T/20T involute 215 mm mini helix on a 4-board tabbed birch cradle" width="72%">
 </p>
 
-> **Status: parametric CAD v0.30 · Phase 2 bench prototype.** The split chute uses bonded joints, steel pivots, travel stops and slotted servo rails alongside the v0.29 feeder shown above. The frame and drum remain schematic. No physical tests have been run. See the [assembly guide](cad/README.md) before printing. Explore the offline [3D viewer](https://donmerendolo.github.io/tinysorter/viewer.html) (**`desktop_3lvl` · 36 bins, default** and `desktop_2lvl` · 24 bins) with 1-click `Keep-outs` / `Flow probes` toggles, or experiment with earlier `v0.20–v0.21` straight-shaft layouts in the interactive [Layout Explorer](https://donmerendolo.github.io/tinysorter/layout-explorer.html). The complete previous Phase-3 detailed baseline (`25` laser DXFs + interactive BOM) is permanently archived at git tag **`v0.19`**.
+> **Status: parametric CAD v0.31 · Phase 2 bench prototype.** Run `uv --directory cad run tinysorter-cad export-bench` for the default three-level bench STLs, birch sheets and cardboard patterns. The split chute uses bonded joints, steel pivots, travel stops and slotted servo rails alongside the v0.29 feeder shown above. The frame and drum remain schematic. No physical tests have been run. See the [assembly guide](cad/README.md) before printing. Explore the offline [3D viewer](https://donmerendolo.github.io/tinysorter/viewer.html) (**`desktop_3lvl` · 36 bins, default** and `desktop_2lvl` · 24 bins) with 1-click `Keep-outs` / `Flow probes` toggles, or experiment with earlier `v0.20–v0.21` straight-shaft layouts in the interactive [Layout Explorer](https://donmerendolo.github.io/tinysorter/layout-explorer.html). The complete previous Phase-3 detailed baseline (`25` laser DXFs + interactive BOM) is permanently archived at git tag **`v0.19`**.
 
 ## Why it exists
 
@@ -59,7 +59,8 @@ Headline build-cost estimates are intentionally omitted until a physical prototy
 | Desktop feasibility, V2 STL slicing & review audits | [05 · Desktop compact feasibility & review findings](docs/research/05-desktop-compact-feasibility-and-review-findings.md) |
 | Multi-pass sorting cycles & bin architecture trade-offs | [06 · Multi-pass sorting cycles & bin trade-offs](docs/research/06-multi-pass-sorting-cycles-and-bin-architecture-tradeoffs.md) |
 | Cross-dataset generalization (`SPIKE`, `FLL`, `Technic`, `System`) | [07 · Cross-dataset sorting generalization](docs/research/07-cross-dataset-sorting-generalization.md) |
-| Latest session & all logs (001–030) | [Devlog 030 · Split chute and flaps](docs/devlog/030-split-chute.md) |
+| Latest session & all logs (001–031) | [Devlog 031 · Bench exports](docs/devlog/031-bench-exports.md) |
+| Cardboard patterns and sheet limits | [Research 09](docs/research/09-bench-patterns.md) |
 | Chute fabrication and joint trade-offs | [Research 08](docs/research/08-chute-joints.md) |
 | Multi-agent engineering experiment | [Methodology](docs/agents/methodology.md) |
 | Reproducing the V2 audit & catalog benchmarks | [Reproducing the audit](docs/reproducing-audit.md) |

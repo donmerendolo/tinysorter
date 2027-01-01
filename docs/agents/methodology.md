@@ -1,6 +1,8 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated 2027-01-01. CAD v0.30 closes Brief 2A. Brief 2B covers cardboard patterns and bench exports.
+Living document. Last updated 2027-01-01. CAD v0.31 closes Brief 2B. Physical validation is pending.
+
+[Devlog 031](../devlog/031-bench-exports.md) records the export audit. Verify emitted STL edges and DXF layers, dimensions and contour closure against the preset manifest. On Windows run the runtime-only checks serially to limit peak memory across OCCT processes.
 
 [Devlog 030](../devlog/030-split-chute.md) records the release checks. For split parts, test printability on individual solids and flow continuity on their assembled union. Check bond lands and travel limits separately.
 

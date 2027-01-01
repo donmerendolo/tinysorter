@@ -46,6 +46,8 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command", required=True)
     check_cmd = commands.add_parser("check-layout", help="print the layout of both machines as JSON, from the parameters alone, in a blink; fails if a check does")
     check_cmd.add_argument("--set", action="append", default=[], metavar="FIELD=VALUE", help="override a SorterConfig field before checking (repeatable, e.g. --set c3_drop=100 --set frame_x=-240,366)")
+    bench = commands.add_parser("export-bench", help="write print-ready STLs and laser DXFs for one bench preset")
+    bench.add_argument("--preset", choices=tuple(PRESETS), default="desktop_3lvl")
     build = commands.add_parser("build", help="write the viewer, index.html and one GLB for each machine")
     build.add_argument("--step", action="store_true", help="also write STEP AP242 (slower)")
     render = commands.add_parser("render", help="write the PNG review sheets; needs the packages of the dev group")
@@ -107,6 +109,9 @@ def main(argv: list[str] | None = None) -> None:
         before, after = (load(args.against), [check(name) for name in PRESETS]) if args.against else map(load, args.files)
         found = changes(before, after, args.tol)
         print(json.dumps({"changes": found}, indent=2) if args.json else table(found))
+    elif args.command == "export-bench":
+        from .bench import export_bench
+        written = export_bench(args.out, args.preset)
     elif args.command == "build":
         from .export import build_all
         written = build_all(args.out, step=args.step)

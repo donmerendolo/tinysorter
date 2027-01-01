@@ -46,7 +46,7 @@ def check(temp: Path) -> None:
         return done
 
     baseline.write_text(tool("check-layout").stdout, encoding="utf-8")
-    with ThreadPoolExecutor(3) as pool:  # they share nothing
+    with ThreadPoolExecutor(1 if os.name == "nt" else 3) as pool:  # Avoid concurrent OCCT memory peaks on Windows.
         jobs = [pool.submit(tool, *args) for args in (("report",), ("build",), ("diff", "--against", baseline), ("inspect", "--bbox", "chute_top"))]
         snap = pool.submit(tool, "snap", "chute_top", ok=False)
         report, _, layout, boxes = (job.result() for job in jobs)
