@@ -11,7 +11,7 @@ Rules and engineering contracts for AI agents working in this repository.
 
 ## 2. Active phase & non-negotiable CAD rules
 
-- **Active phase:** **`Phase 2 — B1/B2 Bench Architecture (v0.29; Brief 1 feeder/drive done, Brief 2 split chute + cardboard bin DXF + export-bench next)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
+- **Active phase:** **`Phase 2 — B1/B2 Bench Architecture (v0.30; Brief 2A bonded chute done, Brief 2B cardboard bin DXF + export-bench next)`**. Full Phase-3 detailed baseline is permanently archived at git tag **`v0.19`**.
 - **Phase-1 modeling scope:** Model ONLY functional envelopes, kinematics, translucent `keepouts` (`psu`, `electronics`, `wiring`, `servos`, `bin_pullout`), and `flow_probes` (`C4` exit arc, `1×15` beam, `Ø64`/`Ø40` balls). **Zero fasteners, corner brackets, tabs/slots, bin clips, DXFs, or BOM.** Defer all Phase-2/3 ideas to [`docs/backlog.md`](docs/backlog.md) until an explicit human + orchestrator phase gate.
 
 Source of truth: [`docs/adr/0003-desktop-compact-architecture.md`](docs/adr/0003-desktop-compact-architecture.md) (given rules) and [`docs/design-couplings.md`](docs/design-couplings.md) (inherent couplings discovered while designing, revised whenever reframed).

@@ -78,6 +78,7 @@ def front_profile(down, side):
 
 NEMA17, NEMA17_LONG = 42.0, 40.0  # envelope of the motors of helix and channels
 LOW_FRONT = 6.0  # the walls of a bin are down to the height of its front rim this far inside the reach of a lip
+CHEEK_BEVEL = 0.5  # break the acute inner edge facing the bin
 HOOD_OUT = 40.0  # how far the visor and both cheeks reach in over bin 1, beyond the lip
 LEAN_IN = 0.3  # how much either cheek of the way into bin 1 leans in, by its height: at the throat it is as wide as that, so that no ledge is left there
 RAMP = 3.8  # vertical thickness of a ramp: 3 mm square to it

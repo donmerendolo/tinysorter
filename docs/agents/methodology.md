@@ -1,6 +1,8 @@
 # Methodology: physical engineering with AI agents
 
-Living document. Last updated: 2026-12-31, CAD v0.29 (Phase 2 `B1/B2` feeder bench Brief 1 done — printable `< 215 mm` V2 `C3`/`C4` brackets, `C3` birch stand & real `79T/20T` involute `mini_helical`; Brief 2 split chute + cardboard bin DXFs + `export-bench` next).
+Living document. Last updated 2027-01-01. CAD v0.30 closes Brief 2A. Brief 2B covers cardboard patterns and bench exports.
+
+[Devlog 030](../devlog/030-split-chute.md) records the release checks. For split parts, test printability on individual solids and flow continuity on their assembled union. Check bond lands and travel limits separately.
 
 `tinysorter` is both a machine and an experiment. We want to find out **how far multiple AI agents can get designing a physical object and where a human is still indispensable**. We therefore record what worked, what had to be corrected, and what an agent cannot do.
 

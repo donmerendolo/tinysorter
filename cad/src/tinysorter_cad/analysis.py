@@ -31,7 +31,6 @@ from . import mini_helical as mini
 from .assembly import build_sorter, machine_leaves, sub
 from .bins import bin_centers, bin_solid, flat_litres, payload
 from .channels import channel_center, travel
-from .chute import split_z
 from .core import MATERIALS, box, child, leaves
 from .params import BEAM, LAMP, PRESETS, SorterConfig
 from .zones import PLAY, _resample
@@ -754,8 +753,8 @@ def _size(solid: Shape) -> tuple[float, float, float]:
 
 def chute_halves(cfg: SorterConfig, sorter: Compound) -> list[tuple[float, float, float]]:
     """Size of both parts of the chute, square to its own frame, when it is divided at `split_z`."""
-    body, z = child(sub(sorter, "chute"), "chute_body"), split_z(cfg)
-    return [_size(body & box(0, 400, -200, 200, *span)) for span in ((z, 600), (0, z))]
+    body = child(sub(sorter, "chute"), "chute_body")
+    return [_size(child(body, name)) for name in ("chute_top", "chute_lower")]
 
 
 def plate_parts(cfg: SorterConfig, sorter: Compound, rows: int = 1) -> list[tuple[float, float, float]]:

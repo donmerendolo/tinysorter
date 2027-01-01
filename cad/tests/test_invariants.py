@@ -76,7 +76,7 @@ def test_keepouts_stay_free(cfg):
 def test_drum_rotates_cleanly(cfg):
     """All the parts that stand still, over the 45 deg after which level 1 looks the same: one and a half of the 30 deg of level 2, and twice the 22.5 deg of level 3."""
     still = [s for s in solids(cfg, "frame", "chute", "shaft_and_drive", "keepouts") if s.bounding_box(optimal=False).min.Z < cfg.under_plate]
-    faces = [(f, b) for s in of(still, "chute_body") for f, b in an._boxes(s.faces())
+    faces = [(f, b) for s in solids(cfg, "chute") for f, b in an._boxes(s.faces())
              if hypot(max(b[0], 0), max(b[1], -b[4], 0)) < cfg.drum_outer_radius + 3.9]  # no part of the drum reaches beyond its radius
     drum = solids(cfg, "drum")
     assert max(v.X**2 + v.Y**2 for s in drum for v in s.vertices()) <= (cfg.drum_outer_radius + 1e-6) ** 2
@@ -95,13 +95,14 @@ def test_drum_rotates_cleanly(cfg):
 @pytest.mark.parametrize("name,level", FLAPS)
 def test_flap_swings_free(name, level):
     cfg = cfg_of(name)
-    still = [s for s in solids(cfg, "drum", "frame", "chute", "keepouts") if s.kind != f"flap_panel_{level}"]
+    kinds = (f"flap_panel_{level}", f"pivot_{level}") + (("stop_arm",) if level == 1 else ())
+    still = [s for s in solids(cfg, "drum", "frame", "chute", "keepouts") if s.kind not in kinds]
     static, node, mount = an.StaticSet(still), sub(build_sorter(cfg, 0.0), "chute"), Location((0, 0, 0), (0, 0, cfg.chute_angle))
     full = chute.open_angle(cfg, level)
     assert full == {1: 92, 2: 52}[level]
     for turn in (full * k / 6 for k in range(7)):
         chute.set_flaps(cfg, node, level, turn)  # leaves the chute at its own origin
-        moving = of(leaves(node, mount), f"flap_panel_{level}")
+        moving = of(leaves(node, mount), *kinds)
         assert static.interferences(moving) == [], f"{turn} deg, " + an.format_clashes(moving, still)
     chute.set_flaps(cfg, node, None)
 
@@ -232,7 +233,7 @@ def test_inspect_cli_bbox_clearance_clashes(capsys):
     plate, = said(capsys, "inspect", "--bbox", "FEEDER_plate")
     assert plate["max"][2] == cfg.feeder_plate_top and plate["size"] == [606, 512, cfg.feeder_plate_thickness] and plate["subassembly"] == "frame"
     assert [b["label"] for b in said(capsys, "inspect", "--bbox", "bin_L1_[1]", "keepout_p*")] == ["bin_L1_1", "keepout_psu"]
-    body, = said(capsys, "inspect", "--bbox", "chute_body", "--frame", "chute")
+    body, = said(capsys, "inspect", "--bbox", "chute_top", "--frame", "chute")
     assert body["min"][1] == pytest.approx(cfg.mouth[0][1] - cfg.chute_wall, abs=0.01)
     assert body["max"][1] == cfg.half_width(1) + cfg.chute_wall
     gap = said(capsys, "inspect", "--clearance", "keepout_psu", "drum", "--frame", "chute")

@@ -239,7 +239,7 @@ def detail_chute(name: str, path: Path) -> Path:
     for level in range(1, cfg.levels + 1):
         last, size = level == cfg.levels, ball_size(cfg, level)
         sorter = build_sorter(cfg, cfg.index_deg(level), None if last else level)
-        shown = near(leaves(sorter, back), "bin_", "shelf", "chute_", "flap_panel", "feeder_plate", "C4_stator")
+        shown = near(leaves(sorter, back), "bin_", "shelf", "feeder_plate", "C4_stator") + list(leaves(sub(sorter, "chute"), back))
         probes = near(leaves(sorter, back), "probe_c4")
         v = View((x - 70, 0, cfg.under_plate / 2 + 20), -90, 0, cfg.under_plate * 1.2)
         path_ = [(back * Pos(*p)).position for p in ball_path(cfg, level, size)]
@@ -251,14 +251,14 @@ def detail_chute(name: str, path: Path) -> Path:
 
     sorter = build_sorter(cfg, cfg.index_deg(1))
     solids = list(leaves(sorter, back))
-    chute = near(solids, "chute_", "flap_panel", "keepout_servo")
+    chute = list(leaves(sub(sorter, "chute"), back)) + near(solids, "keepout_servo")
     v = View((x, 0, cfg.under_plate / 2 + 30), -38, 14, cfg.under_plate * 1.12)
     outside, = shoot(chute, [v])
     for level in range(1, cfg.levels):
         hx, hz = cfg.hinge(level)
         callout(outside, v, (hx + 20, -cfg.half_width(level) - 60, hz + 20), f"keepout_servo_{level}", (190, round(v.pixel((hx, -60, hz))[1]) + 60))
     callout(outside, v, (cfg.chute_far + cfg.chute_wall, 15, (cfg.throat[3] + cfg.foot[0][1]) / 2), "outer wall: flat and vertical\nfrom the plate to the lowest ramp", (960, 420))
-    tiles.append(("One smooth body, with the space of the fixed servos", outside))
+    tiles.append(("Bonded chute sections, fixed servo cradle and pivot shafts", outside))
 
     top, low = cfg.feeder_plate_top, cfg.level_z(1) + cfg.front_height(1) + 20
     near_, far, low_y, high_y = bounds(cfg.mouth)
@@ -274,7 +274,7 @@ def detail_chute(name: str, path: Path) -> Path:
     callout(plan, v, (cfg.c4_at[0] + 109 * cos(radians(cfg.c4_exit)), cfg.c4_at[1] + 109 * sin(radians(cfg.c4_exit)), top), "exit arc of C4: 44\u00b0,\nall of it over the hole", (1000, 700))
     tiles.append(("The hole in the plate from above, with a 1 \u00d7 15 beam", plan))
     v = View((130, 0, 0), 90, 89.9, 300)
-    parts_ = near(solids, "bin_45", "shelf", "chute_body", "flap_panel_1", "probe_beam_1x15_bin1")
+    parts_ = near(solids, "bin_45", "shelf", "probe_beam_1x15_bin1") + list(leaves(sub(sorter, "chute"), back))
     plan, = shoot(_cut(parts_, box(0, 400, -200, 200, cfg.level_z(1) - 6, low)), [v])
     for turn, text, at in zip(cfg.beam_turns, ("1 \u00d7 15 beam, flat, still\nturned as it left C4", "and square across:\nthe two worst ways in"), ((900, 140), (330, 930))):
         _, x, y, _ = cfg.beam_drop(turn)

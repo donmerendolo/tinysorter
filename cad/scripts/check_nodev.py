@@ -47,11 +47,11 @@ def check(temp: Path) -> None:
 
     baseline.write_text(tool("check-layout").stdout, encoding="utf-8")
     with ThreadPoolExecutor(3) as pool:  # they share nothing
-        jobs = [pool.submit(tool, *args) for args in (("report",), ("build",), ("diff", "--against", baseline), ("inspect", "--bbox", "chute_body"))]
-        snap = pool.submit(tool, "snap", "chute_body", ok=False)
+        jobs = [pool.submit(tool, *args) for args in (("report",), ("build",), ("diff", "--against", baseline), ("inspect", "--bbox", "chute_top"))]
+        snap = pool.submit(tool, "snap", "chute_top", ok=False)
         report, _, layout, boxes = (job.result() for job in jobs)
     for good, what in ((len(json.loads(report.stdout)) == 2, "report"), (layout.stdout.strip() == "No differences.", "diff"),
-                       (json.loads(boxes.stdout)[0]["label"] == "chute_body", "inspect"), ("needs the dev dependency group" in snap.result().stderr, "message of snap")):
+                       (json.loads(boxes.stdout)[0]["label"] == "chute_top", "inspect"), ("needs the dev dependency group" in snap.result().stderr, "message of snap")):
         if not good:
             raise SystemExit(f"FAILED: unexpected answer: {what}")
     wrong = [name for name in FILES if digest(out / name) != digest(CAD / "out" / name)]

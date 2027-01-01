@@ -12,7 +12,7 @@ from build123d import Cone, Edge, GeomType, Location, Plane, Pos, Rot, Vector, W
 
 from machine import FLAPS, LEVELS, NAMES, cfg_of, of, solid, solids
 from tinysorter_cad import analysis as an
-from tinysorter_cad import feeder, frame, layout, mini_helical as mini, zones
+from tinysorter_cad import chute, feeder, frame, inspect, layout, mini_helical as mini, zones
 from tinysorter_cad.assembly import build_sorter
 from tinysorter_cad.bins import bin_solid, flat_litres, low_from, payload
 from tinysorter_cad.channels import LENS, channel_center, exit_angle, exit_arc, travel
@@ -226,15 +226,70 @@ def test_c4_exit_arc_100pct_in_mouth(cfg):
     assert len(rods) == 10 and an.interferences(rods, others) == []
 
 
+@lru_cache(maxsize=None)
+def assembled_shell(cfg):
+    """Check the continuous flow surfaces on the union of the actual mating prints."""
+    first, *rest = of(in_chute(cfg, "chute"), "chute_top", "chute_lower", "hood_visor", "sill_1", "sill_2", "apron_")
+    return solid(first.fuse(*rest).clean())
+
+
 def _looks_out(cfg, body) -> list:
     """Every flat face of the chute that looks away from the drum and has nothing of the chute before it, from the top down, in the frame of the chute."""
     faces = [f for f in body.faces() if f.geom_type == GeomType.PLANE and f.normal_at().X > 0.02]
     return sorted((f for f in faces if f.bounding_box().min.X > cfg.chute_near + 40), key=lambda f: -f.center().Z)
 
 
+@pytest.mark.release
+@pytest.mark.parametrize("name", NAMES)
+def test_chute_prints(name):
+    rotations = {("chute_top", "servo_rail"): (0, 0, 0), ("chute_lower", "sill_splice"): (0, 90, 0),
+                 ("hood_visor",): (0, 180, 0), ("apron_",): (0, -90, 0),
+                 ("split_splice", "visor_splice", "sill_1", "sill_2", "flap_panel", "stop_"): (90, 0, 0)}
+    prints = [s for s in inspect.placed(name, frame="chute") if s.subassembly == "chute" and s.mat.startswith("print")]
+    assert len(prints) == (20 if cfg_of(name).levels == 3 else 16)
+    for s in prints:
+        rotation, = [r for names, r in rotations.items() if s.kind.startswith(names)]
+        row, = inspect.dfm([s], rotation)
+        assert row["valid"] and row["solids"] == 1 and max(row["size_mm"]) <= 220, row
+        assert row["overhang_mm2"] == 0 and row["min_wall_mm"] >= 1.1, row
+
+
+def test_chute_interfaces(cfg):
+    """Press each splice 0.1 mm into the shell to measure its bond land on both mating prints."""
+    parts = {s.label: s for s in in_chute(cfg, "chute")}
+    top, lower, hood = (parts[k] for k in ("chute_top", "chute_lower", "hood_visor"))
+    assert top.bounding_box().min.Z == pytest.approx(chute.split_z(cfg)) and lower.bounding_box().max.Z == pytest.approx(chute.split_z(cfg))
+    for k, shift in ((1, 0.1), (2, -0.1)):
+        for label, mates in (("split_splice", (top, lower)), ("visor_splice", (top, hood))):
+            strap = parts[f"{label}_{k}"].moved(Pos(0, shift, 0))
+            assert all(an.common_volume(strap, mate) >= 25 for mate in mates)
+    # Check the visor return at the old thin edge independently of the DFM sampling grid.
+    z = chute.hood_low(cfg, cfg.throat[0] - cfg.tip_cover - chute.TIP_ROOM)
+    assert an.filled(hood, [solid(box(151.8, 153.5, y - 0.2, y + 0.2, z + 0.01, z + 1.55)) for y in (-66.6, 66.6)])
+    for level in range(1, cfg.levels):
+        strap = parts[f"sill_splice_{level}"].moved(Pos(0.1, 0, 0))
+        assert all(an.common_volume(strap, parts[f"{kind}_{level}"]) >= 33 for kind in ("apron", "sill"))
+        shaft, panel = parts[f"pivot_{level}"], parts[f"flap_panel_{level}"]
+        assert shaft.distance_to(panel) == pytest.approx(0.05)
+        assert shaft.distance_to(top if level == 1 else lower) == pytest.approx(0.2)
+        assert shaft.bounding_box().size.Y >= 2 * (cfg.half_width(level) + cfg.chute_wall)
+    servo, = of(in_chute(cfg, "keepouts"), "keepout_servo_1")
+    assert servo.distance_to(parts["pivot_1"]) == pytest.approx(0)
+    for rail in of(parts.values(), "servo_rail"):
+        assert rail.distance_to(servo) == pytest.approx(0) and rail.distance_to(top) == pytest.approx(0)
+        assert sum(len(f.inner_wires()) for f in rail.faces().filter_by(Plane.XY)) == 8
+    for level, stop, extra in ((None, "stop_rest", -1), (1, "stop_open", 1)):
+        arm, = of(in_chute(cfg, "chute", flap=level), "stop_arm")
+        block = parts[stop]
+        assert arm.distance_to(block) == pytest.approx(0)
+        hx, hz = cfg.hinge(1)
+        overrun = arm.moved(Pos(hx, 0, hz) * Rot(0, extra, 0) * Pos(-hx, 0, -hz))
+        assert an.common_volume(overrun, block) > 5
+
+
 def test_outer_wall_is_one_flat_vertical_plane(cfg):
     """From the plate to the lowest ramp the outer wall is a single vertical plane, outside and inside: no step, no taper at its foot, no notch and no sliver."""
-    body, = of(in_chute(cfg, "chute"), "chute_body")
+    body = assembled_shell(cfg)
     outside, = _looks_out(cfg, body)
     x, t, top = cfg.chute_far, cfg.chute_wall, cfg.under_plate
     assert cfg.throat[2] == x and tuple(outside.normal_at()) == pytest.approx((1, 0, 0), abs=1e-9)
@@ -258,7 +313,7 @@ def test_flap_1_seals_the_other_way(cfg):
     """At rest nothing gets from the throat into level 1, and open nothing into the shaft. A slit narrower than any LEGO is left: at rest the tip hides behind the
     end of the wall over it, and open it ends right before the flat outer wall. No other line of sight leads past the flap."""
     (x0, z0, x1, z1), (hx, hz), w, top = cfg.throat, cfg.hinge(1), cfg.half_width(1), cfg.under_plate
-    body, = of(in_chute(cfg, "chute"), "chute_body")
+    body = assembled_shell(cfg)
     # where a piece would be behind the flap: over bin 1, or in the shaft
     behind = {None: [(x, cfg.lip(1)[1] + 6) for x in (150, 170, 185)], 1: [(x, hz - 25) for x in (hx + 2, hx + 35, cfg.chute_far - 5)]}
     for pose, corner in ((None, (x0, z0)), (1, (x1, z1))):
@@ -281,7 +336,7 @@ def test_flap_1_seals_the_other_way(cfg):
 
 def test_closed_lower_flaps(cfg):
     """The window of every lower level is closed by its flap, and a 64 mm ball passes behind it, down along the outer wall."""
-    body, = of(in_chute(cfg, "chute"), "chute_body")
+    body = assembled_shell(cfg)
     if cfg.levels == 3:
         flap, = of(in_chute(cfg, "chute"), "flap_panel_2")
         f, w, inner = flap.bounding_box(), cfg.half_width(2), cfg.chute_near + cfg.chute_wall
@@ -297,12 +352,18 @@ def test_closed_lower_flaps(cfg):
 
 def test_mouth_is_steep_and_ends_in_the_throat(cfg):
     """The two flared walls reach the throat without a shelf. Under C4 the plate reaches over the straight +Y wall."""
-    body, = of(in_chute(cfg, "chute"), "chute_body")
+    body = assembled_shell(cfg)
     (x0, z0, x1, _), w, top, k = cfg.throat, cfg.half_width(1), cfg.under_plate, cfg.funnel
     slopes = {}  # of every flat face of the shaft and the mouth that looks up and is not the rim: the ramps of 38 deg look towards the drum
     for f in body.faces():
         n, at = f.normal_at(), f.center()
         if f.geom_type == GeomType.PLANE and 0.02 < n.Z < 0.999 and (at.X >= cfg.chute_near or at.Z > z0 + 3):
+            # Only the two buried roof facets of the transverse journal sit at 45 degrees.
+            if cfg.levels == 3 and abs(at.Y) > cfg.half_width(2) and abs(at.Z - cfg.hinge(2)[1]) < 2:
+                hx, hz = cfg.hinge(2)
+                assert all(hypot(v.X - hx, v.Z - hz) <= 2.405 and abs(v.Y) >= cfg.half_width(2) - 1e-6 for v in f.vertices())
+                assert degrees(acos(n.Z)) == pytest.approx(45)
+                continue
             slopes[at.Z, at.Y, at.X] = degrees(acos(n.Z))
             assert slopes[at.Z, at.Y, at.X] >= 48 or (slopes[at.Z, at.Y, at.X] == pytest.approx(38) and n.X < -0.6), at
     assert len([z for z, *_ in slopes if z > z0 + 5]) == 2
@@ -321,7 +382,7 @@ def test_mouth_is_steep_and_ends_in_the_throat(cfg):
 
 def test_level_1_drops_into_bin_1_alone(cfg):
     """The way out over level 1 ends inside the walls of bin 1, whose width falls inwards: whatever leaves it, lands in that bin, also if the drum stops 1.5 deg off."""
-    body, = of(in_chute(cfg, "chute"), "chute_body")
+    body = assembled_shell(cfg)
     (xa, za), (xb, zb), (end, _) = cfg.cheek_low
     xs = [xa + 0.1, *(xa + (end - xa) * k / 8 for k in range(1, 8)), end - 1]
     heights = [max(zb, za + (zb - za) * (x - xa) / (xb - xa)) for x in xs]
@@ -434,7 +495,7 @@ def test_flat_parts_fall_past_c4_at_many_angles():
     assert [v for p in cfg.mouth for v in p] == pytest.approx([v for p in other.mouth for v in p]) and cfg.throat[::2] == pytest.approx(other.throat[::2])
     assert [z - cfg.under_plate for z in cfg.throat[1::2]] == pytest.approx([z - other.under_plate for z in other.throat[1::2]])
     around = [*of(in_chute(cfg, "feeder"), "C4_stator", "C4_rotor"), *of(in_chute(cfg, "frame"), "feeder_plate")]
-    body, z = of(in_chute(cfg, "chute"), "chute_body"), cfg.throat[1]
+    body, z = [assembled_shell(cfg)], cfg.throat[1]
     middle = (cfg.throat[0] + cfg.throat[2]) / 2
     for size, least in ((BEAM, 140), (PANEL, 150)):
         low, high, room, spots = layout.flat_yaw(cfg, size)
@@ -542,7 +603,7 @@ def test_four_corner_posts_whole_beams_and_plate_border(cfg):
     hole, = deck.inner_wires()
     assert deck.without_holes().area == pytest.approx(606 * 512) and deck.outer_wire().distance_to(hole) >= 20 and len(hole.edges()) == 4
     assert (deck.without_holes().area - deck.area) / 100 >= 200
-    body = of(parts, "chute_body", "flap_panel")
+    body = solids(cfg, "chute")
     assert an.clearance_between(body, [s for s in parts if s.mat == "extrusion"])["distance_mm"] >= 15
     # the drum clears every beam beside it
     assert min(-x0, x1, -y0, y1) - 20 - cfg.drum_outer_radius >= 5
@@ -610,6 +671,7 @@ def test_layout_checker_matches_cad(cfg):
     for number, slack in ((found["vertical_ball_under_c4_mm"]["diameter"] - 115, "vertical_ball"), (found["travel_deg"]["C4"] - 240, "c4_travel_min"), (found["plate_mm"]["border"] - 20, "plate_border")):
         assert found["slack"][slack] == pytest.approx(number, abs=0.0101)
     parts = {s.label: s for s in solids(cfg)}
+    parts["chute_body"] = assembled_shell(cfg)
     turned = {k: parts[k].moved(back) for k in ("feeder_plate", "flap_panel_1", "chute_body")}
 
     def near(a, b, by=0.02):

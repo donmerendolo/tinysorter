@@ -10,7 +10,7 @@ import re
 
 from .params import (
     BEAM, EXIT, WINDOW, HELIX_AXES, HELIX_BODY, HELIX_CONTACT, HELIX_INNER, HELIX_LENGTH, HELIX_PINION, HELIX_REAR, HELIX_RING, HELIX_RING_Z,
-    HELIX_ROLLER, HELIX_TRACK, HELIX_YOKE, FRAME_5X7, LAMP, LEAN_IN, MAST_POST_RADIUS, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, PANEL, PRESETS, RIM, STATOR,
+    HELIX_ROLLER, HELIX_TRACK, HELIX_YOKE, CHEEK_BEVEL, FRAME_5X7, LAMP, LEAN_IN, MAST_POST_RADIUS, MAST_RADIUS, MASTS, MOTOR_SPOTS, NEMA17, NEMA17_LONG, PANEL, PRESETS, RIM, STATOR,
     MOTOR_FACE, STAND_ANGLES, STAND_RADIUS, SorterConfig, front_profile, polar,
 )
 
@@ -334,7 +334,12 @@ def beam_to_cheek(cfg: SorterConfig, turn: float) -> float:
     """From the same beam, as it falls over the lip, to the nearer cheek of the chute. The cheeks open upwards, so what counts is their lower edge."""
     (long, wide, _), (_, x, y, _), c, s, (a, b) = BEAM, cfg.beam_drop(turn), cos(radians(turn)), sin(radians(turn)), cfg.cheek_face
     beam = [(x + i * long / 2 * c - k * wide / 2 * s, y + i * long / 2 * s + k * wide / 2 * c) for i, k in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
-    edge = [(u, a * u + LEAN_IN * z + b) for u, z in cfg.cheek_low]
+    # Offset the first edge by the bevel distance in the cheek plane.
+    # Project (rise, 0, 1) onto that plane to get the change of height per mm.
+    (xa, za), (xb, zb), tip = cfg.cheek_low
+    rise = (za - zb) / (xb - xa)
+    dz = CHEEK_BEVEL * (1 + rise**2 - (rise * a + LEAN_IN)**2 / (1 + a**2 + LEAN_IN**2))**0.5
+    edge = [(u, a * u + LEAN_IN * z + b) for u, z in ((xa, za + dz), (xb + dz / rise, zb), tip)]
     if any(abs(v) >= a * u + LEAN_IN * cfg.cheek_low[-1][1] + b for u, v in beam if u >= edge[0][0]):
         return 0.0
     return min(gap(beam, [(p, way * q), (u, way * v)]) for way in (-1, 1) for (p, q), (u, v) in zip(edge, edge[1:]))
